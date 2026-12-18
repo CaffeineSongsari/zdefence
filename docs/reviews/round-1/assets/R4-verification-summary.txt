@@ -1,0 +1,44 @@
+R4 independent verification summary (2026-12-18, final state after audio 2nd pass)
+Environment: Windows, Node v24.22.1, npm 11.19.1 (npm.cmd), Vite 7.3.8, Vitest 5.1.2, headless Chrome/Edge via CDP.
+Repository state: no commits yet (all files untracked); audio 2nd-pass files last modified before final build:
+  src/audio/gunPlan.ts 19:14:52, docs/AUDIO-REFERENCE.md 19:15:34, tests/audio/gunPlan.test.ts 19:15:01, tests/audio/audio.test.ts 19:17:25 (local KST).
+  dist rebuilt after those: index-By3z9uqZ.js 415,172 B (gzip 124.66 kB), index-CnWiQT57.css 58,885 B, index.html 1,175 B, .nojekyll 0 B.
+
+Commands and results:
+1) npm.cmd run typecheck -> exit 0 (0 errors, 12.4 s)
+2) npm.cmd run build -> exit 0 (tsc + vite build, 12.7 s; dist only index.html, .nojekyll, assets/*.js, assets/*.css; relative ./assets/)
+3) npx.cmd vitest run tests/audio -> 4 files, 113/113 passed (1.65 s)
+   per file it() counts match docs/AUDIO-REFERENCE: planMetrics 24, gunPlan 26, audio 30, core 33 = 113
+4) npx.cmd vitest run tests/game tests/characters tests/render tests/ui tests/audio tests/integration tests/qa/r4
+   -> 30 files, 849/849 passed (7.99 s), 0 skipped
+   (733 existing product/integration tests + 113 audio + 3 R4 audio tests)
+5) npm.cmd test (full, includes R1 verifier repro tests)
+   -> 34 files, 919 tests: 913 passed, 6 failed, 0 skipped (16.33 s).
+   All 6 failures are R1's intentionally-red finding repro tests in tests/qa/r1:
+   R1-01a/b/c (save-meta.test.ts), R1-02 (edge-cases.test.ts), R1-03/R1-04 (mechanics.test.ts).
+   No product/audio/R4 test failed.
+6) node tests/e2e/run-e2e.mjs --out %TEMP%\afterheat-r4\e2e -> exit 0: 144/144 checks passed, console errors/exceptions 0, 12 screenshots (720p/1080p).
+7) node tests/qa/r4/run-r4-e2e.mjs -> exit 0: 84/84 checks passed, 6 probes, console errors 0, failed requests 0, 4xx/5xx 0, external requests 0.
+   Served dist/ under /zdefence/ (sub-path) with a dependency-free static server; 7 screenshots in %TEMP%\afterheat-r4.
+   Covers: fresh title, natural wave 1 clear without skip (kills/reward/autosave), mid-combat reload rollback, new-game confirm/cancel,
+   pause/settings/title/continue, defeat/restart, victory/endless wave 13 save, settings reload persistence, 1280x720 + 1920x1080,
+   canvas selection/upgrade/base panel, 0.7 s main-thread stall dt clamp, audio context running after gesture.
+8) node tests/qa/r4/check-static.mjs -> exit 0: 46/46 checks, 4 probes.
+9) npx.cmd vitest run tests/qa/r4/audio-metrics.test.ts -> 3/3 passed.
+Skipped tests: none (no .skip/.todo/.only in tests).
+
+Audio 2nd pass object checks:
+- AudioEngine public API unchanged: unlock/setSettings/handleEvents/update/playUi/dispose.
+- 26/26 GameEvent types covered by dispatch; RARE_EVENT_TYPES(16)+BUSY_EVENT_TYPES(10) partition == 26; two-pass rare-first dispatch preserved.
+- App integration calls match: audio.setSettings(initial/settings), unlock on first pointerdown/keydown, handleEvents(events) once per frame after single drain,
+  audio.update(phase=prep/combat/victory/defeat, coreRatio, bossActive, dt) every frame, playUi on actions/errors/confirm, dispose in App.destroy.
+- Real browser: AudioContext created and state='running' after real clicks (probe via exposed global; see R4-02).
+- No external audio/image/font assets; runtime zero external requests; no WebGame identifiers/WAVs bundled.
+- docs/AUDIO-REFERENCE.md exists and matches code constants (throttle table, distanceGain/brightScale/airCutoff/panFor, layer tables, caps, compressor note).
+- Offline metrics tests assert actual plan bands/centroids/attacks/tails (tests/audio/gunPlan.test.ts §7) and analyzer behavior (planMetrics.test.ts).
+- Independent metrics (tests/qa/r4/audio-metrics.test.ts, variant gunVariant(12345), seed 1, 22.05 kHz) vs reference WAVs
+  (analyze-wav.mjs): pistol centroid 1282 Hz / low 47.1 / mid 32.4 / pres 13.2 / bite 6.9 (ref shot-pistol 996 / 55.0 / 35.6 / 3.7 / 4.6);
+  MG Lv1 426 Hz / 80.6 / 13.6 / 4.2 / 1.6 (ref minigun 556 / 81.5 / 13.1 / 1.8 / 2.6);
+  grenade launch 373 Hz / 95.0 / 4.2 (ref-low shotgun-like 422 / 92.1); explosion 1.06 s 670 Hz; chain 0.52 s 469 Hz.
+  Durations: pistol 0.32, defender 0.19, MG 0.10-0.12, grenade launch 0.81, explosion 1.06, chain 0.52, mechanic 0.29/0.42 s; all within caps.
+- Limiter risk (numeric only, no auditory check): see R4-04 and R4-audio-metrics.txt.

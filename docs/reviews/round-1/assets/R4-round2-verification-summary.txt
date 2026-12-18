@@ -1,0 +1,63 @@
+R4 round-2 independent verification summary (FB-05..10), 2026-12-18
+Environment: Windows, Node v24.22.1, npm 11.19.1, Vite 7.3.8, Vitest 5.1.2, headless Chrome/Edge via CDP.
+Owned changes: tests/qa/r4/{run-r4-e2e.mjs,check-static.mjs,audio-metrics.test.ts}, docs/reviews/round-1/R4.md, assets/R4-*.txt.
+No product code or other-team tests modified.
+
+Clean verification snapshot (after FB-05..10 fixes, before late R2/R3 WIP renderer edits):
+1) npm.cmd run typecheck -> exit 0 (10.7 s, 0 errors).
+2) npm.cmd test -> 38 files, 950/950 passed, 0 skipped (22.6 s).
+   (includes R1 74, tests/audio 124, integration input-guard/unlock, R4 audio-metrics 3)
+3) npx.cmd vitest run tests/audio -> 5 files 124/124 passed (2.18 s)
+   planMetrics 27 + gunPlan 26 + mixHeadroom 8 + audio 30 + core 33 = 124 (matches docs).
+4) npx.cmd vitest run tests/qa/r4/audio-metrics.test.ts -> 3/3 passed (independent soft-knee calc matches docs §4.1 exactly).
+5) node tests/e2e/check-prod-globals.mjs (production dist 7:38 build with FB-06 fix) -> 13/13 passed,
+   plain/?e2e=0/?e2e/?e2e=true/?e2e=1 all have neither __afterheatApp nor __afterheatDebug; app boots; console errors 0.
+6) node tests/qa/r4/run-r4-e2e.mjs -> 119/119 checks passed, console errors 0, failed requests 0, 4xx/5xx 0, external requests 0.
+   - builds E2E-mode bundle (vite build --mode e2e) into %TEMP% and verifies dist/ files unchanged
+   - production dist served under /zdefence/: bundle has NO __afterheatApp/__afterheatDebug strings;
+     browser plain, ?e2e=0, ?e2e, ?e2e=true, ?e2e=1: both globals absent; title/new/canvas boot; relative ./assets/
+   - E2E-mode bundle: plain/?e2e=0/?e2e/?e2e=true no globals; exact ?e2e=1 -> __afterheatDebug present, __afterheatApp absent;
+     getState/getUi detached clones (mutating copy does not change live state/UI/HUD); live playing screen re-checked
+   - DEV server (vite): plain/?e2e=0 no globals; ?e2e=1 debug only (no app), snapshots detached
+   - full journey re-run on E2E-mode bundle: natural wave 1 clear (no skip), mid-combat reload rollback, save/meta,
+     new-game confirm/cancel/confirm, defeat/restart, victory/endless wave 13 save/reload, settings persistence, 720p/1080p
+   - FB-07: prep Space pause blocks keys 1-5/Enter/Esc, tool/base/start-wave buttons, canvas build/select/base clicks, state+time unchanged;
+     Space resumes -> key 1 tool, Esc cancel, key 5 base panel work.
+     combat Space pause (flare armed) blocks E/Q/F/1-5/Enter/Esc, ability buttons, speed button, canvas L/R clicks; cooldown/timer/speed/
+     activeAbility/state unchanged; Space resumes -> Esc cancels flare, E overdrive activates, F toggles 2x->1x.
+     prep pause modal blocks keys E/Q/F/1/5/Enter/Space + DOM gameplay actions + canvas pointerdown.
+     combat pause modal and settings modal block keys/DOM gameplay actions/canvas pointerdown; modal stays open; Esc returns/resumes.
+   - FB-09: injected one-time AudioContext constructor failure via test-only Page.addScriptToEvaluateOnNewDocument:
+     before gesture calls=0; first gesture (click title settings) calls=1 failed=1 created=0, failure swallowed, no console error;
+     second gesture (close settings) retries and AudioContext reaches state='running' (calls>=2, created=1).
+   - 8 screenshots in %TEMP%\afterheat-r4 (r4-00 prod 720p + r4-01..07).
+7) node tests/qa/r4/check-static.mjs -> 58/58 checks passed:
+   - README Node.js 22.12+ (no 20.19+), save section documents victory run-save deletion,
+     endless wave-13 resave and defeat deletion; E2E gate docs match
+   - src/main.ts: no __afterheatApp; gate = (DEV || MODE==='e2e') && get('e2e')==='1'; module-scope currentApp + hot.dispose
+   - tests/e2e/check-prod-globals.mjs exists; run-e2e uses --mode e2e temp build; e2e README exact gate
+   - production dist JS bundle contains no __afterheatApp/__afterheatDebug identifiers (DCE)
+   - core.ts COMPRESSOR_POLICY = -3 dBFS / knee 4 / 4:1 / 2 ms / 100 ms; AUDIO-REFERENCE §4.1 + §5 updated, 124/124 documented;
+     audio test files count 124 (27+26+8+30+33).
+
+Concurrent other-team WIP notes (NOT caused by FB-05..10; R2/R3 FB-11..18 fixes in progress):
+- At 19:50-19:52 (local KST) world/character/UI teams were editing src/render/renderer.ts, thermal.ts, characterEnemies.ts,
+  src/game/config.ts, src/styles.css. During that window:
+  * npm.cmd test (39 files, 955 tests): 954 passed, 1 failed in tests/game/integration.test.ts
+    ("barricade on the route ...": expected barricadeBroken id 2 @ (12.5,6.5), got id 1 @ (10.5,8.5)) — game config/map WIP.
+  * npm.cmd run build later failed TS in src/render/renderer.ts: missing drawTopOverlays, drawPathPreviewRoutes;
+    readonly number[] argument mismatches (types changed in render WIP).
+  * Earlier clean snapshot (19:43-19:50) had typecheck 0, full test 950/950, R4 E2E 119/119, prod globals 13/13, static 58/58.
+- Later state (19:53-19:56):
+  * npm.cmd run build exit 0 at 19:53:44 (index-UI6Pem0g.js 424,283 B gzip 127.55 kB; CSS 59,526 B; .nojekyll; no __afterheat strings).
+  * node tests/e2e/check-prod-globals.mjs 13/13 on the rebuilt dist (19:53-19:54).
+  * node tests/e2e/run-e2e.mjs 154/154, console errors 0 (19:54).
+  * node tests/qa/r4/check-static.mjs 58/58.
+  * npm.cmd test at 19:53: 39 files 970 tests -> 969 passed / 1 failed (tests/game/integration.test.ts barricadeBroken id/cell,
+    caused by concurrent src/game/config.ts edit at 19:48:48; unrelated to FB-05..10).
+  * 19:57 targeted FB re-run (input-guard + unlock + tests/audio + r4 audio-metrics): 8 files 136/136 passed.
+  * R4 E2E re-run at 19:55-56 failed 116/119 with TypeError in fx.updateCrawlTrails and blank canvas because R2 was editing
+    src/render/fx.ts concurrently (mtime 19:56:17) — R2 FB-11..18 WIP regression, explicitly separated from FB-05..10 verdicts.
+    Clean passing R4 E2E remains the 19:49-50 run (119/119) on FB-05..10 code unchanged since 19:33.
+- HMR/duplicate-boot: static review confirms module-scope currentApp + booted guard + import.meta.hot.dispose; DEV server boots with
+  no globals. Actual Vite HMR file-edit reload was not triggered because product files are read-only for R4.

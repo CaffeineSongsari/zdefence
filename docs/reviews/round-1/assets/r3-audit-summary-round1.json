@@ -1,0 +1,1742 @@
+{
+  "timestamp": "2026-12-18T10:52:00.505Z",
+  "outDir": "C:\\Users\\82352\\source\\VSCode\\zdefence\\docs\\reviews\\round-1\\assets",
+  "checks": [
+    {
+      "name": "a11y-static: unique ids, labelled buttons/inputs/dialogs, button[type=button], hidden SVGs, lang/title",
+      "pass": true,
+      "detail": {
+        "dupIds": [],
+        "unnamedButtons": 0,
+        "nonTypeButtons": 0,
+        "unlabeledInputs": [],
+        "badLabelledby": 0,
+        "badIcons": 0,
+        "lang": "ko",
+        "title": "잔열: AFTERHEAT"
+      }
+    },
+    {
+      "name": "pointer-events title: overlay passes blank clicks to canvas, button hit-tests to button",
+      "pass": true,
+      "detail": {
+        "titlePE": "none",
+        "blankIsCanvas": true,
+        "settingsHit": {
+          "x": 172.34375,
+          "y": 473.984375,
+          "ok": true,
+          "hit": "BUTTON#btn-title-settings"
+        }
+      }
+    },
+    {
+      "name": "title keyboard-only: Tab to 설정 + Enter opens settings and moves focus inside",
+      "pass": true,
+      "detail": {
+        "titleFocusBeforeEnter": {
+          "tag": "BUTTON",
+          "id": "btn-title-settings",
+          "cls": "btn btn--title btn--ghost",
+          "text": "설정",
+          "inModal": false,
+          "inModalDialog": false,
+          "inEnd": false,
+          "visible": true
+        },
+        "titleModalOpened": {
+          "visible": true,
+          "focus": {
+            "tag": "BUTTON",
+            "id": "",
+            "cls": "icon-btn",
+            "text": "설정 닫기",
+            "inModal": true,
+            "inModalDialog": true,
+            "inEnd": false,
+            "visible": true
+          },
+          "state": {
+            "screen": "title",
+            "phase": "prep",
+            "wave": 1,
+            "endless": false,
+            "paused": false,
+            "modal": "settings",
+            "activeTool": null,
+            "activeAbility": null,
+            "basePanelOpen": false,
+            "selected": null,
+            "speed": 1,
+            "scrap": 220,
+            "tutorialVisible": false,
+            "barricades": 0,
+            "towers": 0,
+            "base": {
+              "hp": 100,
+              "maxHp": 100,
+              "levels": {
+                "fortify": 0,
+                "armory": 0,
+                "survivors": 0
+              }
+            },
+            "meta": {
+              "bestWave": 0,
+              "clears": 0,
+              "totalKills": 0,
+              "tutorialSeen": false
+            },
+            "settings": {
+              "volume": 0.7,
+              "muted": false,
+              "grain": true,
+              "shake": true,
+              "reducedMotion": false
+            },
+            "hasSave": false,
+            "od": 0,
+            "cd": {
+              "flare": 0,
+              "overdrive": 0
+            },
+            "totalTime": 0,
+            "lsSave": null,
+            "lsMeta": null,
+            "lsSettings": null,
+            "toasts": []
+          }
+        }
+      }
+    },
+    {
+      "name": "modal Tab trap works from focused controls (Shift+Tab from first wraps to last, Tab returns to first)",
+      "pass": true,
+      "detail": {
+        "focusWrappedBack": {
+          "tag": "BUTTON",
+          "id": "",
+          "cls": "btn btn--primary",
+          "text": "닫기",
+          "inModal": true,
+          "inModalDialog": true,
+          "inEnd": false,
+          "visible": true
+        },
+        "focusWrappedForward": {
+          "tag": "BUTTON",
+          "id": "",
+          "cls": "icon-btn",
+          "text": "설정 닫기",
+          "inModal": true,
+          "inModalDialog": true,
+          "inEnd": false,
+          "visible": true
+        }
+      }
+    },
+    {
+      "name": "Esc closes title settings and restores focus to opener button",
+      "pass": true,
+      "detail": {
+        "focus": {
+          "tag": "BUTTON",
+          "id": "btn-title-settings",
+          "cls": "btn btn--title btn--ghost",
+          "text": "설정",
+          "inModal": false,
+          "inModalDialog": false,
+          "inEnd": false,
+          "visible": true
+        },
+        "modalVisible": false
+      }
+    },
+    {
+      "name": "prep tab order reaches all 5 tool cards + start wave in DOM order",
+      "pass": true,
+      "detail": [
+        "btn-pause",
+        "btn-settings",
+        "tool-card",
+        "tool-card",
+        "tool-card.is-locked",
+        "tool-card.is-locked",
+        "tool-card.tool-card--base",
+        "btn-start-wave"
+      ]
+    },
+    {
+      "name": "pointer-events/HUD: blank topbar, tutorial body, hint, dock gap pass clicks through to canvas; buttons/cards hit themselves",
+      "pass": true,
+      "detail": {
+        "pe": {
+          "hud": "none",
+          "topbar": "none",
+          "dock": "none",
+          "prepDock": "none",
+          "tools": "none",
+          "actions": "none",
+          "tutorial": "none",
+          "tutorialActions": "none",
+          "hint": "none",
+          "tool": "auto",
+          "btn": "auto"
+        },
+        "hits": {
+          "topbarBlank": {
+            "tag": "CANVAS",
+            "id": "game-canvas",
+            "cls": ""
+          },
+          "tutorialBody": {
+            "tag": "CANVAS",
+            "id": "game-canvas",
+            "cls": ""
+          },
+          "hint": {
+            "tag": "CANVAS",
+            "id": "game-canvas",
+            "cls": ""
+          },
+          "dockGap": {
+            "tag": "CANVAS",
+            "id": "game-canvas",
+            "cls": ""
+          },
+          "tool": {
+            "tag": "SPAN",
+            "id": "",
+            "cls": "tool-card__text"
+          },
+          "start": {
+            "tag": "SPAN",
+            "id": "",
+            "cls": "btn__label"
+          },
+          "tutorialButton": {
+            "tag": "BUTTON",
+            "id": "",
+            "cls": "btn btn--primary btn--sm"
+          }
+        }
+      }
+    },
+    {
+      "name": "Esc priority: tool -> selection -> base panel -> pause modal; pause->settings->Esc returns to pause (paused) -> Esc resumes; focus restored to opener",
+      "pass": true,
+      "detail": {
+        "toolEsc": null,
+        "selEsc": null,
+        "baseEsc": false,
+        "escToPause": {
+          "screen": "playing",
+          "phase": "prep",
+          "wave": 1,
+          "endless": false,
+          "paused": true,
+          "modal": "pause",
+          "activeTool": null,
+          "activeAbility": null,
+          "basePanelOpen": false,
+          "selected": null,
+          "speed": 1,
+          "scrap": 200,
+          "tutorialVisible": false,
+          "barricades": 1,
+          "towers": 0,
+          "base": {
+            "hp": 100,
+            "maxHp": 100,
+            "levels": {
+              "fortify": 0,
+              "armory": 0,
+              "survivors": 0
+            }
+          },
+          "meta": {
+            "bestWave": 0,
+            "clears": 0,
+            "totalKills": 0,
+            "tutorialSeen": true
+          },
+          "settings": {
+            "volume": 0.7,
+            "muted": false,
+            "grain": true,
+            "shake": true,
+            "reducedMotion": false
+          },
+          "hasSave": true,
+          "od": 0,
+          "cd": {
+            "flare": 0,
+            "overdrive": 0
+          },
+          "totalTime": 0,
+          "lsSave": {
+            "version": 1,
+            "savedAt": 1797591041889,
+            "seed": 2231823802,
+            "rngState": 2231823802,
+            "wave": 1,
+            "endless": false,
+            "scrap": 200,
+            "base": {
+              "hp": 100,
+              "maxHp": 100,
+              "levels": {
+                "fortify": 0,
+                "armory": 0,
+                "survivors": 0
+              }
+            },
+            "barricades": [
+              {
+                "id": 1,
+                "tier": 1,
+                "cell": {
+                  "x": 2,
+                  "y": 1
+                },
+                "x": 2.5,
+                "y": 1.5,
+                "hp": 110,
+                "maxHp": 110,
+                "totalInvested": 20
+              }
+            ],
+            "towers": [],
+            "stats": {
+              "kills": 0,
+              "scrapEarned": 0,
+              "barricadesLost": 0,
+              "enemiesBreached": 0,
+              "timePlayed": 0
+            },
+            "nextId": 2,
+            "totalTime": 0
+          },
+          "lsMeta": {
+            "bestWave": 0,
+            "clears": 0,
+            "totalKills": 0,
+            "tutorialSeen": true
+          },
+          "lsSettings": null,
+          "toasts": []
+        },
+        "resume": {
+          "screen": "playing",
+          "phase": "prep",
+          "wave": 1,
+          "endless": false,
+          "paused": false,
+          "modal": null,
+          "activeTool": null,
+          "activeAbility": null,
+          "basePanelOpen": false,
+          "selected": null,
+          "speed": 1,
+          "scrap": 200,
+          "tutorialVisible": false,
+          "barricades": 1,
+          "towers": 0,
+          "base": {
+            "hp": 100,
+            "maxHp": 100,
+            "levels": {
+              "fortify": 0,
+              "armory": 0,
+              "survivors": 0
+            }
+          },
+          "meta": {
+            "bestWave": 0,
+            "clears": 0,
+            "totalKills": 0,
+            "tutorialSeen": true
+          },
+          "settings": {
+            "volume": 0.7,
+            "muted": false,
+            "grain": true,
+            "shake": true,
+            "reducedMotion": false
+          },
+          "hasSave": true,
+          "od": 0,
+          "cd": {
+            "flare": 0,
+            "overdrive": 0
+          },
+          "totalTime": 0,
+          "lsSave": {
+            "version": 1,
+            "savedAt": 1797591041889,
+            "seed": 2231823802,
+            "rngState": 2231823802,
+            "wave": 1,
+            "endless": false,
+            "scrap": 200,
+            "base": {
+              "hp": 100,
+              "maxHp": 100,
+              "levels": {
+                "fortify": 0,
+                "armory": 0,
+                "survivors": 0
+              }
+            },
+            "barricades": [
+              {
+                "id": 1,
+                "tier": 1,
+                "cell": {
+                  "x": 2,
+                  "y": 1
+                },
+                "x": 2.5,
+                "y": 1.5,
+                "hp": 110,
+                "maxHp": 110,
+                "totalInvested": 20
+              }
+            ],
+            "towers": [],
+            "stats": {
+              "kills": 0,
+              "scrapEarned": 0,
+              "barricadesLost": 0,
+              "enemiesBreached": 0,
+              "timePlayed": 0
+            },
+            "nextId": 2,
+            "totalTime": 0
+          },
+          "lsMeta": {
+            "bestWave": 0,
+            "clears": 0,
+            "totalKills": 0,
+            "tutorialSeen": true
+          },
+          "lsSettings": null,
+          "toasts": []
+        },
+        "resumeFocus": {
+          "tag": "BUTTON",
+          "id": "btn-pause",
+          "cls": "icon-btn",
+          "text": "일시정지 메뉴",
+          "inModal": false,
+          "inModalDialog": false,
+          "inEnd": false,
+          "visible": true
+        }
+      }
+    },
+    {
+      "name": "Space-pause gate: while paused, E/Q/Esc/canvas click are ignored (paused stays true, od/cd/targeting unchanged, totalTime frozen)",
+      "pass": true,
+      "detail": {
+        "paused": true,
+        "modal": null,
+        "od": 0,
+        "cd": {
+          "flare": 0,
+          "overdrive": 0
+        },
+        "activeAbility": null,
+        "totalTime": [
+          0.667,
+          0.667
+        ],
+        "toasts": []
+      }
+    },
+    {
+      "name": "Space-pause resume: second Space unpauses and simulation advances",
+      "pass": true,
+      "detail": {
+        "paused": false,
+        "totalTime": [
+          0.667,
+          1
+        ]
+      }
+    },
+    {
+      "name": "Space-pause gate (prep): digit + canvas click do not select/build while paused (paused stays true, scrap/barricades unchanged)",
+      "pass": true,
+      "detail": {
+        "paused": true,
+        "activeTool": null,
+        "barricades": 0,
+        "scrap": 220
+      }
+    },
+    {
+      "name": "tutorial: first wave start hides tutorial, persists meta.tutorialSeen=true to localStorage, shows waveStart banner",
+      "pass": true,
+      "detail": {
+        "banner": "WAVE 01첫 접촉10개체 출현",
+        "meta": {
+          "bestWave": 0,
+          "clears": 0,
+          "totalKills": 0,
+          "tutorialSeen": true
+        }
+      }
+    },
+    {
+      "name": "settings slider drag: thumb follows, focus stays on slider, same DOM node, UI+localStorage sync, output matches, idle modal DOM mutations 0",
+      "pass": true,
+      "detail": {
+        "dragMid": {
+          "active": "setting-volume",
+          "same": true,
+          "val": "35",
+          "out": "35",
+          "uiVol": 0.35
+        },
+        "idleMutModal": 0
+      }
+    },
+    {
+      "name": "settings toggles: muted/grain/shake/reducedMotion flip via clicks, persist to localStorage, data-reduced-motion + CSS animation suppression apply",
+      "pass": true,
+      "detail": {
+        "settings": {
+          "volume": 0.35,
+          "muted": true,
+          "grain": false,
+          "shake": false,
+          "reducedMotion": true
+        },
+        "ls": {
+          "reducedMotion": true,
+          "grain": false
+        },
+        "reducedInfo": {
+          "data": "true",
+          "dur": "1e-06s",
+          "art": "1"
+        }
+      }
+    },
+    {
+      "name": "settings reopen reflects stored slider value and all toggle states",
+      "pass": true,
+      "detail": {
+        "vol": "35",
+        "muted": true,
+        "grain": false,
+        "shake": false,
+        "rm": true,
+        "out": "35"
+      }
+    },
+    {
+      "name": "pause→타이틀로 확인 취소는 일시정지 모달로 복귀하고, 확인 시 타이틀에 계속하기가 보이며 저장된 바리케이드를 복원한다",
+      "pass": true,
+      "detail": {
+        "quitCancel": {
+          "modal": "pause",
+          "paused": true
+        },
+        "titleAfterQuit": {
+          "screen": "title",
+          "continueVisible": true,
+          "save": {
+            "wave": 1,
+            "scrap": 200,
+            "barricades": 1
+          }
+        },
+        "continued": {
+          "scrap": 200,
+          "barricades": 1
+        }
+      }
+    },
+    {
+      "name": "title 새 게임 with save: confirm appears; Esc cancel keeps save; confirm starts fresh wave1 (scrap 220, 0 barricades, save overwritten, tutorial hidden because seen)",
+      "pass": true,
+      "detail": {
+        "titleBeforeNew": {
+          "hasSave": true
+        },
+        "confirmNewShown": {
+          "modal": "confirmNew",
+          "visible": true
+        },
+        "cancelNew": {
+          "screen": "title",
+          "saveBarricades": 1
+        },
+        "confirmedNew": {
+          "scrap": 220,
+          "barricades": 0,
+          "saveScrap": 220,
+          "tutorial": false
+        }
+      }
+    },
+    {
+      "name": "defeat overlay: visible, title/eyebrow/stats/buttons correct, fits viewport, save cleared, meta best updated, focus moves to 다시 시작",
+      "pass": true,
+      "detail": {
+        "defCard": {
+          "title": "방호선 붕괴",
+          "eyebrow": "SHELTER LOST // WAVE 1",
+          "note": "다시 시작하면 웨이브 1부터 새로 출발합니다. · 최고 기록 W1",
+          "btns": [
+            "다시 시작",
+            "타이틀"
+          ],
+          "stats": [
+            "도달 웨이브",
+            "처치",
+            "획득 잔해",
+            "플레이 시간",
+            "잃은 바리게이트",
+            "기지 침입"
+          ],
+          "fits": true,
+          "clipped": false
+        },
+        "lsSave": null,
+        "meta": {
+          "bestWave": 1,
+          "clears": 0,
+          "totalKills": 0,
+          "tutorialSeen": true
+        },
+        "defFocus": {
+          "tag": "BUTTON",
+          "id": "btn-end-restart",
+          "cls": "btn btn--primary",
+          "text": "다시 시작",
+          "inModal": false,
+          "inModalDialog": false,
+          "inEnd": true,
+          "visible": true
+        }
+      }
+    },
+    {
+      "name": "defeat overlay 다시 시작: fresh wave1 prep, scrap 220, defenses cleared, autosave exists, meta/tutorialSeen retained, overlay hidden",
+      "pass": true,
+      "detail": {
+        "phase": "prep",
+        "scrap": 220,
+        "saveWave": 1,
+        "meta": {
+          "bestWave": 1,
+          "clears": 0,
+          "totalKills": 0,
+          "tutorialSeen": true
+        }
+      }
+    },
+    {
+      "name": "victory overlay: wave12 combat HUD then victory title/stats/buttons, save cleared, meta clears=1 bestWave>=12, focus on 잔존 모드 계속",
+      "pass": true,
+      "detail": {
+        "preVictory": {
+          "wave": "12",
+          "phase": "전투",
+          "name": "마지막 열기",
+          "boss": true,
+          "prepVisible": false
+        },
+        "vicDom": {
+          "title": "방호선 사수",
+          "eyebrow": "CAMPAIGN COMPLETE // WAVE 12",
+          "note": "잔존 모드에서는 웨이브가 무한히 이어지고 감염자가 점점 강해집니다. · 최고 기록 W12",
+          "btns": [
+            "잔존 모드 계속",
+            "타이틀"
+          ],
+          "wave": "12",
+          "scrap": "160",
+          "focus": "btn-end-continue",
+          "fits": true
+        },
+        "vic0": {
+          "lsSave": null,
+          "hasSave": false,
+          "meta": {
+            "bestWave": 12,
+            "clears": 1,
+            "totalKills": 0,
+            "tutorialSeen": true
+          }
+        }
+      }
+    },
+    {
+      "name": "continueEndless: prep wave13 endless, overlay hidden, autosave wave13/endless, topbar shows wave13 preview",
+      "pass": true,
+      "detail": {
+        "state": {
+          "phase": "prep",
+          "wave": 13,
+          "endless": true,
+          "save": {
+            "wave": 13,
+            "endless": true
+          }
+        },
+        "endlessHud": {
+          "wave": "13",
+          "phase": "정비",
+          "name": "잔존 13",
+          "chips": [
+            "12 배회자",
+            "13 질주자",
+            "5 파괴자",
+            "4 비명자"
+          ],
+          "endVisible": false,
+          "prepVisible": true
+        }
+      }
+    },
+    {
+      "name": "title after endless quit: continue visible, meta W12/clears 1 shown; continue restores prep wave13 endless",
+      "pass": true,
+      "detail": {
+        "tEnd": {
+          "state": {
+            "screen": "title",
+            "phase": "prep",
+            "wave": 1,
+            "endless": false,
+            "paused": false,
+            "modal": null,
+            "activeTool": null,
+            "activeAbility": null,
+            "basePanelOpen": false,
+            "selected": null,
+            "speed": 1,
+            "scrap": 220,
+            "tutorialVisible": false,
+            "barricades": 0,
+            "towers": 0,
+            "base": {
+              "hp": 100,
+              "maxHp": 100,
+              "levels": {
+                "fortify": 0,
+                "armory": 0,
+                "survivors": 0
+              }
+            },
+            "meta": {
+              "bestWave": 12,
+              "clears": 1,
+              "totalKills": 0,
+              "tutorialSeen": true
+            },
+            "settings": {
+              "volume": 0.7,
+              "muted": false,
+              "grain": true,
+              "shake": true,
+              "reducedMotion": false
+            },
+            "hasSave": true,
+            "od": 0,
+            "cd": {
+              "flare": 0,
+              "overdrive": 0
+            },
+            "totalTime": 0,
+            "lsSave": {
+              "version": 1,
+              "savedAt": 1797591078403,
+              "seed": 1527936934,
+              "rngState": 1527936934,
+              "wave": 13,
+              "endless": true,
+              "scrap": 380,
+              "base": {
+                "hp": 100,
+                "maxHp": 100,
+                "levels": {
+                  "fortify": 0,
+                  "armory": 0,
+                  "survivors": 0
+                }
+              },
+              "barricades": [],
+              "towers": [],
+              "stats": {
+                "kills": 0,
+                "scrapEarned": 160,
+                "barricadesLost": 0,
+                "enemiesBreached": 0,
+                "timePlayed": 0.13333333333333333
+              },
+              "nextId": 1,
+              "totalTime": 0.13333333333333333
+            },
+            "lsMeta": {
+              "bestWave": 12,
+              "clears": 1,
+              "totalKills": 0,
+              "tutorialSeen": true
+            },
+            "lsSettings": null,
+            "toasts": []
+          },
+          "continueVisible": true,
+          "metaBest": "W12",
+          "metaClears": "1"
+        },
+        "resumed": {
+          "screen": "playing",
+          "wave": 13,
+          "endless": true,
+          "phase": "prep"
+        }
+      }
+    },
+    {
+      "name": "event.repeat guard: held F does not re-toggle speed (2x stays 2x)",
+      "pass": true,
+      "detail": {
+        "speed2": 2,
+        "speedAfterRepeat": 2
+      }
+    },
+    {
+      "name": "right-click on canvas cancels flare targeting and contextmenu is prevented",
+      "pass": true,
+      "detail": {
+        "arm": "flare",
+        "after": null
+      }
+    },
+    {
+      "name": "layout 1920x1080: title/prep/combat/defeat fit viewport, no doc overflow/offscreen/clipped text/overlaps after tutorial dismissed, modals fit, no small touch targets",
+      "pass": true,
+      "detail": {
+        "title": {
+          "off": [],
+          "clip": []
+        },
+        "prep": {
+          "off": [],
+          "clip": [],
+          "overlaps": []
+        },
+        "prepRich": {
+          "off": [],
+          "clip": [],
+          "overlaps": [],
+          "base": {
+            "panel": {
+              "y": 654.3,
+              "b": 959,
+              "fits": true
+            },
+            "clampedLines": [],
+            "clippedButtons": 0,
+            "overlaps": 0
+          }
+        },
+        "combat": {
+          "off": [],
+          "clip": [],
+          "overlaps": [],
+          "small": []
+        },
+        "targeting": {
+          "off": [],
+          "overlaps": [],
+          "status": [
+            {
+              "id": "flare",
+              "status": "대상 지정 중 · 클릭",
+              "clipped": false
+            },
+            {
+              "id": "overdrive",
+              "status": "준비됨",
+              "clipped": false
+            }
+          ]
+        },
+        "modals": {
+          "s": {
+            "fits": true,
+            "scrollable": false
+          },
+          "h": {
+            "fits": true,
+            "scrollable": false
+          }
+        },
+        "defeat": {
+          "off": [],
+          "card": {
+            "fits": true,
+            "clippedStats": 0,
+            "buttons": [
+              "다시 시작",
+              "타이틀"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "layout 1280x720: title/prep/combat/defeat fit viewport, no doc overflow/offscreen/clipped text/overlaps after tutorial dismissed, modals fit, no small touch targets",
+      "pass": true,
+      "detail": {
+        "title": {
+          "off": [],
+          "clip": []
+        },
+        "prep": {
+          "off": [],
+          "clip": [],
+          "overlaps": []
+        },
+        "prepRich": {
+          "off": [],
+          "clip": [],
+          "overlaps": [],
+          "base": {
+            "panel": {
+              "y": 294.3,
+              "b": 599,
+              "fits": true
+            },
+            "clampedLines": [],
+            "clippedButtons": 0,
+            "overlaps": 0
+          }
+        },
+        "combat": {
+          "off": [],
+          "clip": [],
+          "overlaps": [],
+          "small": []
+        },
+        "targeting": {
+          "off": [],
+          "overlaps": [],
+          "status": [
+            {
+              "id": "flare",
+              "status": "대상 지정 중 · 클릭",
+              "clipped": false
+            },
+            {
+              "id": "overdrive",
+              "status": "준비됨",
+              "clipped": false
+            }
+          ]
+        },
+        "modals": {
+          "s": {
+            "fits": true,
+            "scrollable": false
+          },
+          "h": {
+            "fits": true,
+            "scrollable": false
+          }
+        },
+        "defeat": {
+          "off": [],
+          "card": {
+            "fits": true,
+            "clippedStats": 0,
+            "buttons": [
+              "다시 시작",
+              "타이틀"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "layout 1366x768: title/prep/combat/defeat fit viewport, no doc overflow/offscreen/clipped text/overlaps after tutorial dismissed, modals fit, no small touch targets",
+      "pass": true,
+      "detail": {
+        "title": {
+          "off": [],
+          "clip": []
+        },
+        "prep": {
+          "off": [],
+          "clip": [],
+          "overlaps": []
+        },
+        "prepRich": {
+          "off": [],
+          "clip": [],
+          "overlaps": [],
+          "base": {
+            "panel": {
+              "y": 342.3,
+              "b": 647,
+              "fits": true
+            },
+            "clampedLines": [],
+            "clippedButtons": 0,
+            "overlaps": 0
+          }
+        },
+        "combat": {
+          "off": [],
+          "clip": [],
+          "overlaps": [],
+          "small": []
+        },
+        "targeting": {
+          "off": [],
+          "overlaps": [],
+          "status": [
+            {
+              "id": "flare",
+              "status": "대상 지정 중 · 클릭",
+              "clipped": false
+            },
+            {
+              "id": "overdrive",
+              "status": "준비됨",
+              "clipped": false
+            }
+          ]
+        },
+        "modals": {
+          "s": {
+            "fits": true,
+            "scrollable": false
+          },
+          "h": {
+            "fits": true,
+            "scrollable": false
+          }
+        },
+        "defeat": {
+          "off": [],
+          "card": {
+            "fits": true,
+            "clippedStats": 0,
+            "buttons": [
+              "다시 시작",
+              "타이틀"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "1920x1080 first-run: tutorial does not overlap base panel",
+      "pass": true,
+      "detail": null
+    },
+    {
+      "name": "keyboard focus ring visible on tool card: :focus-visible, 2px solid #f2f6f8 outline offset 2px",
+      "pass": true,
+      "detail": {
+        "active": "바리게이트 20 잔해 1",
+        "cls": "tool-card",
+        "focusVisible": true,
+        "outlineStyle": "solid",
+        "outlineWidth": "2px",
+        "outlineColor": "rgb(242, 246, 248)",
+        "outlineOffset": "2px"
+      }
+    },
+    {
+      "name": "touch (CDP touch tap at 1024x768): title 새 게임, tutorial 닫기, barricade tool card, and canvas placement all work",
+      "pass": true,
+      "detail": {
+        "t1": {
+          "screen": "playing",
+          "tutorial": true
+        },
+        "tTut": false,
+        "t2": {
+          "activeTool": "barricade"
+        },
+        "t3": {
+          "barricades": 1,
+          "scrap": 200
+        }
+      }
+    },
+    {
+      "name": "DOM stability/perf: static skeleton nodes keep identity across prep/selection/base/combat; idle mutations 0 per frame in prep, selection, base panel, paused combat",
+      "pass": true,
+      "detail": {
+        "idlePrepMut": 0,
+        "idleSelMut": 0,
+        "idleBaseMut": 0,
+        "idleCombatPausedMut": 0,
+        "refsSame": {
+          "#topbar": true,
+          "#dock": true,
+          "#prep-dock": true,
+          "#combat-dock": true,
+          "#hint-strip": true,
+          "#selection-card": true,
+          "#base-panel": true,
+          "#modal-layer": true,
+          "#modal-settings": true,
+          "#end-overlay": true,
+          "#toast-stack": true,
+          ".tool-card[data-tool=\"barricade\"]": true,
+          "#btn-start-wave": true,
+          "#core-bar-fill": true
+        }
+      }
+    },
+    {
+      "name": "live combat (unpaused after closing pause dialog): static skeleton identity retained; any mutations are dynamic text/attributes only (no rebuilt nodes)",
+      "pass": true,
+      "detail": {
+        "counts": {},
+        "targets": {},
+        "allSame": true
+      }
+    }
+  ],
+  "repros": [
+    {
+      "id": "R3-03",
+      "name": "title settings modal: clicking heading blurs focus to BODY; Shift+Tab reaches background title buttons; Enter on 새 게임 starts game behind modal",
+      "pass": true,
+      "detail": {
+        "titleModalAfterHeading": {
+          "tag": "BODY",
+          "id": "",
+          "cls": "",
+          "text": "THERMAL FEED // CAM-02 // 잔존 열원 감지 잔열 AFTERHEAT 도시는 식었고, 방호선에는 아직 열기가 ",
+          "inModal": false,
+          "inModalDialog": false,
+          "inEnd": false,
+          "visible": true
+        },
+        "bgFocus": [
+          "btn-title-help",
+          "btn-title-settings",
+          "btn-title-new"
+        ],
+        "afterTitleBgEnter": {
+          "state": {
+            "screen": "playing",
+            "phase": "prep",
+            "wave": 1,
+            "endless": false,
+            "paused": false,
+            "modal": null,
+            "activeTool": null,
+            "activeAbility": null,
+            "basePanelOpen": false,
+            "selected": null,
+            "speed": 1,
+            "scrap": 220,
+            "tutorialVisible": true,
+            "barricades": 0,
+            "towers": 0,
+            "base": {
+              "hp": 100,
+              "maxHp": 100,
+              "levels": {
+                "fortify": 0,
+                "armory": 0,
+                "survivors": 0
+              }
+            },
+            "meta": {
+              "bestWave": 0,
+              "clears": 0,
+              "totalKills": 0,
+              "tutorialSeen": false
+            },
+            "settings": {
+              "volume": 0.7,
+              "muted": false,
+              "grain": true,
+              "shake": true,
+              "reducedMotion": false
+            },
+            "hasSave": true,
+            "od": 0,
+            "cd": {
+              "flare": 0,
+              "overdrive": 0
+            },
+            "totalTime": 0,
+            "lsSave": {
+              "version": 1,
+              "savedAt": 1797591020399,
+              "seed": 2174832512,
+              "rngState": 2174832512,
+              "wave": 1,
+              "endless": false,
+              "scrap": 220,
+              "base": {
+                "hp": 100,
+                "maxHp": 100,
+                "levels": {
+                  "fortify": 0,
+                  "armory": 0,
+                  "survivors": 0
+                }
+              },
+              "barricades": [],
+              "towers": [],
+              "stats": {
+                "kills": 0,
+                "scrapEarned": 0,
+                "barricadesLost": 0,
+                "enemiesBreached": 0,
+                "timePlayed": 0
+              },
+              "nextId": 1,
+              "totalTime": 0
+            },
+            "lsMeta": null,
+            "lsSettings": null,
+            "toasts": []
+          },
+          "settingsVisible": false,
+          "titleVisible": false
+        }
+      }
+    },
+    {
+      "id": "R3-02",
+      "name": "prep: Enter on focused 기지 강화 button starts the wave (phase combat) instead of opening base panel",
+      "pass": true,
+      "detail": {
+        "baseFocused": {
+          "tag": "BUTTON",
+          "id": "",
+          "cls": "tool-card tool-card--base",
+          "text": "기지 강화 3개 트랙 5",
+          "inModal": false,
+          "inModalDialog": false,
+          "inEnd": false,
+          "visible": true
+        },
+        "afterBaseEnter": {
+          "phase": "combat",
+          "wave": 1,
+          "basePanelOpen": false
+        }
+      }
+    },
+    {
+      "id": "R3-02",
+      "name": "prep: Space on focused 바리게이트 tool card pauses game (paused=true) and does not select tool",
+      "pass": true,
+      "detail": {
+        "barFocused": {
+          "tag": "BUTTON",
+          "id": "",
+          "cls": "tool-card",
+          "text": "바리게이트, 20 잔해",
+          "inModal": false,
+          "inModalDialog": false,
+          "inEnd": false,
+          "visible": true
+        },
+        "afterBarSpace": {
+          "paused": true,
+          "activeTool": null
+        }
+      }
+    },
+    {
+      "id": "R3-02",
+      "name": "combat: Enter on focused 섬광탄 card does nothing; Space pauses instead of activating the card",
+      "pass": true,
+      "detail": {
+        "abilityFocused": {
+          "tag": "BUTTON",
+          "id": "",
+          "cls": "tool-card ability-card",
+          "text": "섬광탄 (Q), 준비됨",
+          "inModal": false,
+          "inModalDialog": false,
+          "inEnd": false,
+          "visible": true
+        },
+        "afterEnter": {
+          "activeAbility": null,
+          "paused": false
+        },
+        "afterSpace": {
+          "activeAbility": null,
+          "paused": true
+        }
+      }
+    },
+    {
+      "id": "R3-01",
+      "name": "1280x720 first-run: tutorial panel overlaps base panel (header + 방호 공사 card) by 300x~110px",
+      "pass": true,
+      "detail": {
+        "tut": {
+          "x": 16,
+          "y": 76,
+          "w": 300,
+          "h": 344.7,
+          "right": 316,
+          "bottom": 420.7,
+          "display": "block",
+          "visibility": "visible",
+          "opacity": 1
+        },
+        "baseUnderTut": {
+          "baseRect": {
+            "x": 16,
+            "y": 310.7,
+            "w": 780,
+            "h": 288.3
+          },
+          "overlap": {
+            "w": 300,
+            "h": 110
+          },
+          "titleInsideOverlap": true,
+          "tutorialZ": "20",
+          "hudZ": "10"
+        }
+      }
+    },
+    {
+      "id": "R3-01",
+      "name": "1280x720 first-run: tutorial panel overlaps selection card header (SELECTED / name hidden) by 300x~50px",
+      "pass": true,
+      "detail": {
+        "tut": {
+          "x": 16,
+          "y": 76,
+          "w": 300,
+          "h": 344.7,
+          "right": 316,
+          "bottom": 420.7,
+          "display": "block",
+          "visibility": "visible",
+          "opacity": 1
+        },
+        "selUnderTut": {
+          "cardRect": {
+            "x": 16,
+            "y": 370.2,
+            "w": 420,
+            "h": 228.8
+          },
+          "overlap": {
+            "w": 300,
+            "h": 50.5
+          },
+          "nameHiddenByTutorial": true,
+          "nameText": "허름한 바리게이트"
+        }
+      }
+    },
+    {
+      "id": "R3-03",
+      "name": "playing settings modal: clicking heading blurs focus to BODY; Shift+Tab moves focus to background #btn-start-wave and .tool-card--base while modal stays open",
+      "pass": true,
+      "detail": {
+        "playModalBody": "BODY",
+        "seq2": [
+          "BODY#.",
+          "BUTTON#btn-start-wave.btn.btn--primary.btn--start",
+          "BUTTON#.tool-card.tool-card--base"
+        ],
+        "bgBase": {
+          "modal": "settings",
+          "basePanelOpen": false,
+          "settingsVisible": true
+        }
+      }
+    },
+    {
+      "id": "R3-05",
+      "name": "flare targeting: clicking outside the board (through blank HUD) is silently ignored; targeting stays armed and no failure toast appears",
+      "pass": true,
+      "detail": {
+        "before": {
+          "activeAbility": "flare",
+          "toasts": []
+        },
+        "after": {
+          "activeAbility": "flare",
+          "toasts": []
+        }
+      }
+    },
+    {
+      "id": "R3-08",
+      "name": "ability on cooldown is natively disabled: mouse click produces no toast, while Q key on the same state does produce a cooldown toast",
+      "pass": true,
+      "detail": {
+        "cd": 34.85,
+        "toastsAfterClick": [
+          "섬광탄 발동 — 범위 내 감염자 기절"
+        ],
+        "toastsAfterKey": [
+          "섬광탄 발동 — 범위 내 감염자 기절",
+          "섬광탄 쿨다운 중입니다 (35초)."
+        ]
+      }
+    },
+    {
+      "id": "R3-03",
+      "name": "defeat overlay (aria-modal) does not contain Tab: Tab past 타이틀 reaches hidden-behind #btn-pause; Shift+Tab twice reaches hidden-behind #btn-settings",
+      "pass": true,
+      "detail": {
+        "tab1": "타이틀",
+        "tab2": "BUTTON#btn-pause",
+        "shift1": "BODY",
+        "shift2": "BUTTON#btn-settings"
+      }
+    },
+    {
+      "id": "R3-04",
+      "name": "defeat overlay: Space toggles paused=true (paused chip visible under overlay) and Q emits a combat-only toast over the end screen",
+      "pass": true,
+      "detail": {
+        "afterSpace": {
+          "paused": true,
+          "chipVisible": true
+        },
+        "afterQ": {
+          "toasts": [
+            "전투 중에만 능력을 사용할 수 있습니다."
+          ]
+        }
+      }
+    },
+    {
+      "id": "R3-06",
+      "name": "1024x768: 최고 기록 stat and 기형 N count are display:none at wave 5 (visible at 1280x720)",
+      "pass": true,
+      "detail": {
+        "w1024": {
+          "maimedText": "기형 7",
+          "maimedHiddenAttr": false,
+          "maimedDisplay": "none",
+          "bestDisplay": "none",
+          "bestText": "W1",
+          "dockOverlap": null
+        },
+        "w1280": {
+          "maimedText": "기형 7",
+          "maimedHiddenAttr": false,
+          "maimedDisplay": "block",
+          "bestDisplay": "flex",
+          "bestText": "W1",
+          "dockOverlap": null
+        }
+      }
+    },
+    {
+      "id": "R3-06",
+      "name": "640x480 narrow viewport: 웨이브 시작 button overlaps 기지 강화 card; wave name ellipsized; tutorial overlaps dock/base panel",
+      "pass": true,
+      "detail": {
+        "dockOverlap": {
+          "w": 54,
+          "h": 50
+        },
+        "clipped": [
+          {
+            "id": "next-wave-name",
+            "cls": "wave-info__name",
+            "text": "첫 접촉",
+            "sw": 46,
+            "cw": 36,
+            "sh": 20,
+            "ch": 20
+          }
+        ],
+        "tutBase": {
+          "w": 280,
+          "h": 278.3
+        }
+      }
+    },
+    {
+      "id": "R3-07",
+      "name": "informative micro labels use --text-faint #67747d at 9.5–10.5px: contrast ≈4.08:1 on panel surface (< WCAG AA 4.5:1)",
+      "pass": true,
+      "detail": {
+        "color": "rgb(103, 116, 125)",
+        "ratioOnPanel": 4.08,
+        "examples": {
+          "label": {
+            "sel": ".track-card__line .micro-label",
+            "color": "rgb(103, 116, 125)",
+            "fontSize": "9.5px",
+            "text": "현재"
+          },
+          "unit": {
+            "sel": ".dock .tool-card__unit",
+            "color": "rgb(103, 116, 125)",
+            "fontSize": "10.5px",
+            "text": "잔해"
+          },
+          "note": {
+            "sel": "#end-note",
+            "color": "rgb(103, 116, 125)",
+            "fontSize": "11px",
+            "text": ""
+          }
+        }
+      }
+    }
+  ],
+  "failedChecks": [],
+  "notReproduced": [],
+  "layoutSummary": {
+    "1920x1080": {
+      "titleOk": true,
+      "prepOverlaps": [],
+      "prepClipped": [],
+      "prepOffscreen": 0,
+      "tutBase": null,
+      "baseClamp": 0,
+      "settingsFits": true,
+      "helpFits": true,
+      "combatOverlaps": [],
+      "abilityStatus": [
+        {
+          "id": "flare",
+          "status": "대상 지정 중 · 클릭",
+          "clipped": false
+        },
+        {
+          "id": "overdrive",
+          "status": "준비됨",
+          "clipped": false
+        }
+      ],
+      "defeatFits": true,
+      "wave5": {
+        "maimedText": "기형 7",
+        "maimedHiddenAttr": false,
+        "maimedDisplay": "block",
+        "bestDisplay": "flex",
+        "bestText": "W1",
+        "dockOverlap": null
+      }
+    },
+    "1280x720": {
+      "titleOk": true,
+      "prepOverlaps": [],
+      "prepClipped": [],
+      "prepOffscreen": 0,
+      "tutBase": {
+        "w": 300,
+        "h": 110
+      },
+      "baseClamp": 0,
+      "settingsFits": true,
+      "helpFits": true,
+      "combatOverlaps": [],
+      "abilityStatus": [
+        {
+          "id": "flare",
+          "status": "대상 지정 중 · 클릭",
+          "clipped": false
+        },
+        {
+          "id": "overdrive",
+          "status": "준비됨",
+          "clipped": false
+        }
+      ],
+      "defeatFits": true,
+      "wave5": {
+        "maimedText": "기형 7",
+        "maimedHiddenAttr": false,
+        "maimedDisplay": "block",
+        "bestDisplay": "flex",
+        "bestText": "W1",
+        "dockOverlap": null
+      }
+    },
+    "1366x768": {
+      "titleOk": true,
+      "prepOverlaps": [],
+      "prepClipped": [],
+      "prepOffscreen": 0,
+      "tutBase": {
+        "w": 300,
+        "h": 62
+      },
+      "baseClamp": 0,
+      "settingsFits": true,
+      "helpFits": true,
+      "combatOverlaps": [],
+      "abilityStatus": [
+        {
+          "id": "flare",
+          "status": "대상 지정 중 · 클릭",
+          "clipped": false
+        },
+        {
+          "id": "overdrive",
+          "status": "준비됨",
+          "clipped": false
+        }
+      ],
+      "defeatFits": true,
+      "wave5": {
+        "maimedText": "기형 7",
+        "maimedHiddenAttr": false,
+        "maimedDisplay": "block",
+        "bestDisplay": "flex",
+        "bestText": "W1",
+        "dockOverlap": null
+      }
+    },
+    "1024x768": {
+      "titleOk": true,
+      "prepOverlaps": [],
+      "prepClipped": [],
+      "prepOffscreen": 0,
+      "tutBase": {
+        "w": 300,
+        "h": 62
+      },
+      "baseClamp": 0,
+      "settingsFits": true,
+      "helpFits": true,
+      "combatOverlaps": [
+        {
+          "a": "waveBanner",
+          "b": "toastStack",
+          "w": 4,
+          "h": 82.2
+        }
+      ],
+      "abilityStatus": [
+        {
+          "id": "flare",
+          "status": "대상 지정 중 · 클릭",
+          "clipped": false
+        },
+        {
+          "id": "overdrive",
+          "status": "준비됨",
+          "clipped": false
+        }
+      ],
+      "defeatFits": true,
+      "wave5": {
+        "maimedText": "기형 7",
+        "maimedHiddenAttr": false,
+        "maimedDisplay": "none",
+        "bestDisplay": "none",
+        "bestText": "W1",
+        "dockOverlap": null
+      }
+    },
+    "800x600": {
+      "titleOk": true,
+      "prepOverlaps": [],
+      "prepClipped": [],
+      "prepOffscreen": 0,
+      "tutBase": {
+        "w": 280,
+        "h": 195.4
+      },
+      "baseClamp": 0,
+      "settingsFits": true,
+      "helpFits": true,
+      "combatOverlaps": [
+        {
+          "a": "waveBanner",
+          "b": "toastStack",
+          "w": 56,
+          "h": 82.2
+        }
+      ],
+      "abilityStatus": [
+        {
+          "id": "flare",
+          "status": "대상 지정 중 · 클릭",
+          "clipped": false
+        },
+        {
+          "id": "overdrive",
+          "status": "준비됨",
+          "clipped": false
+        }
+      ],
+      "defeatFits": true,
+      "wave5": {
+        "maimedText": "기형 7",
+        "maimedHiddenAttr": false,
+        "maimedDisplay": "none",
+        "bestDisplay": "none",
+        "bestText": "W1",
+        "dockOverlap": null
+      }
+    },
+    "640x480": {
+      "titleOk": true,
+      "prepOverlaps": [],
+      "prepClipped": [
+        "첫 접촉"
+      ],
+      "prepOffscreen": 0,
+      "tutBase": {
+        "w": 280,
+        "h": 278.3
+      },
+      "baseClamp": 1,
+      "settingsFits": true,
+      "helpFits": true,
+      "combatOverlaps": [
+        {
+          "a": "waveBanner",
+          "b": "toastStack",
+          "w": 136,
+          "h": 82.2
+        }
+      ],
+      "abilityStatus": [
+        {
+          "id": "flare",
+          "status": "대상 지정 중 · 클릭",
+          "clipped": false
+        },
+        {
+          "id": "overdrive",
+          "status": "준비됨",
+          "clipped": false
+        }
+      ],
+      "defeatFits": true,
+      "wave5": {
+        "maimedText": "기형 7",
+        "maimedHiddenAttr": false,
+        "maimedDisplay": "none",
+        "bestDisplay": "none",
+        "bestText": "W1",
+        "dockOverlap": {
+          "w": 54,
+          "h": 50
+        }
+      }
+    }
+  }
+}

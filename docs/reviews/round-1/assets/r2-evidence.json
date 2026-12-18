@@ -1,0 +1,481 @@
+﻿{
+    "generatedAt":  "2026-12-18T19:35:37",
+    "testRuns":  {
+                     "characters_render":  "npx.cmd vitest run tests/characters tests/render -\u003e 9 files, 223 tests passed",
+                     "r2_own":  "npx.cmd vitest run tests/qa/r2/path-preview.test.ts -\u003e 2 passed"
+                 },
+    "browserRuns":  {
+                        "visual_r2":  {
+                                          "startedAt":  "2026-12-18T10:06:18.221Z",
+                                          "outDir":  "C:\\Users\\82352\\AppData\\Local\\Temp\\afterheat-r2",
+                                          "checks":  [
+                                                         {
+                                                             "name":  "scale sheet tilePx sane",
+                                                             "ok":  true,
+                                                             "detail":  {
+                                                                            "ok":  true,
+                                                                            "mode":  "scale",
+                                                                            "W":  1280,
+                                                                            "H":  720,
+                                                                            "tilePx":  39.70260223048327
+                                                                        }
+                                                         },
+                                                         {
+                                                             "name":  "drawEnemy/drawDefender preserve ctx state (glow null + non-null, NaN inputs)",
+                                                             "ok":  true,
+                                                             "detail":  {
+                                                                            "ok":  true,
+                                                                            "results":  [
+                                                                                            {
+                                                                                                "pass":  0,
+                                                                                                "glow":  false,
+                                                                                                "statePreserved":  true,
+                                                                                                "before":  {
+                                                                                                               "transform":  "2,0,0,2,3,5",
+                                                                                                               "alpha":  0.42,
+                                                                                                               "comp":  "lighter",
+                                                                                                               "cap":  "square",
+                                                                                                               "join":  "bevel",
+                                                                                                               "lw":  7,
+                                                                                                               "dash":  "9,4",
+                                                                                                               "stroke":  "#123456"
+                                                                                                           },
+                                                                                                "after":  {
+                                                                                                              "transform":  "2,0,0,2,3,5",
+                                                                                                              "alpha":  0.42,
+                                                                                                              "comp":  "lighter",
+                                                                                                              "cap":  "square",
+                                                                                                              "join":  "bevel",
+                                                                                                              "lw":  7,
+                                                                                                              "dash":  "9,4",
+                                                                                                              "stroke":  "#123456"
+                                                                                                          },
+                                                                                                "glowOk":  null
+                                                                                            },
+                                                                                            {
+                                                                                                "pass":  1,
+                                                                                                "glow":  true,
+                                                                                                "statePreserved":  true,
+                                                                                                "before":  {
+                                                                                                               "transform":  "2,0,0,2,3,5",
+                                                                                                               "alpha":  0.42,
+                                                                                                               "comp":  "lighter",
+                                                                                                               "cap":  "square",
+                                                                                                               "join":  "bevel",
+                                                                                                               "lw":  7,
+                                                                                                               "dash":  "9,4",
+                                                                                                               "stroke":  "#123456"
+                                                                                                           },
+                                                                                                "after":  {
+                                                                                                              "transform":  "2,0,0,2,3,5",
+                                                                                                              "alpha":  0.42,
+                                                                                                              "comp":  "lighter",
+                                                                                                              "cap":  "square",
+                                                                                                              "join":  "bevel",
+                                                                                                              "lw":  7,
+                                                                                                              "dash":  "9,4",
+                                                                                                              "stroke":  "#123456"
+                                                                                                          },
+                                                                                                "glowOk":  {
+                                                                                                               "transform":  "0.25,0,0,0.25,0,0",
+                                                                                                               "alpha":  1,
+                                                                                                               "comp":  "source-over"
+                                                                                                           }
+                                                                                            }
+                                                                                        ]
+                                                                        }
+                                                         },
+                                                         {
+                                                             "name":  "staged prep state applied",
+                                                             "ok":  true,
+                                                             "detail":  {
+                                                                            "ok":  true,
+                                                                            "barricades":  [
+                                                                                               [
+                                                                                                   1,
+                                                                                                   2,
+                                                                                                   1
+                                                                                               ],
+                                                                                               [
+                                                                                                   2,
+                                                                                                   1,
+                                                                                                   1
+                                                                                               ],
+                                                                                               [
+                                                                                                   2,
+                                                                                                   3,
+                                                                                                   2
+                                                                                               ],
+                                                                                               [
+                                                                                                   1,
+                                                                                                   6,
+                                                                                                   2
+                                                                                               ],
+                                                                                               [
+                                                                                                   2,
+                                                                                                   5,
+                                                                                                   3
+                                                                                               ],
+                                                                                               [
+                                                                                                   1,
+                                                                                                   8,
+                                                                                                   3
+                                                                                               ],
+                                                                                               [
+                                                                                                   4,
+                                                                                                   1,
+                                                                                                   4
+                                                                                               ],
+                                                                                               [
+                                                                                                   2,
+                                                                                                   7,
+                                                                                                   4
+                                                                                               ]
+                                                                                           ],
+                                                                            "towers":  10
+                                                                        }
+                                                         },
+                                                         {
+                                                             "name":  "viewport 1920x1080 canvas fills",
+                                                             "ok":  true
+                                                         },
+                                                         {
+                                                             "name":  "staged combat state applied",
+                                                             "ok":  true,
+                                                             "detail":  {
+                                                                            "ok":  true,
+                                                                            "enemies":  69,
+                                                                            "towers":  10,
+                                                                            "barricades":  8
+                                                                        }
+                                                         },
+                                                         {
+                                                             "name":  "DPR2 canvas backing store clamped to 2x CSS",
+                                                             "ok":  true,
+                                                             "detail":  {
+                                                                            "cw":  2560,
+                                                                            "ch":  1440,
+                                                                            "dpr":  2,
+                                                                            "iw":  1280,
+                                                                            "ih":  720
+                                                                        }
+                                                         },
+                                                         {
+                                                             "name":  "zero console errors / exceptions during R2 browser run",
+                                                             "ok":  true,
+                                                             "detail":  [
+
+                                                                        ]
+                                                         }
+                                                     ],
+                                          "bench":  [
+                                                        {
+                                                            "ok":  true,
+                                                            "width":  1280,
+                                                            "height":  720,
+                                                            "canvasPx":  [
+                                                                             1280,
+                                                                             720
+                                                                         ],
+                                                            "dpr":  1,
+                                                            "enemies":  80,
+                                                            "grain":  true,
+                                                            "avgMs":  13.39,
+                                                            "p50Ms":  12.3,
+                                                            "p95Ms":  24.2,
+                                                            "maxMs":  39.3,
+                                                            "note":  "headless software/GPU compositing; relative only",
+                                                            "label":  "1280x720 dpr1 grain=on"
+                                                        },
+                                                        {
+                                                            "ok":  true,
+                                                            "width":  1280,
+                                                            "height":  720,
+                                                            "canvasPx":  [
+                                                                             1280,
+                                                                             720
+                                                                         ],
+                                                            "dpr":  1,
+                                                            "enemies":  80,
+                                                            "grain":  false,
+                                                            "avgMs":  12.55,
+                                                            "p50Ms":  10.7,
+                                                            "p95Ms":  24.2,
+                                                            "maxMs":  73.3,
+                                                            "note":  "headless software/GPU compositing; relative only",
+                                                            "label":  "1280x720 dpr1 grain=off"
+                                                        },
+                                                        {
+                                                            "ok":  true,
+                                                            "width":  1280,
+                                                            "height":  720,
+                                                            "canvasPx":  [
+                                                                             1280,
+                                                                             720
+                                                                         ],
+                                                            "dpr":  1,
+                                                            "enemies":  80,
+                                                            "grain":  true,
+                                                            "avgMs":  12.97,
+                                                            "p50Ms":  10.9,
+                                                            "p95Ms":  24.1,
+                                                            "maxMs":  82.4,
+                                                            "note":  "headless software/GPU compositing; relative only",
+                                                            "label":  "1280x720 dpr1 empty"
+                                                        },
+                                                        {
+                                                            "ok":  true,
+                                                            "width":  1920,
+                                                            "height":  1080,
+                                                            "canvasPx":  [
+                                                                             1920,
+                                                                             1080
+                                                                         ],
+                                                            "dpr":  1,
+                                                            "enemies":  80,
+                                                            "grain":  true,
+                                                            "avgMs":  13.75,
+                                                            "p50Ms":  11.9,
+                                                            "p95Ms":  26,
+                                                            "maxMs":  86.2,
+                                                            "note":  "headless software/GPU compositing; relative only",
+                                                            "label":  "1920x1080 dpr1 grain=on"
+                                                        },
+                                                        {
+                                                            "ok":  true,
+                                                            "width":  1280,
+                                                            "height":  720,
+                                                            "canvasPx":  [
+                                                                             2560,
+                                                                             1440
+                                                                         ],
+                                                            "dpr":  2,
+                                                            "enemies":  80,
+                                                            "grain":  true,
+                                                            "avgMs":  13.84,
+                                                            "p50Ms":  11.5,
+                                                            "p95Ms":  26.4,
+                                                            "maxMs":  141.6,
+                                                            "note":  "headless software/GPU compositing; relative only",
+                                                            "label":  "1280x720 dpr2 grain=on"
+                                                        }
+                                                    ],
+                                          "contract":  {
+                                                           "ok":  true,
+                                                           "results":  [
+                                                                           {
+                                                                               "pass":  0,
+                                                                               "glow":  false,
+                                                                               "statePreserved":  true,
+                                                                               "before":  {
+                                                                                              "transform":  "2,0,0,2,3,5",
+                                                                                              "alpha":  0.42,
+                                                                                              "comp":  "lighter",
+                                                                                              "cap":  "square",
+                                                                                              "join":  "bevel",
+                                                                                              "lw":  7,
+                                                                                              "dash":  "9,4",
+                                                                                              "stroke":  "#123456"
+                                                                                          },
+                                                                               "after":  {
+                                                                                             "transform":  "2,0,0,2,3,5",
+                                                                                             "alpha":  0.42,
+                                                                                             "comp":  "lighter",
+                                                                                             "cap":  "square",
+                                                                                             "join":  "bevel",
+                                                                                             "lw":  7,
+                                                                                             "dash":  "9,4",
+                                                                                             "stroke":  "#123456"
+                                                                                         },
+                                                                               "glowOk":  null
+                                                                           },
+                                                                           {
+                                                                               "pass":  1,
+                                                                               "glow":  true,
+                                                                               "statePreserved":  true,
+                                                                               "before":  {
+                                                                                              "transform":  "2,0,0,2,3,5",
+                                                                                              "alpha":  0.42,
+                                                                                              "comp":  "lighter",
+                                                                                              "cap":  "square",
+                                                                                              "join":  "bevel",
+                                                                                              "lw":  7,
+                                                                                              "dash":  "9,4",
+                                                                                              "stroke":  "#123456"
+                                                                                          },
+                                                                               "after":  {
+                                                                                             "transform":  "2,0,0,2,3,5",
+                                                                                             "alpha":  0.42,
+                                                                                             "comp":  "lighter",
+                                                                                             "cap":  "square",
+                                                                                             "join":  "bevel",
+                                                                                             "lw":  7,
+                                                                                             "dash":  "9,4",
+                                                                                             "stroke":  "#123456"
+                                                                                         },
+                                                                               "glowOk":  {
+                                                                                              "transform":  "0.25,0,0,0.25,0,0",
+                                                                                              "alpha":  1,
+                                                                                              "comp":  "source-over"
+                                                                                          }
+                                                                           }
+                                                                       ]
+                                                       },
+                                          "consoleErrors":  [
+
+                                                            ],
+                                          "shots":  [
+                                                        {
+                                                            "name":  "r2-contact-detail-1440.png",
+                                                            "bytes":  177786,
+                                                            "width":  1440,
+                                                            "height":  1432
+                                                        },
+                                                        {
+                                                            "name":  "r2-contact-scale-1280.png",
+                                                            "bytes":  96667,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a01-title-1280.png",
+                                                            "bytes":  810307,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a02-prep-fresh-1280.png",
+                                                            "bytes":  792838,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a03-prep-staged-1280.png",
+                                                            "bytes":  815321,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a04-prep-path-ghost-1280.png",
+                                                            "bytes":  856039,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a05-prep-staged-1920.png",
+                                                            "bytes":  1821964,
+                                                            "width":  1920,
+                                                            "height":  1080
+                                                        },
+                                                        {
+                                                            "name":  "a06-prep-grenadeLv34-1280.png",
+                                                            "bytes":  817160,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a07-combat-crowd-boss-1280.png",
+                                                            "bytes":  869992,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a08-flare-targeting-1280.png",
+                                                            "bytes":  890628,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a09-combat-reduced-grain-off-1280.png",
+                                                            "bytes":  519777,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a10-combat-crowd-boss-1920.png",
+                                                            "bytes":  1891231,
+                                                            "width":  1920,
+                                                            "height":  1080
+                                                        },
+                                                        {
+                                                            "name":  "a11-combat-dpr2-1280.png",
+                                                            "bytes":  2894580,
+                                                            "width":  2560,
+                                                            "height":  1440
+                                                        },
+                                                        {
+                                                            "name":  "a12-selection-tower-1280.png",
+                                                            "bytes":  859455,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        },
+                                                        {
+                                                            "name":  "a13-selection-barricade-1280.png",
+                                                            "bytes":  855461,
+                                                            "width":  1280,
+                                                            "height":  720
+                                                        }
+                                                    ],
+                                          "finishedAt":  "2026-12-18T10:06:59.933Z"
+                                      },
+                        "perf":  {
+                                     "prepIdle":  {
+                                                      "label":  "prep idle (10 Lv4 towers, 8 walls)",
+                                                      "frames":  120,
+                                                      "avgMs":  16.67,
+                                                      "p50Ms":  16.7,
+                                                      "p90Ms":  16.8,
+                                                      "p95Ms":  16.8,
+                                                      "maxMs":  16.9,
+                                                      "over25":  0,
+                                                      "over50":  0,
+                                                      "fps":  60
+                                                  },
+                                     "wave12Live":  {
+                                                        "label":  "wave12 live 2x (spawns, shots, explosions)",
+                                                        "frames":  300,
+                                                        "avgMs":  16.67,
+                                                        "p50Ms":  16.7,
+                                                        "p90Ms":  16.8,
+                                                        "p95Ms":  16.8,
+                                                        "maxMs":  17.6,
+                                                        "over25":  0,
+                                                        "over50":  0,
+                                                        "fps":  60
+                                                    },
+                                     "afterLive":  {
+                                                       "phase":  "combat",
+                                                       "enemies":  10,
+                                                       "heatZones":  3,
+                                                       "wave":  12
+                                                   },
+                                     "paused80":  {
+                                                      "label":  "paused 80 infected (render only, +heat zone)",
+                                                      "frames":  175,
+                                                      "avgMs":  17.15,
+                                                      "p50Ms":  16.7,
+                                                      "p90Ms":  16.9,
+                                                      "p95Ms":  17.7,
+                                                      "maxMs":  33.5,
+                                                      "over25":  5,
+                                                      "over50":  0,
+                                                      "fps":  58.3
+                                                  },
+                                     "consoleErrors":  [
+
+                                                       ]
+                                 }
+                    },
+    "screenshotsDir":  "%TEMP%\\afterheat-r2",
+    "evidenceAssets":  [
+                           "r2-01-base-1280.jpg",
+                           "r2-01-base-1080.jpg",
+                           "r2-02-breach-preview.jpg",
+                           "r2-02-flare-crowd-hidden.jpg",
+                           "r2-02-flare-empty-visible.jpg",
+                           "r2-03-bloom-wave12.jpg",
+                           "r2-03-bloom-staged-69.jpg",
+                           "r2-characters-game-scale.png",
+                           "r2-structures-sheet.png"
+                       ]
+}

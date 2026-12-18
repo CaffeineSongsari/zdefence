@@ -1,0 +1,36 @@
+R4 round-2 audio limiter policy / headroom check (FB-08, 2026-12-18)
+Command: npx.cmd vitest run tests/qa/r4/audio-metrics.test.ts --reporter=verbose (3/3 passed)
+Independent implementation (own soft-knee curve + offline renderPlan from tests/audio/planMetrics.ts, 22.05 kHz).
+
+src/audio/core.ts COMPRESSOR_POLICY (matches docs/AUDIO-REFERENCE.md §4.1 and tests/audio/mixHeadroom.test.ts / core.test.ts):
+  thresholdDb -3 (-3 dBFS, linear 0.7079), kneeDb 4 (knee region -5..-1 dBFS), ratio 4 (4:1),
+  attackSec 0.002 (2 ms), releaseSec 0.10 (100 ms = 2x MG throttle 50 ms; old 250 ms).
+  Graph unchanged: sfxGain(1) + ambienceGain -> masterGain(volume^2; default 0.7 -> 0.49) -> compressor -> destination.
+  MG voice life = duration(0.10) + 0.08 = 0.18 s -> ~4 slots by 50 ms throttle (+2 margin = 6-voice overlap case).
+
+Worst-case single-shot peaks (3 max-gain 1.1 variants x 5 seeds), R4 independent:
+source            rawPeak (dBFS)  default peak (0.49x, dBFS)  default GR  vol1 GR   vol1 outPeak
+pistol Lv1        0.903 (-0.9)    0.443 (-7.1)               0.00 dB     -1.59 dB  0.752
+pistol Lv4        1.006 (+0.1)    0.493 (-6.1)               0.00 dB     -2.29 dB  0.773
+defender          0.430 (-7.3)    0.211 (-13.5)              0.00 dB      0.00 dB  0.430
+mg Lv1            0.495 (-6.1)    0.243 (-12.3)              0.00 dB      0.00 dB  0.495
+mg Lv4            0.506 (-5.9)    0.248 (-12.1)              0.00 dB      0.00 dB  0.506
+grenade launch L4 0.817 (-1.8)    0.401 (-7.9)               0.00 dB     -0.99 dB  0.729
+explosion Lv4     0.865 (-1.3)    0.424 (-7.5)               0.00 dB     -1.31 dB  0.744
+chain Lv4         0.620 (-4.2)    0.304 (-10.3)              0.00 dB     -0.07 dB  0.615
+mechanic build    0.712 (-2.9)    0.349 (-9.1)               0.00 dB     -0.40 dB  0.681
+mechanic upgrade  0.712 (-2.9)    0.349 (-9.1)               0.00 dB     -0.40 dB  0.681
+
+MG 6-voice staggered overlap: mg L1 raw 0.494, mg L4 raw 0.504 -> both < threshold 0.7079 => vol1 GR 0.00 dB.
+Worst-case 7-voice simultaneous stack (explosion+chain+pistol+MGx2+grenade+defender):
+  rawPeak 2.506 (+8.0 dBFS), defaultPeak 1.228 (+1.8 dBFS)
+  vol1 GR -8.23 dB -> output peak 0.971 (< 1.0, no static clipping)
+  default GR -3.59 dB -> output peak 0.812 (< 1.0)
+All values match docs/AUDIO-REFERENCE.md §4.1 table and tests/audio/mixHeadroom.test.ts.
+Default volume: every single shot and MG overlap is below soft-knee start (-5 dBFS / 0.5623) with 0 dB GR;
+pistol Lv4 default peak 0.493 and explosion Lv4 0.424 (not hollowed out; old policy reduced them 3.8-9.9 dB).
+Limitations: static memoryless curve only; real DynamicsCompressor attack/release ballistics, browser knee placement,
+speaker/headphone response and auditory check are not modeled (docs/AUDIO-REFERENCE.md §5 notes this).
+Audio test files: 5 files 124/124 (planMetrics 27, gunPlan 26, mixHeadroom 8, audio 30, core 33).
+26 GameEvent dispatch cases == 26 types; RARE(16)+BUSY(10) disjoint; 2-pass rare-first; 96/96 caps; MAX_VOICES 28;
+THROTTLE_WINDOWS unchanged (mg 50 ms etc); AudioEngine public API unchanged; App calls unchanged.

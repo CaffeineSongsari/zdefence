@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>R2 Character Harness</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #0d1319; color: #cfd8de; font-family: Consolas, monospace; }
+  canvas { display: block; }
+  #stage { position: relative; }
+  #wrap { padding: 0; }
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="sheet"></canvas></div>
+<script type="module">
+import { CharacterRenderer } from '/src/render/characters.ts';
+import { GameRenderer } from '/src/render/renderer.ts';
+import { StructureRenderer } from '/src/render/structures.ts';
+import { createProjection, approxTilePx } from '/src/render/projection.ts';
+import { ENEMIES, BARRICADE_TIERS, BASE_CENTER, DEFENDER_ANCHORS } from '/src/game/config.ts';
+import { ALL_LIMBS } from '/src/game/types.ts';
+import { THERMAL } from '/src/render/palette.ts';
+import { Game } from '/src/game/game.ts';
+import { TOWER_PADS } from '/src/game/map.ts';
+
+const mat = (ctx) => {
+  const m = ctx.getTransform();
+  return [m.a, m.b, m.c, m.d, m.e, m.f].map((v) => +v.toFixed(4)).join(',');
+};
+
+const TAU = Math.PI * 2;
+
+function makeEnemy(id, type, over = {}) {
+  const def = ENEMIES[type];
+  const e = {
+    id,
+    type,
+    variant: over.variant || 'normal',
+    x: 0.5,
+    y: 0.5,
+    hp: def.hp,
+    maxHp: def.hp,
+    speed: def.speed,
+    radius: def.radius,
+    moveState: 'moving',
+    attackBarricadeId: null,
+    attackTimer: 0,
+    stunTimer: 0,
+    slowTimer: 0,
+    slowFactor: 0,
+    hasteTimer: 0,
+    hasteFactor: 0,
+    enraged: false,
+    bossPhase: 1,
+    limbs: {},
+    limbIntegrity: {},
+    hitFlash: 0,
+    burning: false,
+    ...over,
+  };
+  e.limbs = { ...ALL_LIMBS, ...(over.limbs || {}) };
+  e.limbIntegrity = { leftArm: 1, rightArm: 1, leftLeg: 1, rightLeg: 1, ...(over.limbIntegrity || {}) };
+  return e;
+}
+
+function baseState(enemies, barricades = []) {
+  return {
+    phase: 'combat',
+    endless: false,
+    wave: 4,
+    scrap: 0,
+    base: { hp: 100, maxHp: 100, levels: { fortify: 0, armory: 0, survivors: 0 } },
+    barricades,
+    towers: [],
+    enemies,
+    projectiles: [],
+    heatZones: [],
+    abilities: { cooldown: { flare: 0, overdrive: 0 }, overdriveTimer: 0 },
+    waveRuntime: null,
+    stats: { kills: 0, scrapEarned: 0, barricadesLost: 0, enemiesBreached: 0, timePlayed: 0 },
+    seed: 1,
+    rngState: 1,
+    nextId: 999,
+    totalTime: 0,
+  };
+}
+
+function circle(ctx, x, y, r, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fill();
+}
+
+function caption(ctx, x, y, text, sub) {
+  ctx.font = '600 13px Consolas, monospace';
+  ctx.textBaseline = 'top';
+  ctx.textAlign = 'left';
+  ctx.fillStyle = 'rgba(223,232,238,0.92)';
+  ctx.fillText(text, x, y);
+  if (sub) {
+    ctx.font = '11px Consolas, monospace';
+    ctx.fillStyle = 'rgba(132,148,160,0.95)';
+    ctx.fillText(sub, x, y + 15);
+  }
+}
+
+function drawCell(ctx, x, y, w, h, label, sub, drawFn) {
+  ctx.save();
+  ctx.strokeStyle = 'rgba(68,83,95,0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x, y + h - 0.5);
+  ctx.lineTo(x + w, y + h - 0.5);
+  ctx.moveTo(x + w - 0.5, y);
+  ctx.lineTo(x + w - 0.5, y + h);
+  ctx.stroke();
+  // ground tick
+  ctx.strokeStyle = 'rgba(68,83,95,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(x + 18, y + h - 60);
+  ctx.lineTo(x + w - 18, y + h - 60);
+  ctx.stroke();
+  ctx.restore();
+  caption(ctx, x + 10, y + 6, label, sub);
+  drawFn(x, y, w, h);
+}
+
+// Stage one enemy through N frames with the real CharacterRenderer, then draw
+// the final frame at the cell center (screen position pinned; logic position moves).
+function stageEnemyCell(ctx, x, y, w, h, enemy, opts = {}) {
+  const renderer = new CharacterRenderer();
+  const barricades = [];
+  if (enemy.attackBarricadeId !== null) {
+    barricades.push({
+      id: enemy.attackBarricadeId, tier: 1, cell: { x: 1, y: 0 }, x: 1.78, y: 0.5,
+      hp: 110, maxHp: 110, totalInvested: 20,
+    });
+  }
+  const state = baseState([enemy], barricades);
+  const tilePx = opts.tilePx || 76;
+  const cx = x + w * 0.5;
+  const baseY = y + h - 34;
+  const project = (_px, _py, z = 0) => ({ x: cx, y: baseY - (z || 0) * tilePx });
+  const scratch = document.createElement('canvas');
+  scratch.width = 4; scratch.height = 4;
+  const sctx = scratch.getContext('2d');
+  const cmd = { ctx: sctx, glowCtx: null, time: 0, dt: 1 / 60, project, tilePx, reducedMotion: false };
+  if (opts.events) renderer.handleEvents(opts.events);
+  const frames = opts.frames || 130;
+  for (let f = 0; f < frames; f++) {
+    const t = f / 60;
+    cmd.time = t;
+    cmd.dt = 1 / 60;
+    if (enemy.moveState === 'moving' && opts.moving !== false) {
+      enemy.x = 0.5 + enemy.speed * t * 0.85;
+    }
+    if (enemy.attackBarricadeId !== null) enemy.moveState = 'attacking';
+    renderer.sync(state, t, 1 / 60);
+    renderer.drawEnemy(cmd, enemy, state);
+  }
+  // final frame onto real cell ctx
+  cmd.ctx = ctx;
+  cmd.time = frames / 60;
+  renderer.sync(state, cmd.time, 1 / 60);
+  renderer.drawEnemy(cmd, enemy, state);
+}
+
+function renderDetailSheet() {
+  const canvas = document.getElementById('sheet');
+  const W = 1440, H = 1432;
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0b1016';
+  ctx.fillRect(0, 0, W, H);
+  caption(ctx, 12, 8, 'R2 contact sheet — real CharacterRenderer (tilePx=76)', 'rows: types / boss & actions / status & limbs A / limbs B & defenders');
+
+  const cols = 6, cw = W / cols, ch = 280, top = 34;
+  const cells = [
+    // row 1
+    ['walker (moving)', 'dislocated left shoulder, limp', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(1, 'walker'))],
+    ['walker enraged (quad)', 'enraged=true, hp<=30%', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(2, 'walker', { enraged: true, hp: 10 }))],
+    ['runner (quad)', 'long forearms, claws', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(3, 'runner'))],
+    ['brute (moving)', 'asymmetric swollen right arm', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(4, 'brute'))],
+    ['screamer (moving)', 'long neck, hanging jaw', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(5, 'screamer'))],
+    ['colossus phase 1', 'bossPhase=1, fused mass', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(6, 'colossus'))],
+    // row 2
+    ['colossus phase 2', 'bossPhase=2 enraged (quad)', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(7, 'colossus', { bossPhase: 2, enraged: true }))],
+    ['colossus phase 3', 'bossPhase=3, frenzied quad', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(8, 'colossus', { bossPhase: 3, enraged: true }))],
+    ['walker attacking (forehead)', 'attackBarricadeId=1, strike phase', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(9, 'walker', { moveState: 'attacking', attackBarricadeId: 1 }), { frames: 95 })],
+    ['brute attacking (elbow)', 'attackBarricadeId=1, strike phase', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(10, 'brute', { moveState: 'attacking', attackBarricadeId: 1 }), { frames: 120 })],
+    ['screamer scream pose', 'scream event (1.25s)', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(11, 'screamer', { moveState: 'moving' }), { frames: 46, events: [{ type: 'scream', enemyId: 11, x: 0.5, y: 0.5, radius: 2.6 }] })],
+    ['walker stunned', 'stunTimer=2, frozen twist', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(12, 'walker', { moveState: 'stunned', stunTimer: 2 }))],
+    // row 3
+    ['walker hitFlash=1', 'hit jitter + white-hot', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(13, 'walker', { hitFlash: 1 }), { frames: 40 })],
+    ['walker burning', 'burning=true (heat zone)', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(14, 'walker', { burning: true }))],
+    ['runner attacking (bite)', 'attackBarricadeId=1, strike phase', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(15, 'runner', { moveState: 'attacking', attackBarricadeId: 1 }), { frames: 65 })],
+    ['screamer attacking (jaw)', 'attackBarricadeId=1, strike phase', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(16, 'screamer', { moveState: 'attacking', attackBarricadeId: 1 }), { frames: 94 })],
+    ['walker crawl (0 legs)', 'both legs lost, drag arms', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(17, 'walker', { variant: 'maimed', limbs: { leftLeg: false, rightLeg: false } }))],
+    ['walker one leg (drag)', 'rightLeg missing, hop/drag', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(18, 'walker', { variant: 'maimed', limbs: { rightLeg: false } }))],
+    // row 4
+    ['walker one arm', 'leftArm missing, asymmetric', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(19, 'walker', { variant: 'maimed', limbs: { leftArm: false } }))],
+    ['walker 0 limbs (writhe)', 'all four limbs lost', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(20, 'walker', { variant: 'maimed', limbs: { leftArm: false, rightArm: false, leftLeg: false, rightLeg: false } }))],
+    ['brute crawl (0 legs)', 'both legs lost, heavy drag', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(21, 'brute', { variant: 'maimed', limbs: { leftLeg: false, rightLeg: false } }))],
+    ['runner 1 arm + 1 leg', 'leftArm false, rightLeg false', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(22, 'runner', { variant: 'maimed', limbs: { leftArm: false, rightLeg: false } }))],
+    ['walker crawl + hitFlash', 'legs lost, hitFlash=0.8', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(23, 'walker', { variant: 'maimed', hitFlash: 0.8, limbs: { leftLeg: false, rightLeg: false } }), { frames: 50 })],
+    ['walker partial integrity', 'limbIntegrity leftArm 0.3', (x, y, w, h) => stageEnemyCell(ctx, x, y, w, h, makeEnemy(24, 'walker', { limbIntegrity: { leftArm: 0.25, rightLeg: 0.3, leftLeg: 0.6 } }))],
+  ];
+  cells.forEach((c, i) => {
+    const col = i % cols, row = Math.floor(i / cols);
+    const x = col * cw, y = top + row * ch;
+    drawCell(ctx, x, y, cw, ch, c[0], c[1], c[2]);
+  });
+
+  // row 5: defenders
+  const row5 = top + 4 * ch;
+  const defs = [
+    ['defender slot 0', 'no target (idle, facing left)', 0, null, 0],
+    ['defender slot 1', 'aim at left/up, flash 0', 1, { x: 0.05, y: 0.15 }, 0],
+    ['defender slot 2', 'aim at left-level, flash 0.9', 2, { x: -0.1, y: 0.5 }, 0.9],
+    ['defender slot 3', 'low crouch, aim right', 3, { x: 1.2, y: 0.4 }, 0],
+    ['defender slot 4', 'aim high-left, flash 0.5', 4, { x: 0.1, y: 0.05 }, 0.5],
+  ];
+  // custom sized cells for row 5 (5 cells + info)
+  const dw = W / 5;
+  defs.forEach((d, i) => {
+    const x = i * dw, y = row5;
+    drawCell(ctx, x, y, dw, ch, d[0], d[1], (cx0, cy0, cw0, ch0) => {
+      const r = new CharacterRenderer();
+      const tilePx = 104;
+      const bx = cx0 + cw0 * 0.5, by = y + ch0 - 46;
+      const anchor = { x: 0.5, y: 0.5 };
+      const project = (px, py, z = 0) => ({ x: bx + (px - 0.5) * tilePx * 0.3, y: by - (py - 0.5) * tilePx * 0.2 - (z || 0) });
+      const cmd = { ctx, glowCtx: null, time: 1.3 + i * 0.37, dt: 1 / 60, project, tilePx, reducedMotion: false };
+      const st = baseState([]);
+      r.sync(st, cmd.time, 0.016);
+      r.drawDefender(cmd, d[2], anchor, d[3], d[4]);
+    });
+  });
+  // colossus slam attack fills the free 6th slot of row 5
+  drawCell(ctx, 5 * (W / 5), row5, W / 5, ch, 'colossus attacking (slam)', 'attackBarricadeId=1, strike', (x0, y0, w0, h0) => {
+    stageEnemyCell(ctx, x0, y0, w0, h0, makeEnemy(25, 'colossus', { moveState: 'attacking', attackBarricadeId: 1 }), { frames: 147, tilePx: 62 });
+  });
+
+  window.__r2Result = { ok: true, mode: 'detail', W, H };
+}
+
+function renderScaleSheet() {
+  const canvas = document.getElementById('sheet');
+  const W = 1280, H = 720;
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const ctx = canvas.getContext('2d');
+  const proj = createProjection(W, H);
+  const tp = proj.tilePx;
+  ctx.fillStyle = '#0f161d';
+  ctx.fillRect(0, 0, W, H);
+  // simulated DOM HUD bands (top 64 / bottom 106) left dark
+  caption(ctx, 14, 72, `game-scale characters @1280x720 (tilePx=${tp.toFixed(1)})`, 'real CharacterRenderer output at in-game pixel scale; grid placed via proj.unproject');
+
+  const defs = [
+    // row 1: 5 base types + boss phases
+    ['walker', {}],
+    ['walker', { enraged: true, hp: 10 }],
+    ['runner', {}],
+    ['brute', {}],
+    ['screamer', {}],
+    ['screamer', { scream: true }],
+    ['colossus', { bossPhase: 1 }],
+    ['colossus', { bossPhase: 2, enraged: true }],
+    ['colossus', { bossPhase: 3, enraged: true }],
+    ['brute', { moveState: 'attacking', attackBarricadeId: 1 }],
+    // row 2: maimed / severed / statuses
+    ['walker', { variant: 'maimed', limbs: { leftLeg: false, rightLeg: false } }],
+    ['walker', { variant: 'maimed', limbs: { rightLeg: false } }],
+    ['walker', { variant: 'maimed', limbs: { leftArm: false } }],
+    ['walker', { variant: 'maimed', limbs: { leftArm: false, rightArm: false, leftLeg: false, rightLeg: false } }],
+    ['runner', { variant: 'maimed', limbs: { leftArm: false, rightLeg: false } }],
+    ['brute', { variant: 'maimed', limbs: { leftLeg: false, rightLeg: false } }],
+    ['walker', { moveState: 'stunned', stunTimer: 2 }],
+    ['walker', { hitFlash: 1, burning: true }],
+  ];
+  // screen-space grid centers inside safe area (y 64..614)
+  const cols = 10, rows = 2;
+  const sx0 = 70, sxStep = 126, sy0 = 190, syStep = 185;
+  const enemies = [];
+  let id = 1;
+  const screamIds = [];
+  defs.forEach((d, i) => {
+    const type = d[0], over = { ...d[1] };
+    const col = i % cols, row = Math.floor(i / cols);
+    const scr = { x: sx0 + col * sxStep + (row ? 28 : 0), y: sy0 + row * syStep };
+    const tw = proj.unproject(scr.x, scr.y);
+    delete over.scream;
+    const e = makeEnemy(id, type, { ...over, x: tw.x, y: tw.y });
+    if (d[1].scream) screamIds.push(id);
+    if (over.moveState === 'attacking') {
+      e.attackBarricadeId = 1;
+    }
+    id++;
+    enemies.push(e);
+  });
+  // row 3: 30 more at real in-game spacing (tight crowd) on left/bottom
+  for (let i = 0; i < 30; i++) {
+    const type = i % 9 === 4 ? 'brute' : (i % 3 === 0 ? 'runner' : (i % 7 === 5 ? 'screamer' : 'walker'));
+    const col = i % 10, row = Math.floor(i / 10);
+    const scr = { x: 100 + col * 62 + row * 16, y: 365 + row * 62 };
+    const tw = proj.unproject(scr.x, scr.y);
+    const limbs = {};
+    if (i % 13 === 5) { limbs.leftLeg = false; limbs.rightLeg = false; }
+    if (i % 11 === 8) { limbs.rightLeg = false; }
+    enemies.push(makeEnemy(id++, type, { x: tw.x, y: tw.y, limbs }));
+  }
+  // add barricade for attacking animations (not drawn)
+  const state = baseState(enemies, [{ id: 1, tier: 2, cell: { x: 8, y: 3 }, x: 8.5, y: 3.5, hp: 200, maxHp: 240, totalInvested: 55 }]);
+  const scratch = document.createElement('canvas'); scratch.width = 4; scratch.height = 4;
+  const sctx = scratch.getContext('2d');
+  const r3 = new CharacterRenderer();
+  r3.handleEvents(screamIds.map((eid) => ({ type: 'scream', enemyId: eid, x: 0.5, y: 0.5, radius: 2.6 })));
+  for (let f = 0; f < 90; f++) {
+    const tt = f / 60;
+    r3.sync(state, tt, 1 / 60);
+    for (const e of enemies) {
+      const cmd = { ctx: sctx, glowCtx: null, time: tt, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: approxTilePx(proj), reducedMotion: false };
+      r3.drawEnemy(cmd, e, state);
+    }
+  }
+  const drawT = 90 / 60;
+  r3.sync(state, drawT, 1 / 60);
+  // defenders row at real anchors (FB-11: config DEFENDER_ANCHORS)
+  const anchors = DEFENDER_ANCHORS;
+  const sorted = enemies.slice().sort((a, b) => a.y - b.y);
+  for (const e of sorted) {
+    const cmd = { ctx, glowCtx: null, time: drawT, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: approxTilePx(proj), reducedMotion: false };
+    r3.drawEnemy(cmd, e, state);
+  }
+  anchors.forEach((a, slot) => {
+    const cmd = { ctx, glowCtx: null, time: 2.0, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: approxTilePx(proj), reducedMotion: false };
+    r3.drawDefender(cmd, slot, a, slot === 2 ? { x: 10.0, y: 7.0 } : null, slot === 2 ? 0.9 : 0);
+  });
+  caption(ctx, 14, 650, `walker≈${(1.26 * tp).toFixed(0)}px tall, colossus≈${(2.31 * tp).toFixed(0)}px; top rows spaced, bottom-left crowd at realistic 0.9-tile gaps`, 'simulated top 64 / bottom 106 DOM HUD bands');
+
+  window.__r2Result = { ok: true, mode: 'scale', W, H, tilePx: tp };
+}
+
+function makeCrowdState(n = 80) {
+  const types = ['walker', 'runner', 'brute', 'screamer', 'colossus'];
+  const enemies = [];
+  for (let i = 0; i < n; i++) {
+    const type = types[i % 5];
+    const limbs = {};
+    if (i % 9 === 8) { limbs.leftLeg = false; limbs.rightLeg = false; }
+    if (i % 11 === 7) { limbs.leftArm = false; }
+    const e = makeEnemy(1000 + i, type, {
+      x: 1 + (i * 1.37) % 10.5,
+      y: 0.8 + (i * 0.71) % 3.2,
+      limbs,
+      enraged: type === 'walker' && i % 4 === 0,
+      bossPhase: type === 'colossus' ? (2 + (i % 2)) : 1,
+      burning: i % 13 === 0,
+      hitFlash: i % 17 === 0 ? 1 : 0,
+      moveState: i % 12 === 5 ? 'attacking' : (i % 19 === 3 ? 'stunned' : 'moving'),
+      attackBarricadeId: i % 12 === 5 ? 700 : null,
+      stunTimer: i % 19 === 3 ? 2 : 0,
+    });
+    if (type === 'walker' && i % 4 === 0) { e.hp = 10; }
+    enemies.push(e);
+  }
+  const barricades = [
+    { id: 700, tier: 1, cell: { x: 8, y: 3 }, x: 8.5, y: 3.5, hp: 40, maxHp: 110, totalInvested: 20 },
+    { id: 701, tier: 2, cell: { x: 6, y: 1 }, x: 6.5, y: 1.5, hp: 160, maxHp: 240, totalInvested: 55 },
+    { id: 702, tier: 3, cell: { x: 5, y: 3 }, x: 5.5, y: 3.5, hp: 300, maxHp: 480, totalInvested: 125 },
+    { id: 703, tier: 4, cell: { x: 7, y: 6 }, x: 7.5, y: 6.5, hp: 500, maxHp: 900, totalInvested: 255 },
+  ];
+  const towers = [
+    { id: 800, type: 'mg', level: 4, padIndex: 0, cell: { x: 2, y: 2 }, x: 2.5, y: 2.5, cooldown: 0, targetId: null, angle: Math.PI, ramp: 0.8, totalInvested: 500 },
+    { id: 801, type: 'grenade', level: 4, padIndex: 1, cell: { x: 5, y: 2 }, x: 5.5, y: 2.5, cooldown: 0, targetId: null, angle: Math.PI, ramp: 0, totalInvested: 500 },
+    { id: 802, type: 'pistol', level: 4, padIndex: 2, cell: { x: 9, y: 2 }, x: 9.5, y: 2.5, cooldown: 0, targetId: null, angle: Math.PI, ramp: 0, totalInvested: 500 },
+  ];
+  const st = baseState(enemies, barricades);
+  st.towers = towers;
+  st.heatZones = [{ id: 900, x: 6.2, y: 3.0, radius: 1.2, remaining: 1.5, totalDuration: 2.5, dps: 14, sourceLevel: 3 }];
+  st.projectiles = [{ id: 901, kind: 'grenade', sourceTowerId: 801, towerLevel: 4, fromX: 5.5, fromY: 2.5, toX: 6.0, toY: 3.0, x: 5.7, y: 2.7, elapsed: 0.35, duration: 0.75 }];
+  return st;
+}
+
+/** Build a valid prep save through the real Game API (debug API is snapshot-only since R4 FB-06). */
+function makeSave(opts = {}) {
+  const g = Game.newGame(opts.seed || 424242);
+  const st = g.state;
+  st.scrap = 50000;
+  const lv = { fortify: 0, armory: 0, survivors: 0, ...(opts.levels || {}) };
+  for (const track of ['fortify', 'armory', 'survivors']) {
+    for (let i = 0; i < lv[track]; i++) {
+      const r = g.upgradeBase(track);
+      if (!r.ok) throw new Error(`upgradeBase ${track}: ${r.message}`);
+    }
+  }
+  if (opts.hp !== undefined) st.base.hp = opts.hp;
+  if (opts.wave !== undefined) st.wave = opts.wave;
+  if (opts.scrap !== undefined) st.scrap = opts.scrap;
+  if (opts.towers) {
+    for (const [type, padIdx, level] of opts.towers) {
+      st.scrap = Math.max(st.scrap, 5000);
+      const pad = TOWER_PADS[padIdx];
+      if (!pad) continue;
+      const r = g.buildTower(pad.cell, type);
+      if (!r.ok) throw new Error(`buildTower ${type} pad ${padIdx}: ${r.message}`);
+      const tw = st.towers[st.towers.length - 1];
+      for (let l = 1; l < level; l++) {
+        const u = g.upgradeTower(tw.id);
+        if (!u.ok) throw new Error(`upgradeTower: ${u.message}`);
+      }
+    }
+  }
+  if (opts.barricades) {
+    for (const [cx, cy, tier, hpRatio] of opts.barricades) {
+      st.scrap = Math.max(st.scrap, 5000);
+      const r = g.placeBarricade({ x: cx, y: cy });
+      if (!r.ok) throw new Error(`placeBarricade ${cx},${cy}: ${r.message}`);
+      const b = st.barricades[st.barricades.length - 1];
+      for (let l = 1; l < tier; l++) {
+        const u = g.upgradeBarricade(b.id);
+        if (!u.ok) throw new Error(`upgradeBarricade: ${u.message}`);
+      }
+      if (hpRatio !== undefined) b.hp = Math.max(1, Math.round(b.maxHp * hpRatio));
+    }
+  }
+  if (opts.scrap !== undefined) st.scrap = opts.scrap;
+  const save = g.toSave();
+  if (!save) throw new Error('toSave returned null');
+  return save;
+}
+
+function hexToRgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function rgbString(rgb) { return `rgb(${rgb[0]},${rgb[1]},${rgb[2]})`; }
+
+/** 69-enemy staged crowd scene identical in spirit to round-1 a07, rendered by the real GameRenderer. */
+function renderCrowd69(options = {}) {
+  const canvas = document.getElementById('sheet');
+  const W = 1280, H = 720;
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  if (window.__r2CrowdRenderer) { try { window.__r2CrowdRenderer.dispose(); } catch { /* ignore */ } }
+  const renderer = new GameRenderer(canvas);
+  window.__r2CrowdRenderer = renderer;
+  const defs = { walker: [46, 1.05, 0.24], runner: [28, 2.05, 0.2], brute: [240, 0.58, 0.36], screamer: [75, 0.95, 0.24], colossus: [1300, 0.42, 0.62] };
+  const all = { leftArm: true, rightArm: true, leftLeg: true, rightLeg: true };
+  const mk = (id, type, x, y, over = {}) => {
+    const [hp, speed, radius] = defs[type];
+    return Object.assign({
+      id: id++, type, variant: 'normal', x, y, hp, maxHp: hp, speed, radius,
+      moveState: 'moving', attackBarricadeId: null, attackTimer: 0, stunTimer: 0, slowTimer: 0, slowFactor: 0,
+      hasteTimer: 0, hasteFactor: 0, enraged: false, bossPhase: 1, limbs: { ...all, ...(over.limbs || {}) },
+      limbIntegrity: { leftArm: 1, rightArm: 1, leftLeg: 1, rightLeg: 1 }, hitFlash: 0, burning: false,
+    }, over);
+  };
+  let id = 2000;
+  const enemies = [];
+  for (let i = 0; i < 62; i++) {
+    const type = i % 9 === 4 ? 'brute' : (i % 3 === 0 ? 'runner' : (i % 7 === 5 ? 'screamer' : 'walker'));
+    const gx = 1.0 + ((i * 1.37) % 9.2);
+    const gy = 1.1 + ((i * 0.77) % 7.2);
+    let limbs = {};
+    if (i % 11 === 3) limbs = { leftLeg: false, rightLeg: false };
+    if (i % 13 === 6) limbs = { rightLeg: false };
+    if (i % 17 === 9) limbs = { leftArm: false };
+    if (i % 23 === 14) limbs = { leftArm: false, rightArm: false, leftLeg: false, rightLeg: false };
+    const over = { limbs };
+    if (i % 8 === 2) { over.enraged = true; over.hp = Math.ceil(defs[type][0] * 0.2); }
+    if (i % 19 === 4) over.burning = true;
+    if (i % 21 === 5) { over.moveState = 'stunned'; over.stunTimer = 2; }
+    if (i % 12 === 7) { over.moveState = 'attacking'; over.attackBarricadeId = 601; }
+    enemies.push(mk(id++, type, gx, gy, over));
+  }
+  enemies.push(mk(id++, 'colossus', 8.6, 3.1, { hp: 1300 }));
+  enemies.push(mk(id++, 'colossus', 6.4, 5.5, { hp: 600, bossPhase: 2, enraged: true, maxHp: 1300 }));
+  enemies.push(mk(id++, 'colossus', 4.6, 3.6, { hp: 250, bossPhase: 3, enraged: true, maxHp: 1300 }));
+  enemies.push(mk(id++, 'brute', 6.5, 2.0, { moveState: 'attacking', attackBarricadeId: 601 }));
+  enemies.push(mk(id++, 'screamer', 4.2, 2.2, { moveState: 'attacking', attackBarricadeId: 601 }));
+  enemies.push(mk(id++, 'walker', 4.9, 4.6, { limbs: { leftLeg: false, rightLeg: false }, variant: 'maimed' }));
+  enemies.push(mk(id++, 'runner', 3.2, 4.4, { limbs: { leftLeg: false, rightLeg: false }, variant: 'maimed' }));
+  const st = baseState(enemies, []);
+  st.phase = 'combat';
+  st.wave = 12;
+  st.base = { hp: 46, maxHp: 160, levels: { fortify: 3, armory: 3, survivors: 3 } };
+  st.enemies = enemies;
+  const cells = [[5,3],[6,1],[7,5],[8,6],[4,4],[6,7],[3,5],[9,4]];
+  st.barricades = cells.map((c, i) => ({ id: 601 + i, tier: 4, cell: { x: c[0], y: c[1] }, x: c[0] + 0.5, y: c[1] + 0.5, hp: 1350, maxHp: 1350, totalInvested: 255 }));
+  const pads = [[2,2],[5,2],[9,2],[11,2],[5,4],[8,4],[7,6],[5,7],[9,7],[4,9]];
+  const ttypes = ['pistol','pistol','pistol','pistol','mg','mg','mg','mg','grenade','grenade'];
+  st.towers = pads.map((p, i) => ({ id: 700 + i, type: ttypes[i], level: 4, padIndex: i, cell: { x: p[0], y: p[1] }, x: p[0] + 0.5, y: p[1] + 0.5, cooldown: 0, targetId: null, angle: Math.PI * 0.86, ramp: 0.5, totalInvested: 900 }));
+  st.heatZones = [
+    { id: 900, x: 5.4, y: 2.4, radius: 1.2, remaining: 1.8, totalDuration: 2.5, dps: 14, sourceLevel: 3 },
+    { id: 901, x: 7.2, y: 5.2, radius: 1.4, remaining: 2.1, totalDuration: 3, dps: 18, sourceLevel: 4 },
+  ];
+  st.projectiles = [
+    { id: 910, kind: 'grenade', sourceTowerId: 708, towerLevel: 4, fromX: 4.5, fromY: 9.5, toX: 6.2, toY: 4.4, x: 5.3, y: 6.9, elapsed: 0.4, duration: 0.75 },
+    { id: 911, kind: 'grenade', sourceTowerId: 709, towerLevel: 4, fromX: 9.5, fromY: 7.5, toX: 7.1, toY: 3.4, x: 8.3, y: 5.4, elapsed: 0.55, duration: 0.75 },
+  ];
+  const overlay = {
+    activeTool: null, activeAbility: null, hoverCell: null, pointerWorld: null, selected: null,
+    validCells: [], pathPreview: null, showPathPreview: false,
+    effects: { grain: true, shake: true, reducedMotion: !!options.reducedMotion },
+  };
+  renderer.reset(st);
+  const frames = Math.max(1, options.frames || 36);
+  for (let f = 0; f < frames; f++) {
+    renderer.render(st, overlay, f / 60, 1 / 60);
+  }
+  return { ok: true, mode: 'crowd69', enemies: enemies.length, frames };
+}
+
+/** Crawling enemies with blood trails + halo readability (real GameRenderer, deterministic stepping). */
+function renderCrawlScene() {
+  const canvas = document.getElementById('sheet');
+  const W = 1280, H = 720;
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  if (window.__r2CrawlRenderer) { try { window.__r2CrawlRenderer.dispose(); } catch { /* ignore */ } }
+  const renderer = new GameRenderer(canvas);
+  window.__r2CrawlRenderer = renderer;
+  const mk = (id, type, x, y, limbs, extra = {}) => ({
+    id, type, variant: 'maimed', x, y, hp: 20, maxHp: 30, speed: 1.0, radius: type === 'brute' ? 0.36 : 0.24,
+    moveState: 'moving', attackBarricadeId: null, attackTimer: 0, stunTimer: 0, slowTimer: 0, slowFactor: 0,
+    hasteTimer: 0, hasteFactor: 0, enraged: false, bossPhase: 1,
+    limbs: { ...ALL_LIMBS, ...limbs },
+    limbIntegrity: { leftArm: 1, rightArm: 1, leftLeg: 1, rightLeg: 1 }, hitFlash: 0, burning: false, ...extra,
+  });
+  const enemies = [
+    mk(3001, 'walker', 1.6, 8.4, { leftLeg: false, rightLeg: false }),
+    mk(3002, 'runner', 1.4, 7.2, { leftLeg: false, rightLeg: false }),
+    mk(3003, 'brute', 1.5, 6.0, { leftLeg: false, rightLeg: false }),
+    mk(3004, 'walker', 3.0, 4.8, { rightLeg: false }),
+    mk(3005, 'walker', 5.4, 4.4, { leftArm: false }),
+    mk(3006, 'walker', 3.6, 3.4, { leftArm: false, rightArm: false, leftLeg: false, rightLeg: false }),
+  ];
+  const st = baseState(enemies, []);
+  st.phase = 'combat';
+  st.base = { hp: 100, maxHp: 100, levels: { fortify: 0, armory: 0, survivors: 0 } };
+  const overlay = {
+    activeTool: null, activeAbility: null, hoverCell: null, pointerWorld: null, selected: null,
+    validCells: [], pathPreview: null, showPathPreview: false,
+    effects: { grain: true, shake: true, reducedMotion: false },
+  };
+  renderer.reset(st);
+  const frames = 190;
+  for (let f = 0; f < frames; f++) {
+    for (const e of enemies) {
+      if (e.id >= 3001 && e.id <= 3003) e.x += 0.019;
+      if (e.id === 3004) e.x += 0.014;
+    }
+    renderer.render(st, overlay, f / 60, 1 / 60);
+  }
+  return { ok: true, mode: 'crawl', enemies: enemies.length };
+}
+
+/** rAF frame pacing with the real GameRenderer on an 80-enemy synthetic state (real app code, no injection). */
+function runRafBench(options = {}) {
+  const W = options.width || 1280, H = options.height || 720;
+  const frames = options.frames || 180;
+  const enemies = options.enemies || 80;
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px;`;
+  document.body.appendChild(canvas);
+  const renderer = new GameRenderer(canvas);
+  const state = makeCrowdState(enemies);
+  const overlay = {
+    activeTool: null, activeAbility: null, hoverCell: null, pointerWorld: null, selected: null,
+    validCells: [], pathPreview: null, showPathPreview: false,
+    effects: { grain: options.grain !== false, shake: true, reducedMotion: !!options.reducedMotion },
+  };
+  renderer.reset(state);
+  const renderMs = [];
+  const deltas = [];
+  let last = 0, f = 0;
+  let resolvePromise = null;
+  function tick(now) {
+    if (last > 0) deltas.push(now - last);
+    last = now;
+    if (f < 20) {
+      renderer.render(state, overlay, 0.001 * f, 1 / 60);
+      f++; requestAnimationFrame(tick); return;
+    }
+    if (f >= frames) {
+      deltas.shift();
+      const ds = deltas.slice().sort((a, b) => a - b);
+      const rs = renderMs.slice().sort((a, b) => a - b);
+      const pct = (arr, p) => arr.length ? arr[Math.min(arr.length - 1, Math.floor(arr.length * p))] : 0;
+      const avg = (arr) => arr.reduce((a, b) => a + b, 0) / Math.max(1, arr.length);
+      const dt = 1 / 60;
+      const result = {
+        ok: true, width: W, height: H, dpr: window.devicePixelRatio, enemies: state.enemies.length, grain: options.grain !== false,
+        frames: deltas.length, canvasPx: [canvas.width, canvas.height],
+        rafAvgMs: +avg(deltas).toFixed(2), rafP50Ms: +pct(ds, 0.5).toFixed(2), rafP90Ms: +pct(ds, 0.9).toFixed(2), rafP95Ms: +pct(ds, 0.95).toFixed(2), rafMaxMs: +ds[ds.length - 1].toFixed(2),
+        over25: ds.filter((v) => v > 25).length, over34: ds.filter((v) => v > 34).length,
+        renderAvgMs: +avg(renderMs).toFixed(2), renderP50Ms: +pct(rs, 0.5).toFixed(2), renderP95Ms: +pct(rs, 0.95).toFixed(2), renderMaxMs: +rs[rs.length - 1].toFixed(2),
+      };
+      renderer.dispose(); canvas.remove();
+      if (resolvePromise) resolvePromise(result);
+      return;
+    }
+    for (const e of state.enemies) {
+      e.x += 0.004 + (e.speed || 0) * 0.0008;
+      if (e.x > 12.6) e.x = 1.2;
+    }
+    const t0 = performance.now();
+    renderer.render(state, overlay, 1 + (f - 20) / 60, 1 / 60);
+    renderMs.push(performance.now() - t0);
+    f++;
+    requestAnimationFrame(tick);
+  }
+  return new Promise((resolve) => { resolvePromise = resolve; requestAnimationFrame(tick); });
+}
+
+function clipText(ctx, text, x, y) {
+  ctx.font = '600 13px Consolas, monospace';
+  ctx.fillStyle = 'rgba(223,232,238,0.92)';
+  ctx.fillText(text, x, y);
+}
+
+function runBench(options = {}) {
+  const W = options.width || 1280, H = options.height || 720;
+  const frames = options.frames || 120;
+  const canvas = document.createElement('canvas');
+  canvas.style.cssText = `position:fixed;left:0;top:0;width:${W}px;height:${H}px;`;
+  document.body.appendChild(canvas);
+  const renderer = new GameRenderer(canvas);
+  const state = makeCrowdState(options.enemies || 80);
+  const overlay = {
+    activeTool: null, activeAbility: null, hoverCell: null, pointerWorld: null, selected: null,
+    validCells: [], pathPreview: null, showPathPreview: false,
+    effects: { grain: options.grain !== false, shake: true, reducedMotion: !!options.reducedMotion },
+  };
+  renderer.reset(state);
+  // warmup
+  for (let i = 0; i < 20; i++) {
+    for (const e of state.enemies) { e.x += 0.004; if (e.x > 12) e.x = 1.2; }
+    renderer.render(state, overlay, i / 60, 1 / 60);
+  }
+  const times = [];
+  for (let i = 0; i < frames; i++) {
+    for (const e of state.enemies) {
+      e.x += 0.004 + (e.speed || 0) * 0.0008;
+      if (e.x > 12.6) e.x = 1.2;
+    }
+    const t0 = performance.now();
+    renderer.render(state, overlay, 1 + i / 60, 1 / 60);
+    times.push(performance.now() - t0);
+  }
+  times.sort((a, b) => a - b);
+  const avg = times.reduce((a, b) => a + b, 0) / times.length;
+  const r = {
+    ok: true,
+    width: W, height: H,
+    canvasPx: [canvas.width, canvas.height],
+    dpr: window.devicePixelRatio,
+    enemies: state.enemies.length,
+    grain: options.grain !== false,
+    avgMs: +avg.toFixed(2),
+    p50Ms: +times[Math.floor(times.length * 0.5)].toFixed(2),
+    p95Ms: +times[Math.floor(times.length * 0.95)].toFixed(2),
+    maxMs: +times[times.length - 1].toFixed(2),
+    note: 'headless software/GPU compositing; relative only',
+  };
+  renderer.dispose();
+  canvas.remove();
+  return r;
+}
+
+function contractCheck() {
+  // Independent state-restoration check: draw enemies/defenders with real ctx and
+  // verify transform, alpha, composite op and line-dash survive.
+  const canvas = document.getElementById('sheet');
+  const W = 600, H = 300;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0b1016'; ctx.fillRect(0, 0, W, H);
+  const proj = createProjection(W, H);
+  const r = new CharacterRenderer();
+  const state = baseState([makeEnemy(1, 'runner'), makeEnemy(2, 'colossus', { bossPhase: 3, enraged: true })]);
+  r.handleEvents([{ type: 'scream', enemyId: 1, x: 0.5, y: 0.5, radius: 2.6 }]);
+  const results = [];
+  for (let pass = 0; pass < 2; pass++) {
+    const glow = pass === 1 ? document.createElement('canvas').getContext('2d') : null;
+    if (glow) { glow.canvas.width = 150; glow.canvas.height = 75; glow.setTransform(0.25, 0, 0, 0.25, 0, 0); }
+    ctx.save();
+    ctx.setTransform(2, 0, 0, 2, 3, 5);
+    ctx.globalAlpha = 0.42;
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'square';
+    ctx.lineJoin = 'bevel';
+    ctx.lineWidth = 7;
+    ctx.setLineDash([9, 4]);
+    ctx.strokeStyle = '#123456';
+    ctx.fillStyle = '#654321';
+    const before = { transform: mat(ctx), alpha: ctx.globalAlpha, comp: ctx.globalCompositeOperation, cap: ctx.lineCap, join: ctx.lineJoin, lw: ctx.lineWidth, dash: ctx.getLineDash().join(','), stroke: ctx.strokeStyle };
+    const cmd = { ctx, glowCtx: glow, time: 1.2, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: proj.tilePx, reducedMotion: false };
+    try {
+      r.sync(state, 1.2, 1 / 60);
+      for (const e of state.enemies) r.drawEnemy(cmd, e, state);
+      r.drawDefender(cmd, 0, DEFENDER_ANCHORS[0], { x: 10, y: 7 }, 0.8);
+      // also draw with NaN / null-ish inputs
+      r.drawEnemy(cmd, { ...state.enemies[0], x: NaN, y: undefined, limbs: null, limbIntegrity: undefined }, state);
+      r.drawDefender(cmd, 99, { x: 0.5, y: 0.5 }, null, NaN);
+    } catch (err) {
+      results.push({ pass, threw: String(err) });
+    }
+    const after = { transform: mat(ctx), alpha: ctx.globalAlpha, comp: ctx.globalCompositeOperation, cap: ctx.lineCap, join: ctx.lineJoin, lw: ctx.lineWidth, dash: ctx.getLineDash().join(','), stroke: ctx.strokeStyle };
+    let glowOk = null;
+    if (glow) {
+      glowOk = { transform: mat(glow), alpha: glow.globalAlpha, comp: glow.globalCompositeOperation };
+    }
+    ctx.restore();
+    const same = Object.keys(before).every((k) => before[k] === after[k]);
+    results.push({ pass, glow: pass === 1, statePreserved: same, before, after, glowOk });
+  }
+  return { ok: results.every((x) => !x.threw && (x.pass === 1 || x.statePreserved)), results };
+}
+
+function shiftProj(proj, dx, dy) {
+  return {
+    ...proj,
+    originX: proj.originX + dx,
+    originY: proj.originY + dy,
+    project(x, y, z = 0) {
+      const p = proj.project(x, y, z);
+      return { x: p.x + dx, y: p.y + dy };
+    },
+  };
+}
+
+function renderDeathSheet(options = {}) {
+  const canvas = document.getElementById('sheet');
+  const W = 1280, H = 720;
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  if (window.__r2DeathRenderer) { try { window.__r2DeathRenderer.dispose(); } catch { /* ignore */ } }
+  const renderer = new GameRenderer(canvas);
+  window.__r2DeathRenderer = renderer;
+  const rm = !!options.rm;
+  const frames = Math.max(1, options.frames || 17);
+  const defs = { walker: 46, runner: 28, brute: 240, screamer: 75, colossus: 1300 };
+  const radii = { walker: 0.24, runner: 0.2, brute: 0.36, screamer: 0.24, colossus: 0.62 };
+  const all = { leftArm: true, rightArm: true, leftLeg: true, rightLeg: true };
+  const st = baseState([]);
+  st.scrap = 420;
+  st.base = { hp: 100, maxHp: 100, levels: { fortify: 1, armory: 1, survivors: 1 } };
+  const overlay = {
+    activeTool: null, activeAbility: null, hoverCell: null, pointerWorld: null, selected: null,
+    validCells: [], pathPreview: null, showPathPreview: false,
+    effects: { grain: true, shake: true, reducedMotion: rm },
+  };
+  renderer.reset(st);
+  // Schedule kills at staggered frames so the final frame shows a range of ages
+  // (convulsing heaps + held folded corpses), each with its real limb set / kill kind.
+  const kills = [
+    [0, { type: 'enemyKilled', enemyId: 1, enemyType: 'walker', x: 2.7, y: 3.4, kind: 'pistol', reward: 5, limbs: { ...all } }],
+    [2, { type: 'enemyKilled', enemyId: 2, enemyType: 'runner', x: 4.1, y: 2.5, kind: 'pistol', reward: 5, limbs: { ...all } }],
+    [4, { type: 'enemyKilled', enemyId: 3, enemyType: 'brute', x: 5.5, y: 3.5, kind: 'pistol', reward: 18, limbs: { ...all } }],
+    [6, { type: 'enemyKilled', enemyId: 4, enemyType: 'screamer', x: 6.9, y: 2.7, kind: 'pistol', reward: 12, limbs: { ...all } }],
+    [8, { type: 'enemyKilled', enemyId: 5, enemyType: 'colossus', x: 8.4, y: 3.9, kind: 'pistol', reward: 120, limbs: { ...all } }],
+    [10, { type: 'enemyKilled', enemyId: 6, enemyType: 'walker', x: 2.9, y: 6.6, kind: 'pistol', reward: 5, limbs: { ...all, leftLeg: false, rightLeg: false } }],
+    [11, { type: 'enemyKilled', enemyId: 7, enemyType: 'walker', x: 4.3, y: 6.4, kind: 'grenade', reward: 5, limbs: { ...all } }],
+    [12, { type: 'enemyKilled', enemyId: 8, enemyType: 'brute', x: 5.8, y: 6.7, kind: 'grenade', reward: 18, limbs: { ...all } }],
+    [13, { type: 'enemyKilled', enemyId: 9, enemyType: 'runner', x: 7.1, y: 6.5, kind: 'pistol', reward: 5, limbs: { ...all, leftArm: false, rightLeg: false } }],
+    [14, { type: 'enemyKilled', enemyId: 10, enemyType: 'screamer', x: 8.5, y: 6.4, kind: 'chain', reward: 12, limbs: { ...all } }],
+  ];
+  const killByFrame = new Map();
+  for (const [f, ev] of kills) {
+    if (!killByFrame.has(f)) killByFrame.set(f, []);
+    killByFrame.get(f).push(ev);
+  }
+  for (let f = 0; f < frames; f++) {
+    const batch = killByFrame.get(f);
+    if (batch) renderer.handleEvents(batch);
+    renderer.render(st, overlay, f / 60, 1 / 60);
+  }
+  // clear scheduled kills aren't simulated; nothing else to update
+  return { ok: true, frames, rm };
+}
+
+function renderStructuresSheet() {
+  const canvas = document.getElementById('sheet');
+  const W = 1600, H = 1520;
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#0c1218';
+  ctx.fillRect(0, 0, W, H);
+  const baseProj = createProjection(1600, 1400, { padding: 8, top: 0, bottom: 0 });
+  const tp = baseProj.tilePx;
+  const glowScale = 0.28;
+  const glowCanvas = document.createElement('canvas');
+  glowCanvas.width = Math.round(W * glowScale);
+  glowCanvas.height = Math.round(H * glowScale);
+  const glowCtx = glowCanvas.getContext('2d');
+  glowCtx.setTransform(glowScale, 0, 0, glowScale, 0, 0);
+  const sr = new StructureRenderer();
+  const state = baseState([]);
+
+  const label = (x, y, a, b) => caption(ctx, x, y, a, b);
+  // helper: draw via shifted projection; anchor = desired screen pos of projected reference point
+  const makeEnv = (ax, ay, refX, refY) => {
+    const p0 = baseProj.project(refX, refY, 0);
+    const sp = shiftProj(baseProj, ax - p0.x, ay - p0.y);
+    return { env: { ctx, glowCtx, proj: sp, time: 1.7 } };
+  };
+  const drawBarricadeAt = (ax, ay, b) => {
+    const { env } = makeEnv(ax, ay, 0.5, 0.5);
+    sr.reset();
+    sr.drawBarricade(env, b, state);
+  };
+  const drawTowerAt = (ax, ay, t) => {
+    const { env } = makeEnv(ax, ay, 0.5, 0.5);
+    sr.reset();
+    sr.drawTower(env, t, state);
+  };
+  const drawBaseAt = (ax, ay, base) => {
+    const { env } = makeEnv(ax, ay, BASE_CENTER.x, BASE_CENTER.y);
+    sr.reset();
+    sr.drawBase(env, { ...state, base });
+  };
+
+  label(16, 8, 'R2 structures sheet — real StructureRenderer (tilePx=' + tp.toFixed(1) + ')', 'barricade tiers 1-4: full / ~45% (stage2) / ~12% (stage3); towers Lv1-4; base upgrade tracks');
+
+  // Barricades: 3 rows x 4 tiers
+  const tiers = [1, 2, 3, 4];
+  const ratios = [1, 0.45, 0.12];
+  ratios.forEach((ratio, r) => {
+    tiers.forEach((tier, c) => {
+      const ax = 150 + c * 390, ay = 165 + r * 175;
+      const def = BARRICADE_TIERS[tier];
+      const maxHp = Math.round(def.maxHp * 1.5);
+      const b = { id: 10 + r * 4 + c, tier, cell: { x: 0, y: 0 }, x: 0.5, y: 0.5, hp: Math.max(1, Math.round(maxHp * ratio)), maxHp, totalInvested: 100 };
+      drawBarricadeAt(ax, ay, b);
+      label(ax - 120, ay + 86, `tier ${tier} ${def.short}`, `hp ${Math.round(ratio * 100)}%  max ${maxHp}`);
+    });
+  });
+
+  // Towers: 6 cols x 2 rows
+  const towerList = [
+    ['pistol', 1], ['pistol', 2], ['pistol', 3], ['pistol', 4], ['mg', 1], ['mg', 2],
+    ['mg', 3], ['mg', 4], ['grenade', 1], ['grenade', 2], ['grenade', 3], ['grenade', 4],
+  ];
+  towerList.forEach(([type, level], i) => {
+    const col = i % 6, row = Math.floor(i / 6);
+    const ax = 150 + col * 262, ay = 860 + row * 225;
+    const t = {
+      id: 100 + i, type, level, padIndex: i, cell: { x: 0, y: 0 }, x: 0.5, y: 0.5,
+      cooldown: 0, targetId: null, angle: Math.PI * 0.88, ramp: level >= 4 ? 0.85 : 0, totalInvested: 200,
+    };
+    drawTowerAt(ax, ay, t);
+    label(ax - 105, ay + 78, `${type} Lv${level}`, '');
+  });
+
+  // Bases: 0/0/0, 3/0/0, 0/3/0, 0/0/3, 3/3/3 (5 columns)
+  const baseCases = [
+    ['base 0/0/0', { fortify: 0, armory: 0, survivors: 0 }, 100],
+    ['fortify 3', { fortify: 3, armory: 0, survivors: 0 }, 100],
+    ['armory 3', { fortify: 0, armory: 3, survivors: 0 }, 100],
+    ['survivors 3', { fortify: 0, armory: 0, survivors: 3 }, 100],
+    ['all 3 + crisis', { fortify: 3, armory: 3, survivors: 3 }, 35],
+  ];
+  baseCases.forEach((bc, i) => {
+    const ax = 190 + i * 310, ay = 1350;
+    drawBaseAt(ax, ay, { hp: Math.round(bc[2] * 1.6), maxHp: 160, levels: bc[1] });
+    label(ax - 130, ay + 92, bc[0], `hp ${bc[2]}%`);
+  });
+
+  // composite glow (mimic game bloom pass)
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = 0.62;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(glowCanvas, 0, 0, W, H);
+  ctx.restore();
+
+  window.__r2Result = { ok: true, mode: 'structures', W, H, tilePx: tp };
+}
+
+window.__r2 = { renderDetailSheet, renderScaleSheet, renderStructuresSheet, renderDeathSheet, renderCrowd69, renderCrawlScene, runRafBench, makeSave, runBench, contractCheck, makeCrowdState };
+
+const params = new URLSearchParams(location.search);
+const mode = params.get('mode') || 'detail';
+try {
+  if (mode === 'detail') renderDetailSheet();
+  else if (mode === 'scale') renderScaleSheet();
+  else if (mode === 'structures') renderStructuresSheet();
+  else if (mode === 'deaths') {
+    const rm = params.get('rm') === '1';
+    const frames = Number(params.get('frames') || '17');
+    window.__r2Result = renderDeathSheet({ frames, rm });
+  } else if (mode === 'crowd69') window.__r2Result = renderCrowd69();
+  else if (mode === 'crawl') window.__r2Result = renderCrawlScene();
+  else if (mode === 'contract') { window.__r2Result = contractCheck(); }
+  else window.__r2Result = { ok: true, mode: 'ready' };
+} catch (err) {
+  window.__r2Result = { ok: false, error: String(err && err.stack ? err.stack : err) };
+}
+</script>
+</body>
+</html>

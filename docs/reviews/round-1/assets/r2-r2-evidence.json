@@ -1,0 +1,252 @@
+﻿{
+    "round":  2,
+    "generatedAt":  "2026-12-18T20:50:33",
+    "verdicts":  {
+                     "R2-01/FB-11":  "VERIFIED",
+                     "R2-02/FB-12":  "VERIFIED",
+                     "R2-03/FB-13":  "VERIFIED",
+                     "R2-04/FB-14":  "VERIFIED",
+                     "R2-05/FB-15":  "VERIFIED",
+                     "R2-06/FB-16":  "VERIFIED",
+                     "R2-07/FB-17":  "VERIFIED (POLISH, improvement accepted; residual noted)",
+                     "R2-08/FB-18":  "VERIFIED"
+                 },
+    "testRuns":  {
+                     "typecheck":  "npm.cmd run typecheck -\u003e exit 0",
+                     "full":  "npx.cmd vitest run -\u003e 42 files / 1033 passed (incl. R2 path-preview 5)",
+                     "r2":  "npx.cmd vitest run tests/qa/r2/path-preview.test.ts -\u003e 5 passed"
+                 },
+    "checks":  [
+                   {
+                       "name":  "drawEnemy/drawDefender preserve ctx state (glow null + non-null, NaN inputs)",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "crowd69 scene rendered by real GameRenderer",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "crawl scene rendered with trails",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "settings modal toggled grain=false",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "settings modal restored grain=true",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "real click selected barricade",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "real click selected tower",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "1920x1080 canvas backing store",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "DPR2 backing store clamped to 2560x1440",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "zero console errors / exceptions during round-2 browser run",
+                       "ok":  true
+                   }
+               ],
+    "contract":  {
+                     "ok":  true,
+                     "statePreserved":  [
+                                            true,
+                                            true
+                                        ]
+                 },
+    "bench":  [
+                  {
+                      "label":  "1280x720 dpr1 grain=on",
+                      "avgMs":  10.72,
+                      "p50Ms":  9.9,
+                      "p95Ms":  16.8,
+                      "maxMs":  35.3
+                  },
+                  {
+                      "label":  "1280x720 dpr1 grain=off",
+                      "avgMs":  9.18,
+                      "p50Ms":  8.3,
+                      "p95Ms":  14.4,
+                      "maxMs":  38.7
+                  },
+                  {
+                      "label":  "1280x720 dpr1 grain=on 0 enemies",
+                      "avgMs":  8.53,
+                      "p50Ms":  8,
+                      "p95Ms":  12.2,
+                      "maxMs":  26.3
+                  },
+                  {
+                      "label":  "1920x1080 dpr1 grain=on",
+                      "avgMs":  9.42,
+                      "p50Ms":  8,
+                      "p95Ms":  20.5,
+                      "maxMs":  27.1
+                  },
+                  {
+                      "label":  "1280x720 dpr2 grain=on",
+                      "avgMs":  12.14,
+                      "p50Ms":  9.6,
+                      "p95Ms":  15.4,
+                      "maxMs":  111.5
+                  }
+              ],
+    "rafBench":  [
+                     {
+                         "label":  "raf 1280x720 dpr1 grain=on 80",
+                         "rafAvgMs":  16.91,
+                         "rafP95Ms":  17,
+                         "rafMaxMs":  33.4,
+                         "over25":  3,
+                         "renderAvgMs":  9.29,
+                         "renderP95Ms":  11.8
+                     },
+                     {
+                         "label":  "raf 1280x720 dpr1 grain=off 80",
+                         "rafAvgMs":  16.99,
+                         "rafP95Ms":  17.1,
+                         "rafMaxMs":  33.5,
+                         "over25":  4,
+                         "renderAvgMs":  9.61,
+                         "renderP95Ms":  15.2
+                     },
+                     {
+                         "label":  "raf 1920x1080 dpr1 grain=on 80",
+                         "rafAvgMs":  16.67,
+                         "rafP95Ms":  16.9,
+                         "rafMaxMs":  17.3,
+                         "over25":  0,
+                         "renderAvgMs":  8.57,
+                         "renderP95Ms":  10.9
+                     },
+                     {
+                         "label":  "raf 1280x720 dpr2 grain=on 80",
+                         "rafAvgMs":  16.67,
+                         "rafP95Ms":  16.8,
+                         "rafMaxMs":  16.9,
+                         "over25":  0,
+                         "renderAvgMs":  8.05,
+                         "renderP95Ms":  9.1
+                     }
+                 ],
+    "notes":  {
+                  "wave12_t5":  {
+                                    "phase":  "combat",
+                                    "enemies":  16,
+                                    "heatZones":  2,
+                                    "proj":  0,
+                                    "baseHp":  160,
+                                    "wave":  12
+                                },
+                  "wave12_t8":  {
+                                    "phase":  "combat",
+                                    "enemies":  9,
+                                    "heatZones":  1,
+                                    "baseHp":  160
+                                },
+                  "wave12_t11":  {
+                                     "phase":  "victory",
+                                     "enemies":  0,
+                                     "baseHp":  160
+                                 }
+              },
+    "fb11":  {
+                 "slab":  [
+                              12,
+                              8,
+                              14,
+                              10
+                          ],
+                 "centre":  [
+                                13,
+                                9
+                            ],
+                 "footprint":  [
+                                   12.28,
+                                   8.28,
+                                   13.72,
+                                   9.72
+                               ],
+                 "apronCells":  [
+                                    "11,8",
+                                    "11,9",
+                                    "12,7",
+                                    "13,7"
+                                ],
+                 "defenderAnchorsClearOfBase":  "[true,true,true,true,true] @1280x720 \u0026 1920x1080, fortify 0..3",
+                 "anchorsOverlappingRoofBefore":  "[true,true,true,false,false]"
+             },
+    "fb13":  {
+                 "crowd69_oldRegion_brightPct":  6.8,
+                 "crowd69_oldRegion_meanLuma":  60.19,
+                 "crowd69_oldRegion_brightPct_before":  23.29,
+                 "bright_pct_threshold":  "L\u003e180",
+                 "realWave12t5_region_brightPct":  9,
+                 "realWave12t5_region_meanLuma":  57.26,
+                 "realWave12t5_region_brightPct_before":  18.72,
+                 "realWave12t5_board_brightPct":  2.19,
+                 "board_brightPct_before":  4.26,
+                 "whiteCorePx_crowd69":  "0.94% (L\u003e225,chroma\u003c18)",
+                 "whiteCorePx_wave12t5":  "2.07%"
+             },
+    "fb16":  {
+                 "redDominantPct":  {
+                                        "title":  0.01,
+                                        "prepFresh1280":  0.03,
+                                        "prepFresh1920":  0.01,
+                                        "basePanel":  0.02,
+                                        "basePanelCrisis":  0.19,
+                                        "prepCrisis1280":  0.19,
+                                        "prepCrisis1920":  0.11,
+                                        "selectionUnderCrisis":  0.19,
+                                        "wave12Live":  0.11
+                                    }
+             },
+    "fb18":  {
+                 "bgPatchLumaStd_grainOn":  4.98,
+                 "bgPatchLumaStd_grainOff":  1.41,
+                 "bgPatchMeanLuma_grainOn":  12.64,
+                 "bgPatchMeanLuma_grainOff":  11.12
+             },
+    "screenshotsDir":  "%TEMP%\\afterheat-r2",
+    "shots":  [
+                  "g01-contact-detail-1440.png",
+                  "g02-contact-scale-1280.png",
+                  "g03-structures-sheet.png",
+                  "g04-death-convulse-1280.png",
+                  "g05-death-late-1280.png",
+                  "g06-death-reduced-1280.png",
+                  "g07-crowd69-1280.png",
+                  "g08-crawl-trails-1280.png",
+                  "h01-title-1280.png",
+                  "h02-prep-fresh-1280.png",
+                  "h03-basepanel-1280.png",
+                  "h04-prep-grain-off-1280.png",
+                  "h05-prep-fresh-1920.png",
+                  "h06-prep-staged-crisis-1280.png",
+                  "h07-basepanel-crisis-1280.png",
+                  "h08-prep-staged-crisis-1920.png",
+                  "h09-selection-barricade-1280.png",
+                  "h10-selection-tower-1280.png",
+                  "h11-breach-preview-1280.png",
+                  "h12-invalid-hover-base-1280.png",
+                  "i01-real-wave12-t5s-1280.png",
+                  "i02-flare-targeting-crowd-1280.png",
+                  "i03-real-wave12-t8s-1280.png",
+                  "i04-real-wave12-t11s-1280.png",
+                  "i05-real-wave12-t5s-1920.png",
+                  "i06-wave12-dpr2-1280.png"
+              ],
+    "consoleErrors":  0
+}

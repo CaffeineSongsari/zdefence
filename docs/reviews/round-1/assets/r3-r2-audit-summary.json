@@ -1,0 +1,4487 @@
+{
+  "timestamp": "2026-12-18T12:06:37.667Z",
+  "outDir": "C:\\Users\\82352\\source\\VSCode\\zdefence\\docs\\reviews\\round-1\\assets",
+  "checks": [
+    {
+      "name": "a11y-static: unique ids, labelled buttons/inputs/dialogs, button[type=button], hidden SVGs, lang/title",
+      "pass": true,
+      "detail": {
+        "dupIds": [],
+        "unnamedButtons": 0,
+        "nonTypeButtons": 0,
+        "unlabeledInputs": [],
+        "badLabelledby": 0,
+        "badIcons": 0,
+        "lang": "ko",
+        "title": "잔열: AFTERHEAT"
+      }
+    },
+    {
+      "name": "pointer-events (title/modal): blank title passes to canvas, title button hits itself; modal backdrop catches corners, modal content hits modal",
+      "pass": true,
+      "detail": {
+        "peTitle": {
+          "titlePE": "none",
+          "blankIsCanvas": true,
+          "settingsHit": {
+            "ok": true,
+            "hit": "BUTTON#btn-title-settings"
+          }
+        },
+        "peModal": {
+          "layerPE": "auto",
+          "stackPE": "none",
+          "modalPE": "auto",
+          "cornerBackdrop": true,
+          "innerInModal": true
+        }
+      }
+    },
+    {
+      "name": "FB-19: 1280×720 first-run tutorial is visible right-aligned, inside viewport, no overlap with topbar/prep dock; tutorial button is hit-testable",
+      "pass": true,
+      "detail": {
+        "tut": {
+          "x": 964,
+          "y": 76,
+          "right": 1264,
+          "bottom": 420.7,
+          "w": 300,
+          "h": 344.7,
+          "display": "block",
+          "visibility": "visible",
+          "hidden": false
+        },
+        "topbar": {
+          "x": 0,
+          "y": 0,
+          "right": 1280,
+          "bottom": 64,
+          "w": 1280,
+          "h": 64,
+          "display": "flex",
+          "visibility": "visible",
+          "hidden": false
+        },
+        "dock": {
+          "x": 0,
+          "y": 609,
+          "right": 1280,
+          "bottom": 720,
+          "w": 1280,
+          "h": 111,
+          "display": "flex",
+          "visibility": "visible",
+          "hidden": false
+        },
+        "hit": {
+          "inside": true
+        }
+      }
+    },
+    {
+      "name": "FB-19: opening base panel suppresses tutorial (DOM hidden, ui.tutorialVisible stays true, zero overlap with base panel); closing restores it",
+      "pass": true,
+      "detail": {
+        "baseOpen": {
+          "snap": {
+            "screen": "playing",
+            "phase": "prep",
+            "wave": 1,
+            "endless": false,
+            "paused": false,
+            "modal": null,
+            "activeTool": null,
+            "activeAbility": null,
+            "basePanelOpen": true,
+            "selected": null,
+            "speed": 1,
+            "scrap": 220,
+            "tutorialVisible": true,
+            "barricades": 0,
+            "towers": 0,
+            "buildings": {
+              "barricades": [],
+              "towers": []
+            },
+            "base": {
+              "hp": 100,
+              "maxHp": 100,
+              "levels": {
+                "fortify": 0,
+                "armory": 0,
+                "survivors": 0
+              }
+            },
+            "meta": {
+              "bestWave": 0,
+              "clears": 0,
+              "totalKills": 0,
+              "tutorialSeen": false
+            },
+            "settings": {
+              "volume": 0.7,
+              "muted": false,
+              "grain": true,
+              "shake": true,
+              "reducedMotion": false
+            },
+            "hasSave": true,
+            "od": 0,
+            "cd": {
+              "flare": 0,
+              "overdrive": 0
+            },
+            "totalTime": 0,
+            "lsSave": {
+              "version": 1,
+              "savedAt": 1797595498207,
+              "seed": 581177602,
+              "rngState": 581177602,
+              "wave": 1,
+              "endless": false,
+              "scrap": 220,
+              "base": {
+                "hp": 100,
+                "maxHp": 100,
+                "levels": {
+                  "fortify": 0,
+                  "armory": 0,
+                  "survivors": 0
+                }
+              },
+              "barricades": [],
+              "towers": [],
+              "stats": {
+                "kills": 0,
+                "scrapEarned": 0,
+                "barricadesLost": 0,
+                "enemiesBreached": 0,
+                "timePlayed": 0
+              },
+              "nextId": 1,
+              "totalTime": 0
+            },
+            "lsMeta": null,
+            "lsSettings": null,
+            "toasts": [],
+            "tutorialDomVisible": false,
+            "hasFocus": true
+          },
+          "tut": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "w": 0,
+            "h": 0,
+            "display": "none",
+            "visibility": "visible",
+            "hidden": true
+          },
+          "base": {
+            "x": 16,
+            "y": 310.7,
+            "right": 796,
+            "bottom": 599,
+            "w": 780,
+            "h": 288.3,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          }
+        },
+        "baseClosed": {
+          "snap": {
+            "screen": "playing",
+            "phase": "prep",
+            "wave": 1,
+            "endless": false,
+            "paused": false,
+            "modal": null,
+            "activeTool": null,
+            "activeAbility": null,
+            "basePanelOpen": false,
+            "selected": null,
+            "speed": 1,
+            "scrap": 220,
+            "tutorialVisible": true,
+            "barricades": 0,
+            "towers": 0,
+            "buildings": {
+              "barricades": [],
+              "towers": []
+            },
+            "base": {
+              "hp": 100,
+              "maxHp": 100,
+              "levels": {
+                "fortify": 0,
+                "armory": 0,
+                "survivors": 0
+              }
+            },
+            "meta": {
+              "bestWave": 0,
+              "clears": 0,
+              "totalKills": 0,
+              "tutorialSeen": false
+            },
+            "settings": {
+              "volume": 0.7,
+              "muted": false,
+              "grain": true,
+              "shake": true,
+              "reducedMotion": false
+            },
+            "hasSave": true,
+            "od": 0,
+            "cd": {
+              "flare": 0,
+              "overdrive": 0
+            },
+            "totalTime": 0,
+            "lsSave": {
+              "version": 1,
+              "savedAt": 1797595498207,
+              "seed": 581177602,
+              "rngState": 581177602,
+              "wave": 1,
+              "endless": false,
+              "scrap": 220,
+              "base": {
+                "hp": 100,
+                "maxHp": 100,
+                "levels": {
+                  "fortify": 0,
+                  "armory": 0,
+                  "survivors": 0
+                }
+              },
+              "barricades": [],
+              "towers": [],
+              "stats": {
+                "kills": 0,
+                "scrapEarned": 0,
+                "barricadesLost": 0,
+                "enemiesBreached": 0,
+                "timePlayed": 0
+              },
+              "nextId": 1,
+              "totalTime": 0
+            },
+            "lsMeta": null,
+            "lsSettings": null,
+            "toasts": [],
+            "tutorialDomVisible": true,
+            "hasFocus": true
+          },
+          "tut": {
+            "x": 964,
+            "y": 76,
+            "right": 1264,
+            "bottom": 420.7,
+            "w": 300,
+            "h": 344.7,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-19: selecting a barricade suppresses tutorial (zero overlap with selection card); Esc restores it",
+      "pass": true,
+      "detail": {
+        "selected": {
+          "tut": {
+            "x": 0,
+            "y": 0,
+            "right": 0,
+            "bottom": 0,
+            "w": 0,
+            "h": 0,
+            "display": "none",
+            "visibility": "visible",
+            "hidden": true
+          },
+          "card": {
+            "x": 16,
+            "y": 370.2,
+            "right": 436,
+            "bottom": 599,
+            "w": 420,
+            "h": 228.8,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          },
+          "visible": false,
+          "uiTut": true
+        },
+        "deselected": true
+      }
+    },
+    {
+      "name": "FB-19: dismissing tutorial persists seen and it never returns after base panel close",
+      "pass": true,
+      "detail": {
+        "meta": {
+          "bestWave": 0,
+          "clears": 0,
+          "totalKills": 0,
+          "tutorialSeen": true
+        },
+        "afterClose": false
+      }
+    },
+    {
+      "name": "FB-20 helper: interactive tags/roles/[tabindex]/contenteditable yield Enter/Space/Q (never Escape); body & canvas do not yield",
+      "pass": true,
+      "detail": {
+        "results": [
+          {
+            "name": "BUTTON",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "INPUT",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "A[href]",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "A(no href, default tabIndex 0)",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "role=button",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "tabindex=0",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "tabindex=-1",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "contenteditable",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "plain div",
+            "expected": false,
+            "enterYield": false,
+            "spaceYield": false,
+            "qYield": false,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "SELECT",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "TEXTAREA",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          },
+          {
+            "name": "SUMMARY",
+            "expected": true,
+            "enterYield": true,
+            "spaceYield": true,
+            "qYield": true,
+            "escYield": false,
+            "ok": true
+          }
+        ],
+        "bodyYield": false,
+        "canvasYield": false,
+        "bad": [],
+        "allOk": true
+      }
+    },
+    {
+      "name": "FB-20: focused tutorial 닫기 button + Enter (no blur) dismisses tutorial natively; no wave start/pause",
+      "pass": true,
+      "detail": {
+        "tutBtnFocus": {
+          "tag": "BUTTON",
+          "id": "",
+          "cls": "btn btn--primary btn--sm",
+          "role": "",
+          "text": "닫기",
+          "isDialogContainer": false,
+          "inModal": false,
+          "inEnd": false,
+          "inDialog": false,
+          "dialogId": null
+        },
+        "after": {
+          "tutorialVisible": false,
+          "phase": "prep",
+          "paused": false,
+          "seen": true
+        }
+      }
+    },
+    {
+      "name": "FB-20: focused tutorial 다시 보지 않기 button + Space (no blur) dismisses tutorial natively; not pause",
+      "pass": true,
+      "detail": {
+        "tutBtn2Focus": {
+          "tag": "BUTTON",
+          "id": "",
+          "cls": "btn btn--quiet btn--sm",
+          "role": "",
+          "text": "다시 보지 않기",
+          "isDialogContainer": false,
+          "inModal": false,
+          "inEnd": false,
+          "inDialog": false,
+          "dialogId": null
+        },
+        "after": {
+          "tutorialVisible": false,
+          "phase": "prep",
+          "paused": false
+        }
+      }
+    },
+    {
+      "name": "FB-20: focused 기지 강화 + Enter opens base panel (phase prep, no wave); second Enter toggles closed; Esc closes panel while focus stays on button",
+      "pass": true,
+      "detail": {
+        "tab": {
+          "found": {
+            "tag": "BUTTON",
+            "id": "",
+            "cls": "tool-card tool-card--base",
+            "role": "",
+            "text": "기지 강화 3개 트랙 5",
+            "isDialogContainer": false,
+            "inModal": false,
+            "inEnd": false,
+            "inDialog": false,
+            "dialogId": null
+          },
+          "seq": [
+            "BUTTON#btn-pause.icon-btn[일시정지 메뉴]",
+            "BUTTON#btn-settings.icon-btn[설정]",
+            "BUTTON#.tool-card[바리게이트, 20 잔해]",
+            "BUTTON#.tool-card[권총감시탑, 60 잔해]",
+            "BUTTON#.tool-card[기관총포탑, 140 잔해, 무기고 Lv1]",
+            "BUTTON#.tool-card[유탄발사기, 260 잔해, 무기고 Lv2]",
+            "BUTTON#.tool-card[기지 강화 3개 트랙 5]"
+          ]
+        },
+        "afterEnter": {
+          "basePanelOpen": true,
+          "phase": "prep",
+          "paused": false
+        },
+        "afterEnter2": {
+          "basePanelOpen": false
+        },
+        "afterEsc": {
+          "basePanelOpen": false
+        }
+      }
+    },
+    {
+      "name": "FB-20: focused 바리게이트 card + Space selects tool natively (paused=false, aria-pressed=true); second Space toggles off",
+      "pass": true,
+      "detail": {
+        "tab": {
+          "found": {
+            "tag": "BUTTON",
+            "id": "",
+            "cls": "tool-card",
+            "role": "",
+            "text": "바리게이트, 20 잔해",
+            "isDialogContainer": false,
+            "inModal": false,
+            "inEnd": false,
+            "inDialog": false,
+            "dialogId": null
+          },
+          "seq": [
+            "BUTTON#btn-pause.icon-btn[일시정지 메뉴]",
+            "BUTTON#btn-settings.icon-btn[설정]",
+            "BUTTON#.tool-card[바리게이트, 20 잔해]"
+          ]
+        },
+        "after": {
+          "activeTool": "barricade",
+          "paused": false,
+          "ariaPressed": "true"
+        },
+        "after2": {
+          "activeTool": null,
+          "paused": false
+        }
+      }
+    },
+    {
+      "name": "FB-20: focused 웨이브 시작 button + Enter starts wave 1 combat; focus drops to body once prep dock hides",
+      "pass": true,
+      "detail": {
+        "tab": {
+          "found": {
+            "tag": "BUTTON",
+            "id": "btn-start-wave",
+            "cls": "btn btn--primary btn--start",
+            "role": "",
+            "text": "웨이브 시작",
+            "isDialogContainer": false,
+            "inModal": false,
+            "inEnd": false,
+            "inDialog": false,
+            "dialogId": null
+          },
+          "seq": [
+            "BUTTON#btn-pause.icon-btn[일시정지 메뉴]",
+            "BUTTON#btn-settings.icon-btn[설정]",
+            "BUTTON#.tool-card[바리게이트, 20 잔해]",
+            "BUTTON#.tool-card[권총감시탑, 60 잔해]",
+            "BUTTON#.tool-card[기관총포탑, 140 잔해, 무기고 Lv1]",
+            "BUTTON#.tool-card[유탄발사기, 260 잔해, 무기고 Lv2]",
+            "BUTTON#.tool-card[기지 강화 3개 트랙 5]",
+            "BUTTON#btn-start-wave.btn[웨이브 시작]"
+          ]
+        },
+        "after": {
+          "phase": "combat",
+          "wave": 1
+        }
+      }
+    },
+    {
+      "name": "FB-20: focused 섬광탄 card: Enter arms targeting (aria-pressed=true), Esc cancels via global Esc on focused button, Enter re-arms, Space activates button (cancel targeting) without pausing",
+      "pass": true,
+      "detail": {
+        "tab": {
+          "found": {
+            "tag": "BUTTON",
+            "id": "",
+            "cls": "tool-card ability-card",
+            "role": "",
+            "text": "섬광탄 (Q), 준비됨",
+            "isDialogContainer": false,
+            "inModal": false,
+            "inEnd": false,
+            "inDialog": false,
+            "dialogId": null
+          },
+          "seq": [
+            "BUTTON#btn-pause.icon-btn[일시정지 메뉴]",
+            "BUTTON#btn-settings.icon-btn[설정]",
+            "BUTTON#.tool-card[섬광탄 (Q), 준비됨]"
+          ]
+        },
+        "afterEnter": {
+          "activeAbility": "flare",
+          "paused": false,
+          "pressed": "true"
+        },
+        "afterEsc": {
+          "activeAbility": null
+        },
+        "beforeSpace": {
+          "activeAbility": "flare"
+        },
+        "afterSpace": {
+          "activeAbility": null,
+          "paused": false
+        }
+      }
+    },
+    {
+      "name": "FB-20: focused 집중 포화 card: Enter activates overdrive; Space activates button natively (cooldown toast, paused stays false, overdrive not reset)",
+      "pass": true,
+      "detail": {
+        "tab": {
+          "found": {
+            "tag": "BUTTON",
+            "id": "",
+            "cls": "tool-card ability-card",
+            "role": "",
+            "text": "집중 포화 (E), 준비됨",
+            "isDialogContainer": false,
+            "inModal": false,
+            "inEnd": false,
+            "inDialog": false,
+            "dialogId": null
+          },
+          "seq": [
+            "BUTTON#.tool-card[집중 포화 (E), 준비됨]"
+          ]
+        },
+        "afterEnter": {
+          "od": 5.9,
+          "cd": {
+            "flare": 0,
+            "overdrive": 44.9
+          },
+          "paused": false
+        },
+        "afterSpace": {
+          "od": 5.783,
+          "cd": {
+            "flare": 0,
+            "overdrive": 44.783
+          },
+          "paused": false,
+          "toasts": [
+            "집중 포화 발동 — 6초간 연사 +40%",
+            "집중 포화 쿨다운 중입니다 (45초)."
+          ]
+        }
+      }
+    },
+    {
+      "name": "FB-20 flow: pointer tool click -> canvas click places barricade, focus returns to body, Enter then starts wave via global shortcut",
+      "pass": true,
+      "detail": {
+        "tool": "barricade",
+        "canvas": {
+          "barricades": 1,
+          "focus": "BODY"
+        },
+        "afterEnter": "combat"
+      }
+    },
+    {
+      "name": "regression hotkeys (body focus): prep F ignored; Space pause/resume; 1/2 tool toggle; Esc cancel; 5 base toggle; combat F=2x, Q arm/Esc cancel, E overdrive active",
+      "pass": true,
+      "detail": {
+        "fPrep": 1,
+        "paused": true,
+        "resumed": false,
+        "d1": "barricade",
+        "d1b": null,
+        "d2": "pistol",
+        "d2b": null,
+        "d5": true,
+        "d5b": false,
+        "fCombat": 2,
+        "qBody": "flare",
+        "qEsc": null,
+        "od": 5.8
+      }
+    },
+    {
+      "name": "FB-21 title settings: heading click keeps focus on dialog container; forward/backward Tab cycles inside; background inert; Enter/Space on container no-op; background .click() cannot start game; Esc closes and restores opener/inert",
+      "pass": true,
+      "detail": {
+        "cycle": {
+          "pass": true,
+          "onContainer": "SECTION#modal-settings.modal[SYSTEM // SETTINGS 설정 ]",
+          "items": [
+            "icon-btn",
+            "setting-volume",
+            "setting-muted",
+            "setting-grain",
+            "setting-shake",
+            "setting-reduced-motion",
+            "btn btn--primary"
+          ],
+          "forwardOk": true,
+          "shiftOk": true,
+          "backwardOk": true,
+          "bgAttempt": {
+            "threw": false,
+            "activeInsideDialog": true,
+            "activeTag": "BUTTON",
+            "activeId": "",
+            "inert": true
+          },
+          "keysUnchanged": true,
+          "inertWhile": {
+            "title": {
+              "inert": true,
+              "attr": true
+            },
+            "hud": {
+              "inert": true,
+              "attr": true
+            },
+            "tutorial": {
+              "inert": true,
+              "attr": true
+            },
+            "end": {
+              "inert": true,
+              "attr": true
+            },
+            "modalLayer": {
+              "inert": false,
+              "attr": false
+            }
+          }
+        },
+        "afterBgClick": {
+          "screen": "title",
+          "modal": "settings"
+        },
+        "afterSetEsc": {
+          "modal": null,
+          "focus": "BUTTON#btn-title-settings.btn[설정]",
+          "inert": {
+            "title": {
+              "inert": false,
+              "attr": false
+            },
+            "hud": {
+              "inert": false,
+              "attr": false
+            },
+            "tutorial": {
+              "inert": false,
+              "attr": false
+            },
+            "end": {
+              "inert": false,
+              "attr": false
+            },
+            "modalLayer": {
+              "inert": false,
+              "attr": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-21 title help: trap/inert/container focus pass; Esc closes and restores opener #btn-title-help, inert cleared",
+      "pass": true,
+      "detail": {
+        "cycle": {
+          "pass": true,
+          "onContainer": "SECTION#modal-help.modal[FIELD MANUAL // CONTRO]",
+          "inertWhile": {
+            "title": {
+              "inert": true,
+              "attr": true
+            },
+            "hud": {
+              "inert": true,
+              "attr": true
+            },
+            "tutorial": {
+              "inert": true,
+              "attr": true
+            },
+            "end": {
+              "inert": true,
+              "attr": true
+            },
+            "modalLayer": {
+              "inert": false,
+              "attr": false
+            }
+          },
+          "bgAttempt": {
+            "threw": false,
+            "activeInsideDialog": true,
+            "activeTag": "BUTTON",
+            "activeId": "",
+            "inert": true
+          },
+          "keysUnchanged": true
+        },
+        "closed": {
+          "focus": "BUTTON#btn-title-help.btn[조작법]",
+          "modal": null
+        }
+      }
+    },
+    {
+      "name": "FB-21 pause modal: opens paused with focus inside; heading→container; trap cycles; background inert; Esc resumes, clears inert, restores opener #btn-pause",
+      "pass": true,
+      "detail": {
+        "opened": {
+          "modal": "pause",
+          "paused": true,
+          "focus": "BUTTON#.icon-btn[일시정지 닫기]"
+        },
+        "cycle": {
+          "pass": true,
+          "inertWhile": {
+            "title": {
+              "inert": true,
+              "attr": true
+            },
+            "hud": {
+              "inert": true,
+              "attr": true
+            },
+            "tutorial": {
+              "inert": true,
+              "attr": true
+            },
+            "end": {
+              "inert": true,
+              "attr": true
+            },
+            "modalLayer": {
+              "inert": false,
+              "attr": false
+            }
+          },
+          "bgAttempt": {
+            "threw": false,
+            "activeInsideDialog": true,
+            "activeTag": "BUTTON",
+            "activeId": "",
+            "inert": true
+          },
+          "keysUnchanged": true
+        },
+        "closed": {
+          "modal": null,
+          "paused": false,
+          "focus": "BUTTON#btn-pause.icon-btn[일시정지 메뉴]",
+          "inert": {
+            "title": {
+              "inert": false,
+              "attr": false
+            },
+            "hud": {
+              "inert": false,
+              "attr": false
+            },
+            "tutorial": {
+              "inert": false,
+              "attr": false
+            },
+            "end": {
+              "inert": false,
+              "attr": false
+            },
+            "modalLayer": {
+              "inert": false,
+              "attr": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-21 pause→settings: trap/inert in settings; Esc returns to pause modal (still paused, visible); Esc resumes; no background activation",
+      "pass": true,
+      "detail": {
+        "cyclePass": true,
+        "inertWhile": {
+          "title": {
+            "inert": true,
+            "attr": true
+          },
+          "hud": {
+            "inert": true,
+            "attr": true
+          },
+          "tutorial": {
+            "inert": true,
+            "attr": true
+          },
+          "end": {
+            "inert": true,
+            "attr": true
+          },
+          "modalLayer": {
+            "inert": false,
+            "attr": false
+          }
+        },
+        "backToPause": {
+          "modal": "pause",
+          "paused": true,
+          "focus": "BUTTON#.icon-btn[일시정지 닫기]",
+          "pauseVisible": true
+        },
+        "resumed": {
+          "modal": null,
+          "paused": false
+        }
+      }
+    },
+    {
+      "name": "FB-21 confirmNew (from pause): trap/inert/container focus pass; 취소 click returns to pause modal (paused, no new game)",
+      "pass": true,
+      "detail": {
+        "cycle": {
+          "pass": true,
+          "inertWhile": {
+            "title": {
+              "inert": true,
+              "attr": true
+            },
+            "hud": {
+              "inert": true,
+              "attr": true
+            },
+            "tutorial": {
+              "inert": true,
+              "attr": true
+            },
+            "end": {
+              "inert": true,
+              "attr": true
+            },
+            "modalLayer": {
+              "inert": false,
+              "attr": false
+            }
+          },
+          "bgAttempt": {
+            "threw": false,
+            "activeInsideDialog": true,
+            "activeTag": "BUTTON",
+            "activeId": "",
+            "inert": true
+          },
+          "keysUnchanged": true
+        },
+        "after": {
+          "modal": "pause",
+          "paused": true,
+          "focus": "BUTTON#.icon-btn[일시정지 닫기]"
+        }
+      }
+    },
+    {
+      "name": "FB-21 confirmQuit (from pause): trap/inert/container focus pass; Esc cancel returns to pause modal; Esc resumes",
+      "pass": true,
+      "detail": {
+        "cycle": {
+          "pass": true,
+          "inertWhile": {
+            "title": {
+              "inert": true,
+              "attr": true
+            },
+            "hud": {
+              "inert": true,
+              "attr": true
+            },
+            "tutorial": {
+              "inert": true,
+              "attr": true
+            },
+            "end": {
+              "inert": true,
+              "attr": true
+            },
+            "modalLayer": {
+              "inert": false,
+              "attr": false
+            }
+          },
+          "bgAttempt": {
+            "threw": false,
+            "activeInsideDialog": true,
+            "activeTag": "BUTTON",
+            "activeId": "",
+            "inert": true
+          },
+          "keysUnchanged": true
+        },
+        "after": {
+          "modal": "pause",
+          "paused": true,
+          "focus": "BUTTON#.icon-btn[일시정지 닫기]"
+        }
+      }
+    },
+    {
+      "name": "FB-21 defeat overlay: initial focus 다시 시작, HUD/title/tutorial inert; heading click→container; Tab/Shift+Tab cycles inside; background focus/.click() cannot pause/escape; Enter/Space on container no-op",
+      "pass": true,
+      "detail": {
+        "start": {
+          "focus": "BUTTON#btn-end-restart.btn[다시 시작]",
+          "inert": {
+            "title": {
+              "inert": true,
+              "attr": true
+            },
+            "hud": {
+              "inert": true,
+              "attr": true
+            },
+            "tutorial": {
+              "inert": true,
+              "attr": true
+            },
+            "end": {
+              "inert": false,
+              "attr": false
+            },
+            "modalLayer": {
+              "inert": false,
+              "attr": false
+            }
+          }
+        },
+        "cycle": {
+          "pass": true,
+          "items": [
+            "다시 시작",
+            "타이틀"
+          ],
+          "onContainer": "SECTION#end-overlay.end-overlay[SHELTER LOST // WAVE 1]",
+          "forwardOk": true,
+          "shiftOk": true,
+          "backwardOk": true,
+          "bgAttempt": {
+            "threw": false,
+            "activeInsideDialog": true,
+            "activeTag": "BUTTON",
+            "activeId": "",
+            "inert": true
+          },
+          "keysUnchanged": true
+        },
+        "afterBg": {
+          "paused": false,
+          "modal": null,
+          "toasts": []
+        }
+      }
+    },
+    {
+      "name": "FB-21/22 helper actionGuard: modal only allows modal-owned actions; victory/defeat only overlay actions; background newGame/continue/gameplay blocked",
+      "pass": true,
+      "detail": {
+        "endVictoryActions": [
+          {
+            "type": "continueEndless",
+            "blocked": false,
+            "exp": false
+          },
+          {
+            "type": "toTitle",
+            "blocked": false,
+            "exp": false
+          },
+          {
+            "type": "restartRun",
+            "blocked": true,
+            "exp": true
+          },
+          {
+            "type": "openModal",
+            "blocked": true,
+            "exp": true
+          },
+          {
+            "type": "newGame",
+            "blocked": true,
+            "exp": true
+          },
+          {
+            "type": "selectTool",
+            "blocked": true,
+            "exp": true
+          }
+        ],
+        "endDefeatActions": [
+          {
+            "type": "continueEndless",
+            "blocked": true,
+            "exp": true
+          },
+          {
+            "type": "toTitle",
+            "blocked": false,
+            "exp": false
+          },
+          {
+            "type": "restartRun",
+            "blocked": false,
+            "exp": false
+          },
+          {
+            "type": "openModal",
+            "blocked": true,
+            "exp": true
+          },
+          {
+            "type": "startWave",
+            "blocked": true,
+            "exp": true
+          },
+          {
+            "type": "updateSetting",
+            "blocked": true,
+            "exp": true
+          }
+        ],
+        "blockedModal": [
+          {
+            "type": "newGame",
+            "blocked": true
+          },
+          {
+            "type": "continue",
+            "blocked": true
+          },
+          {
+            "type": "startWave",
+            "blocked": true
+          },
+          {
+            "type": "selectTool",
+            "blocked": true
+          },
+          {
+            "type": "selectBase",
+            "blocked": true
+          },
+          {
+            "type": "selectAbility",
+            "blocked": true
+          },
+          {
+            "type": "restartRun",
+            "blocked": true
+          },
+          {
+            "type": "continueEndless",
+            "blocked": true
+          },
+          {
+            "type": "openModal",
+            "blocked": true
+          }
+        ],
+        "allowedModal": [
+          {
+            "type": "closeModal",
+            "blocked": false
+          },
+          {
+            "type": "updateSetting",
+            "blocked": false
+          },
+          {
+            "type": "confirmNewGame",
+            "blocked": false
+          },
+          {
+            "type": "toTitle",
+            "blocked": false
+          },
+          {
+            "type": "openModal",
+            "modal": "pause",
+            "blocked": false
+          }
+        ],
+        "ok": true
+      }
+    },
+    {
+      "name": "FB-22: defeat overlay with body focus ignores Space/Q/E/F/Enter/Esc/digits (paused=false, modal=null, no toast, speed unchanged, phase defeat)",
+      "pass": true,
+      "detail": {
+        "before": {
+          "speed": 1,
+          "totalTime": 0.117
+        },
+        "after": {
+          "paused": false,
+          "modal": null,
+          "speed": 1,
+          "totalTime": 0.117,
+          "toasts": [],
+          "activeTool": null,
+          "activeAbility": null
+        }
+      }
+    },
+    {
+      "name": "FB-21: Tab from BODY while defeat overlay open is pulled back inside overlay (first focusable)",
+      "pass": true,
+      "detail": {
+        "tabFromBody": {
+          "tag": "BUTTON",
+          "id": "btn-end-restart",
+          "cls": "btn btn--primary",
+          "role": "",
+          "text": "다시 시작",
+          "isDialogContainer": false,
+          "inModal": false,
+          "inEnd": true,
+          "inDialog": true,
+          "dialogId": "end-overlay"
+        }
+      }
+    },
+    {
+      "name": "FB-22: focused 다시 시작 button + Space activates restartRun natively (fresh prep wave1, save recreated, meta kept, overlay hidden)",
+      "pass": true,
+      "detail": {
+        "phase": "prep",
+        "wave": 1,
+        "scrap": 220,
+        "saveWave": 1,
+        "meta": {
+          "bestWave": 1,
+          "clears": 0,
+          "totalKills": 0,
+          "tutorialSeen": true
+        }
+      }
+    },
+    {
+      "name": "FB-22: defeat overlay Tab→타이틀 button, Enter activates toTitle natively → title screen, save cleared (계속하기 hidden), focus on title primary",
+      "pass": true,
+      "detail": {
+        "defFocus2": "BUTTON#btn-end-restart.btn[다시 시작]",
+        "titleBtnFocus": "BUTTON#.btn[타이틀]",
+        "titleAfterDefeat": {
+          "screen": "title",
+          "hasSave": false,
+          "continueVisible": false,
+          "focus": "BUTTON#btn-title-new.btn[새 게임웨이브 1부터 캠페인 시작]"
+        }
+      }
+    },
+    {
+      "name": "FB-22 victory overlay: initial focus 잔존 모드 계속 + background inert; body-focus keys ignored (paused false/no toast/no modal); Tab pulled in; Enter activates continueEndless → prep wave13 endless + autosave",
+      "pass": true,
+      "detail": {
+        "start": {
+          "phase": "victory",
+          "focus": "BUTTON#btn-end-continue.btn[잔존 모드 계속]",
+          "inert": {
+            "title": {
+              "inert": true,
+              "attr": true
+            },
+            "hud": {
+              "inert": true,
+              "attr": true
+            },
+            "tutorial": {
+              "inert": true,
+              "attr": true
+            },
+            "end": {
+              "inert": false,
+              "attr": false
+            },
+            "modalLayer": {
+              "inert": false,
+              "attr": false
+            }
+          }
+        },
+        "afterKeys": {
+          "phase": "victory",
+          "paused": false,
+          "modal": null,
+          "speed": 1,
+          "toasts": []
+        },
+        "tabFromBody": "BUTTON#btn-end-continue.btn[잔존 모드 계속]",
+        "endless": {
+          "phase": "prep",
+          "wave": 13,
+          "endless": true,
+          "save": {
+            "wave": 13,
+            "endless": true
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-21/22 victory overlay: heading click→container focus; Tab cycles [잔존 모드 계속, 타이틀]; Space on focused 타이틀 activates toTitle → title (save cleared, continue hidden)",
+      "pass": true,
+      "detail": {
+        "container": "SECTION#end-overlay.end-overlay[CAMPAIGN COMPLETE // W]",
+        "buttons": [
+          "잔존 모드 계속",
+          "타이틀"
+        ],
+        "titleAfter": {
+          "screen": "title",
+          "hasSave": false,
+          "focus": "BUTTON#btn-title-new.btn[새 게임웨이브 1부터 캠페인 시작]"
+        }
+      }
+    },
+    {
+      "name": "FB-23 helper: isFlareTargetInBounds rejects null/NaN/Infinity/out-of-grid and accepts edges 0..14/0..10 + message constant",
+      "pass": true,
+      "detail": {
+        "message": "섬광탄을 터뜨릴 지점을 지정하세요.",
+        "invalidAllFalse": true,
+        "validAllTrue": true
+      }
+    },
+    {
+      "name": "FB-23: Q arm → click outside board shows error toast \"섬광탄을 터뜨릴 지점을 지정하세요.\" (targeting stays armed, flare cooldown remains 0, no overdrive consumed); Esc cancel works",
+      "pass": true,
+      "detail": {
+        "arm": {
+          "activeAbility": "flare",
+          "pressed": "true"
+        },
+        "afterBad": {
+          "activeAbility": "flare",
+          "cd": {
+            "flare": 0,
+            "overdrive": 0
+          },
+          "od": 0,
+          "toast": {
+            "text": "섬광탄을 터뜨릴 지점을 지정하세요.",
+            "tone": "error",
+            "cls": "toast toast--error"
+          }
+        },
+        "afterCancel": {
+          "activeAbility": null,
+          "cd": 0
+        }
+      }
+    },
+    {
+      "name": "FB-23: valid board click fires flare (targeting cleared, cooldown set ~35, success toast visible)",
+      "pass": true,
+      "detail": {
+        "activeAbility": null,
+        "cd": {
+          "flare": 34.8,
+          "overdrive": 0
+        },
+        "toasts": [
+          "섬광탄을 터뜨릴 지점을 지정하세요.",
+          "섬광탄 발동 — 범위 내 감염자 기절"
+        ]
+      }
+    },
+    {
+      "name": "FB-23 regression: right-click on canvas cancels flare targeting without consuming cooldown",
+      "pass": true,
+      "detail": {
+        "arm": "flare",
+        "after": {
+          "activeAbility": null,
+          "cd": 0
+        }
+      }
+    },
+    {
+      "name": "FB-25: --text-faint raised to #87959e / rgb(135,149,158); representative info micro labels use it; computed contrast ≥4.5:1 on all panel/card surfaces (min 5.28, panel 6.36)",
+      "pass": true,
+      "detail": {
+        "token": "#87959e",
+        "fgRgb": [
+          135,
+          149,
+          158
+        ],
+        "ratios": {
+          "panel": 6.36,
+          "panelStrong": 6.01,
+          "trackTop": 5.63,
+          "raised": 5.28
+        },
+        "minRatio": 5.28,
+        "items": {
+          "baseLabel": {
+            "sel": ".track-card__line .micro-label",
+            "color": "rgb(135, 149, 158)",
+            "fontSize": "9.5px",
+            "text": "현재"
+          },
+          "toolUnit": {
+            "sel": ".dock .tool-card__unit",
+            "color": "rgb(135, 149, 158)",
+            "fontSize": "10.5px",
+            "text": "잔해"
+          },
+          "selectionLabel": {
+            "color": "rgb(135, 149, 158)",
+            "fontSize": "9.5px"
+          }
+        },
+        "parsedLabel": [
+          135,
+          149,
+          158
+        ]
+      }
+    },
+    {
+      "name": "FB-26 barricade upgrade (insufficient scrap): aria-disabled=true, native disabled=false, focusable, label \"강화 · 잔해 부족\"; mouse click shows 잔해 부족 error toast and leaves scrap/tier/hp/investment unchanged",
+      "pass": true,
+      "detail": {
+        "pre": {
+          "scrap": 95,
+          "tier": {
+            "id": 1,
+            "tier": 3,
+            "hp": 480,
+            "maxHp": 480,
+            "totalInvested": 125
+          }
+        },
+        "btn": {
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0,
+          "label": "강화 · 잔해 부족",
+          "ariaLabel": "강화 불가, 잔해 부족",
+          "cursor": "not-allowed",
+          "opacity": "0.589612"
+        },
+        "post": {
+          "scrap": 95,
+          "tier": {
+            "id": 1,
+            "tier": 3,
+            "hp": 480,
+            "maxHp": 480,
+            "totalInvested": 125
+          }
+        },
+        "toast": {
+          "text": "잔해가 부족합니다.",
+          "tone": "error"
+        },
+        "focus": "BUTTON#btn-sel-upgrade.btn[강화 불가, 잔해 부족]"
+      }
+    },
+    {
+      "name": "FB-26 base tracks (scrap 60): fortify/armory/survivors buttons aria-disabled=true, native disabled=false, focusable, labels show 잔해 부족; fortify click shows 잔해 부족 toast, levels/scrap/core unchanged",
+      "pass": true,
+      "detail": {
+        "pre": {
+          "scrap": 60,
+          "levels": {
+            "fortify": 0,
+            "armory": 1,
+            "survivors": 1
+          }
+        },
+        "btns": [
+          {
+            "track": "fortify",
+            "aria": "true",
+            "disabled": false,
+            "tabIndex": 0,
+            "text": "강화 · 잔해 부족",
+            "ariaLabel": "방호 공사 강화, 잔해 부족, 비용 80 잔해 (현재 Lv0 / 3)"
+          },
+          {
+            "track": "armory",
+            "aria": "true",
+            "disabled": false,
+            "tabIndex": 0,
+            "text": "강화 · 잔해 부족",
+            "ariaLabel": "무기고 강화, 잔해 부족, 비용 180 잔해 (현재 Lv1 / 3)"
+          },
+          {
+            "track": "survivors",
+            "aria": "true",
+            "disabled": false,
+            "tabIndex": 0,
+            "text": "강화 · 잔해 부족",
+            "ariaLabel": "생존자 조직 강화, 잔해 부족, 비용 140 잔해 (현재 Lv1 / 3)"
+          }
+        ],
+        "afterFortify": {
+          "toast": {
+            "text": "잔해가 부족합니다.",
+            "tone": "error"
+          },
+          "scrap": 60,
+          "levels": {
+            "fortify": 0,
+            "armory": 1,
+            "survivors": 1
+          }
+        },
+        "focus": "BUTTON#.btn[방호 공사 강화, 잔해 부족, 비용 80]"
+      }
+    },
+    {
+      "name": "FB-26 repair (nothing damaged): aria-disabled=true/focusable label 보수 불필요 + click shows \"보수할 바리게이트가 없습니다.\" toast, state unchanged",
+      "pass": true,
+      "detail": {
+        "btn": {
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0,
+          "text": "전체 보수 보수 불필요",
+          "ariaLabel": "전체 보수, 0 잔해",
+          "describedBy": "repair-btn-cost"
+        },
+        "toasts": [
+          "무기고 Lv1 강화 완료",
+          "생존자 조직 Lv1 강화 완료",
+          "잔해가 부족합니다.",
+          "보수할 바리게이트가 없습니다."
+        ],
+        "scrap": 60
+      }
+    },
+    {
+      "name": "FB-26 repair (damaged barricade hp 90/110, cost 1, scrap 0): aria-disabled=true/focusable, label 잔해 부족 · 1; click shows 잔해 부족 toast, hp/scrap unchanged",
+      "pass": true,
+      "detail": {
+        "pre": {
+          "scrap": 0,
+          "b": {
+            "id": 1,
+            "tier": 1,
+            "hp": 90,
+            "maxHp": 110,
+            "totalInvested": 20
+          }
+        },
+        "btn": {
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0,
+          "label": "잔해 부족 · 1",
+          "ariaLabel": "전체 보수, 1 잔해",
+          "cost": "1"
+        },
+        "after": {
+          "scrap": 0,
+          "hp": 90,
+          "toast": {
+            "text": "잔해가 부족합니다.",
+            "tone": "error"
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-26 base track maxed (fortify Lv3): aria-disabled=true/focusable, label 최대; click shows \"이미 최대 레벨입니다.\" toast, levels/scrap/base unchanged",
+      "pass": true,
+      "detail": {
+        "btn": {
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0,
+          "text": "최대",
+          "ariaLabel": "방호 공사 강화, 최대 레벨 (Lv3 / 3)"
+        },
+        "pre": {
+          "scrap": 4500,
+          "levels": {
+            "fortify": 3,
+            "armory": 0,
+            "survivors": 0
+          },
+          "maxHp": 160
+        },
+        "post": {
+          "toast": {
+            "text": "이미 최대 레벨입니다.",
+            "tone": "error"
+          },
+          "scrap": 4500,
+          "levels": {
+            "fortify": 3,
+            "armory": 0,
+            "survivors": 0
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-26 barricade maxed (tier4): aria-disabled=true/focusable label 최대; mouse click shows \"이미 최대 단계입니다.\" toast, state unchanged; after toast expires Enter on still-focused button shows the same toast with unchanged state",
+      "pass": true,
+      "detail": {
+        "btn": {
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0,
+          "text": "최대",
+          "ariaLabel": "강화 불가, 최대 단계"
+        },
+        "pre": {
+          "scrap": 4245,
+          "b": {
+            "id": 1,
+            "tier": 4,
+            "hp": 1350,
+            "maxHp": 1350,
+            "totalInvested": 255
+          }
+        },
+        "afterClick": {
+          "toast": {
+            "text": "이미 최대 단계입니다.",
+            "tone": "error"
+          },
+          "scrap": 4245,
+          "b": {
+            "id": 1,
+            "tier": 4,
+            "hp": 1350,
+            "maxHp": 1350,
+            "totalInvested": 255
+          },
+          "focus": "BUTTON#btn-sel-upgrade.btn[강화 불가, 최대 단계]"
+        },
+        "toastGone": true,
+        "afterEnter": {
+          "toast": {
+            "text": "이미 최대 단계입니다.",
+            "tone": "error"
+          },
+          "scrap": 4245,
+          "b": {
+            "id": 1,
+            "tier": 4,
+            "hp": 1350,
+            "maxHp": 1350,
+            "totalInvested": 255
+          },
+          "focus": "BUTTON#btn-sel-upgrade.btn[강화 불가, 최대 단계]"
+        }
+      }
+    },
+    {
+      "name": "FB-26 tower Lv4 maxed: aria-disabled=true/focusable label 최대; click shows \"이미 최대 레벨입니다.\" error toast, level/scrap/investment unchanged",
+      "pass": true,
+      "detail": {
+        "btn": {
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0,
+          "text": "최대",
+          "ariaLabel": "강화 불가, 최대 단계"
+        },
+        "pre": {
+          "scrap": 3855,
+          "tower": {
+            "id": 2,
+            "type": "pistol",
+            "level": 4,
+            "totalInvested": 390
+          }
+        },
+        "baseToastGone": true,
+        "beforeCount": 1,
+        "after": {
+          "toast": {
+            "text": "이미 최대 레벨입니다.",
+            "tone": "error"
+          },
+          "count": 2,
+          "scrap": 3855,
+          "tower": {
+            "id": 2,
+            "type": "pistol",
+            "level": 4,
+            "totalInvested": 390
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-26 flare cooldown: card aria-disabled=true/native disabled=false/focusable + is-cooldown; mouse click shows cooldown toast (not resetting cooldown); after toast expires Enter on focused card shows same cooldown toast; state stays unchanged",
+      "pass": true,
+      "detail": {
+        "fire": {
+          "cd": 34.883
+        },
+        "card": {
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0,
+          "cls": "tool-card ability-card is-cooldown",
+          "status": "쿨다운 34.9초"
+        },
+        "pre": {
+          "cd": 34.883
+        },
+        "afterClick": {
+          "cd": 34.733,
+          "activeAbility": null,
+          "toast": {
+            "text": "섬광탄 쿨다운 중입니다 (35초).",
+            "tone": "error"
+          },
+          "focus": "BUTTON#.tool-card[섬광탄 (Q), 쿨다운 34.7초]"
+        },
+        "toastGone": true,
+        "afterEnter": {
+          "cd": 31.9,
+          "activeAbility": null,
+          "toast": {
+            "text": "섬광탄 쿨다운 중입니다 (33초).",
+            "tone": "error"
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-26 overdrive active: card aria-disabled=true/native enabled/focusable + is-active; mouse click shows cooldown error toast (not resetting timers), remains active with unchanged targets",
+      "pass": true,
+      "detail": {
+        "card": {
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0,
+          "cls": "tool-card ability-card is-active",
+          "status": "지속 중 5.9초"
+        },
+        "pre": {
+          "od": 5.9,
+          "cd": 44.9
+        },
+        "after": {
+          "od": 5.767,
+          "cd": 44.767,
+          "activeAbility": null,
+          "toast": {
+            "text": "집중 포화 쿨다운 중입니다 (45초).",
+            "tone": "error"
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-26 overdrive cooldown: after active ends card is-cooldown + aria-disabled=true/native enabled/focusable; mouse click shows cooldown error toast without resetting cooldown; activeAbility stays null",
+      "pass": true,
+      "detail": {
+        "card": {
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0,
+          "cls": "tool-card ability-card is-cooldown",
+          "status": "쿨다운 39.0초"
+        },
+        "pre": {
+          "cd": 38.967,
+          "od": 0
+        },
+        "oldToastGone": true,
+        "after": {
+          "cd": 38.7,
+          "activeAbility": null,
+          "toast": {
+            "text": "집중 포화 쿨다운 중입니다 (39초).",
+            "tone": "error"
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-26 regression: flare targeting card (aria-enabled, aria-pressed=true, is-selected) click cancels targeting without cooldown/toast",
+      "pass": true,
+      "detail": {
+        "before": {
+          "activeAbility": "flare",
+          "btn": {
+            "aria": null,
+            "disabled": false,
+            "cls": "tool-card ability-card is-selected",
+            "pressed": "true"
+          }
+        },
+        "after": {
+          "activeAbility": null,
+          "cd": 0,
+          "toasts": []
+        }
+      }
+    },
+    {
+      "name": "regression locked tool: mg card aria-disabled=true/native enabled/focusable; click shows local lock toast and does not select tool",
+      "pass": true,
+      "detail": {
+        "btn": {
+          "x": 445.1875,
+          "y": 664.5,
+          "aria": "true",
+          "disabled": false,
+          "tabIndex": 0
+        },
+        "toasts": [
+          "무기고 Lv1 필요 — 무기고를 강화하세요"
+        ],
+        "activeTool": null
+      }
+    },
+    {
+      "name": "FB-24 layout 1920x1080: prep waves 1–12 keep name/best/maimed inside topbar without clipping (chips visible & un-clipped at 1024/1280/1366/1920; compact hidden at 640; 800 tracked as R3-09); prep/combat dock no overlap/clip/hit-test failure; wave12 combat topbar + settings/help/end cards fit; no layer overlap",
+      "pass": true,
+      "detail": {
+        "sweepBad": [],
+        "dockOverlapPrep": [],
+        "dockClipPrep": [],
+        "dockHitBadPrep": [],
+        "combatDock": {
+          "overlaps": [],
+          "clipped": [],
+          "hitsBad": []
+        },
+        "combatTop12": {
+          "badInfo": [],
+          "topOverflow": [],
+          "infoChildren": [],
+          "name": {
+            "id": "combat-wave-name",
+            "text": "마지막 열기",
+            "rect": {
+              "x": 198.5,
+              "y": 21.7,
+              "r": 272.5,
+              "b": 41.3,
+              "w": 74.1,
+              "h": 19.6
+            },
+            "clipped": false
+          },
+          "chips": {
+            "visible": false,
+            "display": "flex",
+            "rect": null,
+            "sw": 0,
+            "cw": 0,
+            "clipped": false,
+            "children": []
+          }
+        },
+        "baseOk": true,
+        "baseRich": {
+          "panel": {
+            "x": 16,
+            "y": 654.3,
+            "w": 780,
+            "h": 304.7,
+            "fits": true
+          },
+          "clampedLines": [],
+          "clippedButtons": 0
+        },
+        "defeatCard": {
+          "fits": true,
+          "clippedStats": 0,
+          "buttons": [
+            "다시 시작",
+            "타이틀"
+          ]
+        }
+      }
+    },
+    {
+      "name": "FB-24 layout 1366x768: prep waves 1–12 keep name/best/maimed inside topbar without clipping (chips visible & un-clipped at 1024/1280/1366/1920; compact hidden at 640; 800 tracked as R3-09); prep/combat dock no overlap/clip/hit-test failure; wave12 combat topbar + settings/help/end cards fit; no layer overlap",
+      "pass": true,
+      "detail": {
+        "sweepBad": [],
+        "dockOverlapPrep": [],
+        "dockClipPrep": [],
+        "dockHitBadPrep": [],
+        "combatDock": {
+          "overlaps": [],
+          "clipped": [],
+          "hitsBad": []
+        },
+        "combatTop12": {
+          "badInfo": [],
+          "topOverflow": [],
+          "infoChildren": [],
+          "name": {
+            "id": "combat-wave-name",
+            "text": "마지막 열기",
+            "rect": {
+              "x": 181.6,
+              "y": 21.7,
+              "r": 255.7,
+              "b": 41.3,
+              "w": 74.1,
+              "h": 19.6
+            },
+            "clipped": false
+          },
+          "chips": {
+            "visible": false,
+            "display": "flex",
+            "rect": null,
+            "sw": 0,
+            "cw": 0,
+            "clipped": false,
+            "children": []
+          }
+        },
+        "baseOk": true,
+        "baseRich": {
+          "panel": {
+            "x": 16,
+            "y": 342.3,
+            "w": 780,
+            "h": 304.7,
+            "fits": true
+          },
+          "clampedLines": [],
+          "clippedButtons": 0
+        },
+        "defeatCard": {
+          "fits": true,
+          "clippedStats": 0,
+          "buttons": [
+            "다시 시작",
+            "타이틀"
+          ]
+        }
+      }
+    },
+    {
+      "name": "FB-24 layout 1280x720: prep waves 1–12 keep name/best/maimed inside topbar without clipping (chips visible & un-clipped at 1024/1280/1366/1920; compact hidden at 640; 800 tracked as R3-09); prep/combat dock no overlap/clip/hit-test failure; wave12 combat topbar + settings/help/end cards fit; no layer overlap",
+      "pass": true,
+      "detail": {
+        "sweepBad": [],
+        "dockOverlapPrep": [],
+        "dockClipPrep": [],
+        "dockHitBadPrep": [],
+        "combatDock": {
+          "overlaps": [],
+          "clipped": [],
+          "hitsBad": []
+        },
+        "combatTop12": {
+          "badInfo": [],
+          "topOverflow": [],
+          "infoChildren": [],
+          "name": {
+            "id": "combat-wave-name",
+            "text": "마지막 열기",
+            "rect": {
+              "x": 178.4,
+              "y": 21.7,
+              "r": 252.5,
+              "b": 41.3,
+              "w": 74.1,
+              "h": 19.6
+            },
+            "clipped": false
+          },
+          "chips": {
+            "visible": false,
+            "display": "flex",
+            "rect": null,
+            "sw": 0,
+            "cw": 0,
+            "clipped": false,
+            "children": []
+          }
+        },
+        "baseOk": true,
+        "baseRich": {
+          "panel": {
+            "x": 16,
+            "y": 294.3,
+            "w": 780,
+            "h": 304.7,
+            "fits": true
+          },
+          "clampedLines": [],
+          "clippedButtons": 0
+        },
+        "defeatCard": {
+          "fits": true,
+          "clippedStats": 0,
+          "buttons": [
+            "다시 시작",
+            "타이틀"
+          ]
+        }
+      }
+    },
+    {
+      "name": "FB-24 layout 1024x768: prep waves 1–12 keep name/best/maimed inside topbar without clipping (chips visible & un-clipped at 1024/1280/1366/1920; compact hidden at 640; 800 tracked as R3-09); prep/combat dock no overlap/clip/hit-test failure; wave12 combat topbar + settings/help/end cards fit; no layer overlap",
+      "pass": true,
+      "detail": {
+        "sweepBad": [],
+        "dockOverlapPrep": [],
+        "dockClipPrep": [],
+        "dockHitBadPrep": [],
+        "combatDock": {
+          "overlaps": [],
+          "clipped": [],
+          "hitsBad": []
+        },
+        "combatTop12": {
+          "badInfo": [],
+          "topOverflow": [],
+          "infoChildren": [],
+          "name": {
+            "id": "combat-wave-name",
+            "text": "마지막 열기",
+            "rect": {
+              "x": 107.1,
+              "y": 22.4,
+              "r": 175.9,
+              "b": 40.6,
+              "w": 68.8,
+              "h": 18.2
+            },
+            "clipped": false
+          },
+          "chips": {
+            "visible": false,
+            "display": "flex",
+            "rect": null,
+            "sw": 0,
+            "cw": 0,
+            "clipped": false,
+            "children": []
+          }
+        },
+        "baseOk": true,
+        "baseRich": {
+          "panel": {
+            "x": 16,
+            "y": 342.3,
+            "w": 730,
+            "h": 304.7,
+            "fits": true
+          },
+          "clampedLines": [],
+          "clippedButtons": 0
+        },
+        "defeatCard": {
+          "fits": true,
+          "clippedStats": 0,
+          "buttons": [
+            "다시 시작",
+            "타이틀"
+          ]
+        }
+      }
+    },
+    {
+      "name": "FB-24 layout 800x600: prep waves 1–12 keep name/best/maimed inside topbar without clipping (chips visible & un-clipped at 1024/1280/1366/1920; compact hidden at 640; 800 tracked as R3-09); prep/combat dock no overlap/clip/hit-test failure; wave12 combat topbar + settings/help/end cards fit; no layer overlap",
+      "pass": true,
+      "detail": {
+        "sweepBad": [],
+        "dockOverlapPrep": [],
+        "dockClipPrep": [],
+        "dockHitBadPrep": [],
+        "combatDock": {
+          "overlaps": [],
+          "clipped": [],
+          "hitsBad": []
+        },
+        "combatTop12": {
+          "badInfo": [],
+          "topOverflow": [],
+          "infoChildren": [],
+          "name": {
+            "id": "combat-wave-name",
+            "text": "마지막 열기",
+            "rect": {
+              "x": 107.1,
+              "y": 22.4,
+              "r": 175.9,
+              "b": 40.6,
+              "w": 68.8,
+              "h": 18.2
+            },
+            "clipped": false
+          },
+          "chips": {
+            "visible": false,
+            "display": "flex",
+            "rect": null,
+            "sw": 0,
+            "cw": 0,
+            "clipped": false,
+            "children": []
+          }
+        },
+        "baseOk": true,
+        "baseRich": {
+          "panel": {
+            "x": 16,
+            "y": 184.3,
+            "w": 730,
+            "h": 294.7,
+            "fits": true
+          },
+          "clampedLines": [],
+          "clippedButtons": 0
+        },
+        "defeatCard": {
+          "fits": true,
+          "clippedStats": 0,
+          "buttons": [
+            "다시 시작",
+            "타이틀"
+          ]
+        }
+      }
+    },
+    {
+      "name": "FB-24 layout 640x480: prep waves 1–12 keep name/best/maimed inside topbar without clipping (chips visible & un-clipped at 1024/1280/1366/1920; compact hidden at 640; 800 tracked as R3-09); prep/combat dock no overlap/clip/hit-test failure; wave12 combat topbar + settings/help/end cards fit; no layer overlap",
+      "pass": true,
+      "detail": {
+        "sweepBad": [],
+        "dockOverlapPrep": [],
+        "dockClipPrep": [],
+        "dockHitBadPrep": [],
+        "combatDock": {
+          "overlaps": [],
+          "clipped": [],
+          "hitsBad": []
+        },
+        "combatTop12": {
+          "badInfo": [],
+          "topOverflow": [],
+          "infoChildren": [
+            {
+              "id": "wave-progress",
+              "rect": {
+                "x": 198.3,
+                "y": 24.5,
+                "r": 299.1,
+                "b": 38.5,
+                "w": 100.8,
+                "h": 14
+              },
+              "insideInfo": true,
+              "clipSelf": true
+            }
+          ],
+          "name": {
+            "id": "combat-wave-name",
+            "text": "마지막 열기",
+            "rect": {
+              "x": 93.6,
+              "y": 22.8,
+              "r": 159.8,
+              "b": 40.3,
+              "w": 66.2,
+              "h": 17.5
+            },
+            "clipped": false
+          },
+          "chips": {
+            "visible": false,
+            "display": "none",
+            "rect": null,
+            "sw": 0,
+            "cw": 0,
+            "clipped": false,
+            "children": []
+          }
+        },
+        "baseOk": true,
+        "baseRich": {
+          "panel": {
+            "x": 16,
+            "y": 64.3,
+            "w": 608,
+            "h": 294.7,
+            "fits": true
+          },
+          "clampedLines": [
+            "다음 바리게이트 최대 내구도 +30%, 기지 최대 내구도 +40 · 160 잔해"
+          ],
+          "clippedButtons": 0
+        },
+        "defeatCard": {
+          "fits": true,
+          "clippedStats": 0,
+          "buttons": [
+            "다시 시작",
+            "타이틀"
+          ]
+        }
+      }
+    },
+    {
+      "name": "FB-19 layout 1920x1080: first-run tutorial in viewport, no topbar/prep-dock overlap, button hit-test; base-open suppresses tutorial (no overlap) and close restores it",
+      "pass": true,
+      "detail": {
+        "tutInitial": {
+          "rect": {
+            "x": 1604,
+            "y": 76,
+            "right": 1904,
+            "bottom": 420.7,
+            "w": 300,
+            "h": 344.7,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          },
+          "visible": true,
+          "inViewport": true,
+          "overTop": null,
+          "overDock": null,
+          "hit": {
+            "inside": true,
+            "rect": {
+              "x": 1619,
+              "y": 366.7,
+              "right": 1750,
+              "bottom": 406.7
+            }
+          }
+        },
+        "baseCollapsed": {
+          "tutDisplay": "none",
+          "tutHidden": true,
+          "tutVisible": false,
+          "uiTut": true,
+          "overlap": null,
+          "baseVisible": true
+        },
+        "tutRestored": {
+          "visible": true,
+          "snapVisible": true
+        }
+      }
+    },
+    {
+      "name": "FB-19 layout 1366x768: first-run tutorial in viewport, no topbar/prep-dock overlap, button hit-test; base-open suppresses tutorial (no overlap) and close restores it",
+      "pass": true,
+      "detail": {
+        "tutInitial": {
+          "rect": {
+            "x": 1050,
+            "y": 76,
+            "right": 1350,
+            "bottom": 420.7,
+            "w": 300,
+            "h": 344.7,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          },
+          "visible": true,
+          "inViewport": true,
+          "overTop": null,
+          "overDock": null,
+          "hit": {
+            "inside": true,
+            "rect": {
+              "x": 1065,
+              "y": 366.7,
+              "right": 1196,
+              "bottom": 406.7
+            }
+          }
+        },
+        "baseCollapsed": {
+          "tutDisplay": "none",
+          "tutHidden": true,
+          "tutVisible": false,
+          "uiTut": true,
+          "overlap": null,
+          "baseVisible": true
+        },
+        "tutRestored": {
+          "visible": true,
+          "snapVisible": true
+        }
+      }
+    },
+    {
+      "name": "FB-19 layout 1280x720: first-run tutorial in viewport, no topbar/prep-dock overlap, button hit-test; base-open suppresses tutorial (no overlap) and close restores it",
+      "pass": true,
+      "detail": {
+        "tutInitial": {
+          "rect": {
+            "x": 964,
+            "y": 76,
+            "right": 1264,
+            "bottom": 420.7,
+            "w": 300,
+            "h": 344.7,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          },
+          "visible": true,
+          "inViewport": true,
+          "overTop": null,
+          "overDock": null,
+          "hit": {
+            "inside": true,
+            "rect": {
+              "x": 979,
+              "y": 366.7,
+              "right": 1110,
+              "bottom": 406.7
+            }
+          }
+        },
+        "baseCollapsed": {
+          "tutDisplay": "none",
+          "tutHidden": true,
+          "tutVisible": false,
+          "uiTut": true,
+          "overlap": null,
+          "baseVisible": true
+        },
+        "tutRestored": {
+          "visible": true,
+          "snapVisible": true
+        }
+      }
+    },
+    {
+      "name": "FB-19 layout 1024x768: first-run tutorial in viewport, no topbar/prep-dock overlap, button hit-test; base-open suppresses tutorial (no overlap) and close restores it",
+      "pass": true,
+      "detail": {
+        "tutInitial": {
+          "rect": {
+            "x": 758,
+            "y": 76,
+            "right": 1008,
+            "bottom": 457.2,
+            "w": 250,
+            "h": 381.2,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          },
+          "visible": true,
+          "inViewport": true,
+          "overTop": null,
+          "overDock": null,
+          "hit": {
+            "inside": true,
+            "rect": {
+              "x": 773,
+              "y": 403.2,
+              "right": 879,
+              "bottom": 443.2
+            }
+          }
+        },
+        "baseCollapsed": {
+          "tutDisplay": "none",
+          "tutHidden": true,
+          "tutVisible": false,
+          "uiTut": true,
+          "overlap": null,
+          "baseVisible": true
+        },
+        "tutRestored": {
+          "visible": true,
+          "snapVisible": true
+        }
+      }
+    },
+    {
+      "name": "FB-19 layout 800x600: first-run tutorial in viewport, no topbar/prep-dock overlap, button hit-test; base-open suppresses tutorial (no overlap) and close restores it",
+      "pass": true,
+      "detail": {
+        "tutInitial": {
+          "rect": {
+            "x": 524,
+            "y": 72,
+            "right": 784,
+            "bottom": 430.3,
+            "w": 260,
+            "h": 358.3,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          },
+          "visible": true,
+          "inViewport": true,
+          "overTop": null,
+          "overDock": null,
+          "hit": {
+            "inside": true,
+            "rect": {
+              "x": 537,
+              "y": 378.3,
+              "right": 650,
+              "bottom": 418.3
+            }
+          }
+        },
+        "baseCollapsed": {
+          "tutDisplay": "none",
+          "tutHidden": true,
+          "tutVisible": false,
+          "uiTut": true,
+          "overlap": null,
+          "baseVisible": true
+        },
+        "tutRestored": {
+          "visible": true,
+          "snapVisible": true
+        }
+      }
+    },
+    {
+      "name": "FB-19 layout 640x480: first-run tutorial in viewport, no topbar/prep-dock overlap, button hit-test; base-open suppresses tutorial (no overlap) and close restores it",
+      "pass": true,
+      "detail": {
+        "tutInitial": {
+          "rect": {
+            "x": 372,
+            "y": 70,
+            "right": 624,
+            "bottom": 345.9,
+            "w": 252,
+            "h": 275.9,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          },
+          "visible": true,
+          "inViewport": true,
+          "overTop": null,
+          "overDock": null,
+          "hit": {
+            "inside": true,
+            "rect": {
+              "x": 383,
+              "y": 295.9,
+              "right": 495,
+              "bottom": 335.9
+            }
+          }
+        },
+        "baseCollapsed": {
+          "tutDisplay": "none",
+          "tutHidden": true,
+          "tutVisible": false,
+          "uiTut": true,
+          "overlap": null,
+          "baseVisible": true
+        },
+        "tutRestored": {
+          "visible": true,
+          "snapVisible": true
+        }
+      }
+    },
+    {
+      "name": "FB-24 1024×768: 최고 기록 and 기형 N remain visible at wave 5 & 12 (compact topbar, not hidden) and all 5 chips of wave 12 fit",
+      "pass": true,
+      "detail": {
+        "w5": {
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 872,
+              "y": 10.5,
+              "r": 922,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 7",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 434,
+              "y": 26.3,
+              "r": 472.3,
+              "b": 36.8,
+              "w": 38.2,
+              "h": 10.5
+            },
+            "insideInfo": true
+          }
+        },
+        "w12": {
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 872,
+              "y": 10.5,
+              "r": 922,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 6",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 530.8,
+              "y": 26.3,
+              "r": 569,
+              "b": 36.8,
+              "w": 38.2,
+              "h": 10.5
+            },
+            "insideInfo": true
+          },
+          "chips": {
+            "visible": true,
+            "display": "flex",
+            "rect": {
+              "x": 212.8,
+              "y": 21.5,
+              "r": 492,
+              "b": 41.5,
+              "w": 279.2,
+              "h": 20
+            },
+            "sw": 279,
+            "cw": 279,
+            "clipped": false,
+            "children": [
+              {
+                "text": "6 배회자",
+                "rect": {
+                  "x": 212.8,
+                  "y": 21.5,
+                  "r": 263.6,
+                  "b": 41.5,
+                  "w": 50.9,
+                  "h": 20
+                },
+                "insideChips": true,
+                "insideInfo": true
+              },
+              {
+                "text": "6 질주자",
+                "rect": {
+                  "x": 266.6,
+                  "y": 21.5,
+                  "r": 317.5,
+                  "b": 41.5,
+                  "w": 50.9,
+                  "h": 20
+                },
+                "insideChips": true,
+                "insideInfo": true
+              },
+              {
+                "text": "24 파괴자",
+                "rect": {
+                  "x": 320.5,
+                  "y": 21.5,
+                  "r": 377.8,
+                  "b": 41.5,
+                  "w": 57.3,
+                  "h": 20
+                },
+                "insideChips": true,
+                "insideInfo": true
+              },
+              {
+                "text": "13 비명자",
+                "rect": {
+                  "x": 380.8,
+                  "y": 21.5,
+                  "r": 438.1,
+                  "b": 41.5,
+                  "w": 57.3,
+                  "h": 20
+                },
+                "insideChips": true,
+                "insideInfo": true
+              },
+              {
+                "text": "1 거대체",
+                "rect": {
+                  "x": 441.1,
+                  "y": 21.5,
+                  "r": 492,
+                  "b": 41.5,
+                  "w": 50.9,
+                  "h": 20
+                },
+                "insideChips": true,
+                "insideInfo": true
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "FB-24 640×480: wave names un-clipped for waves 1–12, best+maimed visible, no dock overlap, tutorial/dock/topbar within viewport",
+      "pass": true,
+      "detail": {
+        "badNames": [],
+        "best": [
+          "flex",
+          "flex",
+          "flex",
+          "flex",
+          "flex",
+          "flex",
+          "flex",
+          "flex",
+          "flex",
+          "flex",
+          "flex",
+          "flex"
+        ],
+        "maimed": [
+          {
+            "w": 5,
+            "d": "block",
+            "inside": true
+          },
+          {
+            "w": 6,
+            "d": "block",
+            "inside": true
+          },
+          {
+            "w": 7,
+            "d": "block",
+            "inside": true
+          },
+          {
+            "w": 8,
+            "d": "block",
+            "inside": true
+          },
+          {
+            "w": 9,
+            "d": "block",
+            "inside": true
+          },
+          {
+            "w": 10,
+            "d": "block",
+            "inside": true
+          },
+          {
+            "w": 11,
+            "d": "block",
+            "inside": true
+          },
+          {
+            "w": 12,
+            "d": "block",
+            "inside": true
+          }
+        ],
+        "tut": {
+          "rect": {
+            "x": 372,
+            "y": 70,
+            "right": 624,
+            "bottom": 345.9,
+            "w": 252,
+            "h": 275.9,
+            "display": "block",
+            "visibility": "visible",
+            "hidden": false
+          },
+          "visible": true,
+          "inViewport": true,
+          "overTop": null,
+          "overDock": null,
+          "hit": {
+            "inside": true,
+            "rect": {
+              "x": 383,
+              "y": 295.9,
+              "right": 495,
+              "bottom": 335.9
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "regression Esc priority (body): tool → selection → base panel → pause modal → resume; no accidental paused state after cancels",
+      "pass": true,
+      "detail": {
+        "toolEsc": {
+          "tool": null,
+          "paused": false
+        },
+        "selEsc": {
+          "sel": null,
+          "paused": false
+        },
+        "base": [
+          true,
+          false
+        ],
+        "pause": {
+          "modal": "pause",
+          "paused": true
+        },
+        "resume": {
+          "modal": null,
+          "paused": false
+        }
+      }
+    },
+    {
+      "name": "regression FB-07 Space-pause gate: E/Q/Esc/canvas ignored while paused (paused true, no cooldown/targeting, totalTime frozen); second Space resumes and time advances",
+      "pass": true,
+      "detail": {
+        "paused": true,
+        "od": 0,
+        "cd": {
+          "flare": 0,
+          "overdrive": 0
+        },
+        "activeAbility": null,
+        "totalTime": [
+          0.617,
+          0.617,
+          0.867
+        ],
+        "toasts": []
+      }
+    },
+    {
+      "name": "regression settings: slider drag keeps same DOM node & slider focus, updates UI/output/localStorage; row clicks toggle 4 flags, persist, data-reduced-motion + CSS suppression apply, reopen reflects stored values",
+      "pass": true,
+      "detail": {
+        "dragMid": {
+          "active": "setting-volume",
+          "same": true,
+          "val": "35",
+          "out": "35",
+          "uiVol": 0.35
+        },
+        "settings": {
+          "volume": 0.35,
+          "muted": true,
+          "grain": false,
+          "shake": false,
+          "reducedMotion": true
+        },
+        "ls": {
+          "muted": true,
+          "grain": false,
+          "reducedMotion": true
+        },
+        "reducedInfo": {
+          "data": "true",
+          "dur": "1e-06s"
+        },
+        "reopened": {
+          "vol": "35",
+          "out": "35",
+          "muted": true,
+          "grain": false,
+          "shake": false,
+          "rm": true
+        }
+      }
+    },
+    {
+      "name": "regression title/continue/confirm: pause quit cancel→pause; confirm→title hasSave+계속하기; continue restores barricade/scrap; title 새 게임 shows confirm, Esc cancels keeping save, confirm starts fresh wave1 while meta kept",
+      "pass": true,
+      "detail": {
+        "quitCancel": {
+          "modal": "pause",
+          "paused": true
+        },
+        "titleAfterQuit": {
+          "screen": "title",
+          "focus": "BUTTON#btn-title-continue.btn[계속하기저장된 정비 기록에서 재개]",
+          "save": {
+            "barricades": 1
+          }
+        },
+        "continued": {
+          "barricades": 1,
+          "scrap": 200
+        },
+        "confirmNewShown": {
+          "modal": "confirmNew",
+          "visible": true
+        },
+        "cancelNew": {
+          "saveBarricades": 1
+        },
+        "confirmedNew": {
+          "scrap": 220,
+          "barricades": 0,
+          "saveScrap": 220,
+          "tutorial": false,
+          "seen": true
+        }
+      }
+    },
+    {
+      "name": "regression tutorial on first wave start: hides, persists tutorialSeen, shows waveStart banner",
+      "pass": true,
+      "detail": {
+        "phase": "combat",
+        "visible": false,
+        "meta": {
+          "bestWave": 0,
+          "clears": 0,
+          "totalKills": 0,
+          "tutorialSeen": true
+        },
+        "banner": "WAVE 01첫 접촉10개체 출현"
+      }
+    },
+    {
+      "name": "regression pointer-events/HUD: blank topbar, tutorial body, hint pass to canvas; tool/start buttons hit their controls; toast stack/HUD layers pointer-events none",
+      "pass": true,
+      "detail": {
+        "pe": {
+          "hud": "none",
+          "topbar": "none",
+          "dock": "none",
+          "tutorial": "none",
+          "hint": "none",
+          "tool": "auto",
+          "btn": "auto",
+          "toastStack": "none"
+        },
+        "hits": {
+          "topbarBlank": "CANVAS#game-canvas.",
+          "tutorialBody": "CANVAS#game-canvas.",
+          "hint": "CANVAS#game-canvas.",
+          "tool": "SPAN#.tool-card__text",
+          "start": "SPAN#.btn__label"
+        }
+      }
+    },
+    {
+      "name": "regression focus ring on focused tool card: :focus-visible, 2px solid #f2f6f8, offset 2px",
+      "pass": true,
+      "detail": {
+        "tab": [
+          "BUTTON#btn-settings.icon-btn[설정]",
+          "BUTTON#.tool-card[바리게이트, 20 잔해]"
+        ],
+        "ringInfo": {
+          "focusVisible": true,
+          "outlineStyle": "solid",
+          "outlineWidth": "2px",
+          "outlineColor": "rgb(242, 246, 248)",
+          "outlineOffset": "2px"
+        }
+      }
+    },
+    {
+      "name": "regression DOM stability/perf: static skeleton node identity retained across prep/selection/base/combat; idle mutations 0 in prep/selection/base/paused combat incl. inert/modal additions",
+      "pass": true,
+      "detail": {
+        "idlePrepMut": 0,
+        "idleSelMut": 0,
+        "idleBaseMut": 0,
+        "idleCombatPausedMut": 0,
+        "refsSame": {
+          "#topbar": true,
+          "#dock": true,
+          "#prep-dock": true,
+          "#combat-dock": true,
+          "#hint-strip": true,
+          "#selection-card": true,
+          "#base-panel": true,
+          "#modal-layer": true,
+          "#modal-settings": true,
+          "#end-overlay": true,
+          "#toast-stack": true,
+          ".tool-card[data-tool=\"barricade\"]": true,
+          "#btn-start-wave": true,
+          "#core-bar-fill": true
+        }
+      }
+    },
+    {
+      "name": "regression touch (CDP touch tap at 1024×768): title 새 게임, tutorial 닫기, barricade card, canvas placement all work",
+      "pass": true,
+      "detail": {
+        "t1": {
+          "screen": "playing",
+          "tutorial": true
+        },
+        "tTut": false,
+        "t2": {
+          "activeTool": "barricade"
+        },
+        "t3": {
+          "barricades": 1,
+          "scrap": 200
+        }
+      }
+    }
+  ],
+  "regressions": [
+    {
+      "id": "R3-09",
+      "name": "Responsive narrow-width overflow below 1024px: 800×600 clips prep wave chips for waves 4–12; 640×480 wave12 combat (scrap 9,999 / best W12) squeezes .wave-progress and clips 침입 0; 640×480 toast overlaps open base panel",
+      "pass": true,
+      "detail": {
+        "waves800": [
+          {
+            "w": 4,
+            "sw": 213,
+            "cw": 203,
+            "missing": [
+              "1 거대체"
+            ]
+          },
+          {
+            "w": 5,
+            "sw": 225,
+            "cw": 189,
+            "missing": [
+              "5 비명자"
+            ]
+          },
+          {
+            "w": 6,
+            "sw": 225,
+            "cw": 176,
+            "missing": [
+              "7 비명자"
+            ]
+          },
+          {
+            "w": 7,
+            "sw": 225,
+            "cw": 166,
+            "missing": [
+              "9 파괴자",
+              "9 비명자"
+            ]
+          },
+          {
+            "w": 8,
+            "sw": 266,
+            "cw": 129,
+            "missing": [
+              "8 파괴자",
+              "8 비명자",
+              "1 거대체"
+            ]
+          },
+          {
+            "w": 9,
+            "sw": 232,
+            "cw": 189,
+            "missing": [
+              "10 비명자"
+            ]
+          },
+          {
+            "w": 10,
+            "sw": 232,
+            "cw": 189,
+            "missing": [
+              "10 비명자"
+            ]
+          },
+          {
+            "w": 11,
+            "sw": 225,
+            "cw": 189,
+            "missing": [
+              "10 비명자"
+            ]
+          },
+          {
+            "w": 12,
+            "sw": 279,
+            "cw": 146,
+            "missing": [
+              "24 파괴자",
+              "13 비명자",
+              "1 거대체"
+            ]
+          }
+        ],
+        "wave12_800": {
+          "sw": 279,
+          "cw": 146,
+          "children": [
+            {
+              "text": "6 배회자",
+              "rect": {
+                "x": 212.8,
+                "y": 21.5,
+                "r": 263.6,
+                "b": 41.5,
+                "w": 50.9,
+                "h": 20
+              },
+              "insideChips": true,
+              "insideInfo": true
+            },
+            {
+              "text": "6 질주자",
+              "rect": {
+                "x": 266.6,
+                "y": 21.5,
+                "r": 317.5,
+                "b": 41.5,
+                "w": 50.9,
+                "h": 20
+              },
+              "insideChips": true,
+              "insideInfo": true
+            },
+            {
+              "text": "24 파괴자",
+              "rect": {
+                "x": 320.5,
+                "y": 21.5,
+                "r": 377.8,
+                "b": 41.5,
+                "w": 57.3,
+                "h": 20
+              },
+              "insideChips": false,
+              "insideInfo": true
+            },
+            {
+              "text": "13 비명자",
+              "rect": {
+                "x": 380.8,
+                "y": 21.5,
+                "r": 438.1,
+                "b": 41.5,
+                "w": 57.3,
+                "h": 20
+              },
+              "insideChips": false,
+              "insideInfo": false
+            },
+            {
+              "text": "1 거대체",
+              "rect": {
+                "x": 441.1,
+                "y": 21.5,
+                "r": 492,
+                "b": 41.5,
+                "w": 50.9,
+                "h": 20
+              },
+              "insideChips": false,
+              "insideInfo": false
+            }
+          ]
+        },
+        "default640CombatInfo": [
+          {
+            "id": "combat-wave-name",
+            "rect": {
+              "x": 93.6,
+              "y": 22.8,
+              "r": 159.8,
+              "b": 40.3,
+              "w": 66.2,
+              "h": 17.5
+            },
+            "insideInfo": true,
+            "clipSelf": false
+          },
+          {
+            "id": "combat-boss-tag",
+            "rect": {
+              "x": 163.8,
+              "y": 22.5,
+              "r": 194.3,
+              "b": 40.5,
+              "w": 30.5,
+              "h": 18
+            },
+            "insideInfo": true,
+            "clipSelf": false
+          },
+          {
+            "id": "wave-progress",
+            "rect": {
+              "x": 198.3,
+              "y": 24.5,
+              "r": 299.1,
+              "b": 38.5,
+              "w": 100.8,
+              "h": 14
+            },
+            "insideInfo": true,
+            "clipSelf": true
+          },
+          {
+            "id": "combat-breached",
+            "rect": {
+              "x": 303.1,
+              "y": 21.5,
+              "r": 348.8,
+              "b": 41.5,
+              "w": 45.7,
+              "h": 20
+            },
+            "insideInfo": true,
+            "clipSelf": false
+          }
+        ],
+        "stress640": {
+          "info": {
+            "x": 93.6,
+            "y": 21.5,
+            "r": 334.8,
+            "b": 41.5,
+            "w": 241.1,
+            "h": 20
+          },
+          "badInfo": [
+            {
+              "id": "combat-breached",
+              "cls": "wave-info__meta wave-inf",
+              "text": "침입 0",
+              "rect": {
+                "x": 294.3,
+                "y": 21.5,
+                "r": 340,
+                "b": 41.5,
+                "w": 45.7,
+                "h": 20
+              },
+              "sw": 44,
+              "cw": 44
+            }
+          ],
+          "infoChildren": [
+            {
+              "id": "combat-wave-name",
+              "rect": {
+                "x": 93.6,
+                "y": 22.8,
+                "r": 159.8,
+                "b": 40.3,
+                "w": 66.2,
+                "h": 17.5
+              },
+              "insideInfo": true,
+              "clipSelf": false
+            },
+            {
+              "id": "combat-boss-tag",
+              "rect": {
+                "x": 163.8,
+                "y": 22.5,
+                "r": 194.3,
+                "b": 40.5,
+                "w": 30.5,
+                "h": 18
+              },
+              "insideInfo": true,
+              "clipSelf": false
+            },
+            {
+              "id": "wave-progress",
+              "rect": {
+                "x": 198.3,
+                "y": 24.5,
+                "r": 290.3,
+                "b": 38.5,
+                "w": 92,
+                "h": 14
+              },
+              "insideInfo": true,
+              "clipSelf": true
+            },
+            {
+              "id": "combat-breached",
+              "rect": {
+                "x": 294.3,
+                "y": 21.5,
+                "r": 340,
+                "b": 41.5,
+                "w": 45.7,
+                "h": 20
+              },
+              "insideInfo": false,
+              "clipSelf": false
+            }
+          ]
+        },
+        "toastBase640": {
+          "toast": {
+            "x": 23,
+            "y": 76,
+            "r": 261,
+            "b": 116.8
+          },
+          "base": {
+            "x": 16,
+            "y": 80.7,
+            "r": 624,
+            "b": 359
+          },
+          "overlap": {
+            "w": 238,
+            "h": 36.1
+          },
+          "text": "보수할 바리게이트가 없습니다."
+        }
+      }
+    }
+  ],
+  "failedChecks": [],
+  "regressionsNotObserved": [],
+  "layoutSummary": {
+    "1920x1080": {
+      "titleOk": true,
+      "tutInitial": {
+        "rect": {
+          "x": 1604,
+          "y": 76,
+          "right": 1904,
+          "bottom": 420.7,
+          "w": 300,
+          "h": 344.7,
+          "display": "block",
+          "visibility": "visible",
+          "hidden": false
+        },
+        "visible": true,
+        "inViewport": true,
+        "overTop": null,
+        "overDock": null,
+        "hit": {
+          "inside": true,
+          "rect": {
+            "x": 1619,
+            "y": 366.7,
+            "right": 1750,
+            "bottom": 406.7
+          }
+        }
+      },
+      "baseCollapsed": {
+        "tutDisplay": "none",
+        "tutHidden": true,
+        "tutVisible": false,
+        "uiTut": true,
+        "overlap": null,
+        "baseVisible": true
+      },
+      "tutRestored": {
+        "visible": true,
+        "snapVisible": true
+      },
+      "settingsFit": true,
+      "helpFit": true,
+      "prepOverlaps": [],
+      "prepOffscreen": 0,
+      "prepClipped": [],
+      "prepRichOverlaps": [],
+      "baseRichClampedLines": [],
+      "combatTop12": {
+        "badInfo": [],
+        "topOverflow": [],
+        "chips": {
+          "visible": false,
+          "display": "flex",
+          "rect": null,
+          "sw": 0,
+          "cw": 0,
+          "clipped": false,
+          "children": []
+        },
+        "name": {
+          "id": "combat-wave-name",
+          "text": "마지막 열기",
+          "rect": {
+            "x": 198.5,
+            "y": 21.7,
+            "r": 272.5,
+            "b": 41.3,
+            "w": 74.1,
+            "h": 19.6
+          },
+          "clipped": false
+        },
+        "best": {
+          "display": "flex",
+          "rect": {
+            "x": 1710.1,
+            "y": 10.5,
+            "r": 1775.6,
+            "b": 52.5,
+            "w": 65.5,
+            "h": 42
+          },
+          "text": "—"
+        },
+        "maimed": {
+          "text": "",
+          "hidden": true,
+          "display": "none",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "r": 0,
+            "b": 0,
+            "w": 0,
+            "h": 0
+          },
+          "insideInfo": true
+        }
+      },
+      "combatDock": {
+        "boxes": [
+          {
+            "txt": "섬광탄 준비됨 Q",
+            "x": 126,
+            "y": 988.5,
+            "r": 326,
+            "b": 1060.5
+          },
+          {
+            "txt": "집중 포화 준비됨 E",
+            "x": 334,
+            "y": 988.5,
+            "r": 534,
+            "b": 1060.5
+          },
+          {
+            "txt": "btn-speed",
+            "x": 1392.5,
+            "y": 1002.5,
+            "r": 1484.7,
+            "b": 1046.5
+          },
+          {
+            "txt": "btn-pause-dock",
+            "x": 1492.7,
+            "y": 1002.5,
+            "r": 1644,
+            "b": 1046.5
+          }
+        ],
+        "overlaps": [],
+        "clipped": [],
+        "hitsBad": []
+      },
+      "defeatFits": true,
+      "waveBad": []
+    },
+    "1366x768": {
+      "titleOk": true,
+      "tutInitial": {
+        "rect": {
+          "x": 1050,
+          "y": 76,
+          "right": 1350,
+          "bottom": 420.7,
+          "w": 300,
+          "h": 344.7,
+          "display": "block",
+          "visibility": "visible",
+          "hidden": false
+        },
+        "visible": true,
+        "inViewport": true,
+        "overTop": null,
+        "overDock": null,
+        "hit": {
+          "inside": true,
+          "rect": {
+            "x": 1065,
+            "y": 366.7,
+            "right": 1196,
+            "bottom": 406.7
+          }
+        }
+      },
+      "baseCollapsed": {
+        "tutDisplay": "none",
+        "tutHidden": true,
+        "tutVisible": false,
+        "uiTut": true,
+        "overlap": null,
+        "baseVisible": true
+      },
+      "tutRestored": {
+        "visible": true,
+        "snapVisible": true
+      },
+      "settingsFit": true,
+      "helpFit": true,
+      "prepOverlaps": [],
+      "prepOffscreen": 0,
+      "prepClipped": [],
+      "prepRichOverlaps": [],
+      "baseRichClampedLines": [],
+      "combatTop12": {
+        "badInfo": [],
+        "topOverflow": [],
+        "chips": {
+          "visible": false,
+          "display": "flex",
+          "rect": null,
+          "sw": 0,
+          "cw": 0,
+          "clipped": false,
+          "children": []
+        },
+        "name": {
+          "id": "combat-wave-name",
+          "text": "마지막 열기",
+          "rect": {
+            "x": 181.6,
+            "y": 21.7,
+            "r": 255.7,
+            "b": 41.3,
+            "w": 74.1,
+            "h": 19.6
+          },
+          "clipped": false
+        },
+        "best": {
+          "display": "flex",
+          "rect": {
+            "x": 1173.2,
+            "y": 10.5,
+            "r": 1235.6,
+            "b": 52.5,
+            "w": 62.5,
+            "h": 42
+          },
+          "text": "—"
+        },
+        "maimed": {
+          "text": "",
+          "hidden": true,
+          "display": "none",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "r": 0,
+            "b": 0,
+            "w": 0,
+            "h": 0
+          },
+          "insideInfo": true
+        }
+      },
+      "combatDock": {
+        "boxes": [
+          {
+            "txt": "섬광탄 준비됨 Q",
+            "x": 20.5,
+            "y": 676.5,
+            "r": 220.5,
+            "b": 748.5
+          },
+          {
+            "txt": "집중 포화 준비됨 E",
+            "x": 228.5,
+            "y": 676.5,
+            "r": 428.5,
+            "b": 748.5
+          },
+          {
+            "txt": "btn-speed",
+            "x": 944,
+            "y": 690.5,
+            "r": 1036.2,
+            "b": 734.5
+          },
+          {
+            "txt": "btn-pause-dock",
+            "x": 1044.2,
+            "y": 690.5,
+            "r": 1195.5,
+            "b": 734.5
+          }
+        ],
+        "overlaps": [],
+        "clipped": [],
+        "hitsBad": []
+      },
+      "defeatFits": true,
+      "waveBad": []
+    },
+    "1280x720": {
+      "titleOk": true,
+      "tutInitial": {
+        "rect": {
+          "x": 964,
+          "y": 76,
+          "right": 1264,
+          "bottom": 420.7,
+          "w": 300,
+          "h": 344.7,
+          "display": "block",
+          "visibility": "visible",
+          "hidden": false
+        },
+        "visible": true,
+        "inViewport": true,
+        "overTop": null,
+        "overDock": null,
+        "hit": {
+          "inside": true,
+          "rect": {
+            "x": 979,
+            "y": 366.7,
+            "right": 1110,
+            "bottom": 406.7
+          }
+        }
+      },
+      "baseCollapsed": {
+        "tutDisplay": "none",
+        "tutHidden": true,
+        "tutVisible": false,
+        "uiTut": true,
+        "overlap": null,
+        "baseVisible": true
+      },
+      "tutRestored": {
+        "visible": true,
+        "snapVisible": true
+      },
+      "settingsFit": true,
+      "helpFit": true,
+      "prepOverlaps": [],
+      "prepOffscreen": 0,
+      "prepClipped": [],
+      "prepRichOverlaps": [],
+      "baseRichClampedLines": [],
+      "combatTop12": {
+        "badInfo": [],
+        "topOverflow": [],
+        "chips": {
+          "visible": false,
+          "display": "flex",
+          "rect": null,
+          "sw": 0,
+          "cw": 0,
+          "clipped": false,
+          "children": []
+        },
+        "name": {
+          "id": "combat-wave-name",
+          "text": "마지막 열기",
+          "rect": {
+            "x": 178.4,
+            "y": 21.7,
+            "r": 252.5,
+            "b": 41.3,
+            "w": 74.1,
+            "h": 19.6
+          },
+          "clipped": false
+        },
+        "best": {
+          "display": "flex",
+          "rect": {
+            "x": 1090.8,
+            "y": 10.5,
+            "r": 1152.4,
+            "b": 52.5,
+            "w": 61.7,
+            "h": 42
+          },
+          "text": "—"
+        },
+        "maimed": {
+          "text": "",
+          "hidden": true,
+          "display": "none",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "r": 0,
+            "b": 0,
+            "w": 0,
+            "h": 0
+          },
+          "insideInfo": true
+        }
+      },
+      "combatDock": {
+        "boxes": [
+          {
+            "txt": "섬광탄 준비됨 Q",
+            "x": 19.2,
+            "y": 628.5,
+            "r": 219.2,
+            "b": 700.5
+          },
+          {
+            "txt": "집중 포화 준비됨 E",
+            "x": 227.2,
+            "y": 628.5,
+            "r": 427.2,
+            "b": 700.5
+          },
+          {
+            "txt": "btn-speed",
+            "x": 859.3,
+            "y": 642.5,
+            "r": 951.5,
+            "b": 686.5
+          },
+          {
+            "txt": "btn-pause-dock",
+            "x": 959.5,
+            "y": 642.5,
+            "r": 1110.8,
+            "b": 686.5
+          }
+        ],
+        "overlaps": [],
+        "clipped": [],
+        "hitsBad": []
+      },
+      "defeatFits": true,
+      "waveBad": []
+    },
+    "1024x768": {
+      "titleOk": true,
+      "tutInitial": {
+        "rect": {
+          "x": 758,
+          "y": 76,
+          "right": 1008,
+          "bottom": 457.2,
+          "w": 250,
+          "h": 381.2,
+          "display": "block",
+          "visibility": "visible",
+          "hidden": false
+        },
+        "visible": true,
+        "inViewport": true,
+        "overTop": null,
+        "overDock": null,
+        "hit": {
+          "inside": true,
+          "rect": {
+            "x": 773,
+            "y": 403.2,
+            "right": 879,
+            "bottom": 443.2
+          }
+        }
+      },
+      "baseCollapsed": {
+        "tutDisplay": "none",
+        "tutHidden": true,
+        "tutVisible": false,
+        "uiTut": true,
+        "overlap": null,
+        "baseVisible": true
+      },
+      "tutRestored": {
+        "visible": true,
+        "snapVisible": true
+      },
+      "settingsFit": true,
+      "helpFit": true,
+      "prepOverlaps": [],
+      "prepOffscreen": 0,
+      "prepClipped": [],
+      "prepRichOverlaps": [],
+      "baseRichClampedLines": [],
+      "combatTop12": {
+        "badInfo": [],
+        "topOverflow": [],
+        "chips": {
+          "visible": false,
+          "display": "flex",
+          "rect": null,
+          "sw": 0,
+          "cw": 0,
+          "clipped": false,
+          "children": []
+        },
+        "name": {
+          "id": "combat-wave-name",
+          "text": "마지막 열기",
+          "rect": {
+            "x": 107.1,
+            "y": 22.4,
+            "r": 175.9,
+            "b": 40.6,
+            "w": 68.8,
+            "h": 18.2
+          },
+          "clipped": false
+        },
+        "best": {
+          "display": "flex",
+          "rect": {
+            "x": 872,
+            "y": 10.5,
+            "r": 922,
+            "b": 52.5,
+            "w": 50,
+            "h": 42
+          },
+          "text": "—"
+        },
+        "maimed": {
+          "text": "",
+          "hidden": true,
+          "display": "none",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "r": 0,
+            "b": 0,
+            "w": 0,
+            "h": 0
+          },
+          "insideInfo": true
+        }
+      },
+      "combatDock": {
+        "boxes": [
+          {
+            "txt": "섬광탄 준비됨 Q",
+            "x": 14,
+            "y": 676.5,
+            "r": 206,
+            "b": 748.5
+          },
+          {
+            "txt": "집중 포화 준비됨 E",
+            "x": 212,
+            "y": 676.5,
+            "r": 404,
+            "b": 748.5
+          },
+          {
+            "txt": "btn-speed",
+            "x": 731.8,
+            "y": 690.5,
+            "r": 790.5,
+            "b": 734.5
+          },
+          {
+            "txt": "btn-pause-dock",
+            "x": 798.5,
+            "y": 690.5,
+            "r": 892,
+            "b": 734.5
+          }
+        ],
+        "overlaps": [],
+        "clipped": [],
+        "hitsBad": []
+      },
+      "defeatFits": true,
+      "waveBad": []
+    },
+    "800x600": {
+      "titleOk": true,
+      "tutInitial": {
+        "rect": {
+          "x": 524,
+          "y": 72,
+          "right": 784,
+          "bottom": 430.3,
+          "w": 260,
+          "h": 358.3,
+          "display": "block",
+          "visibility": "visible",
+          "hidden": false
+        },
+        "visible": true,
+        "inViewport": true,
+        "overTop": null,
+        "overDock": null,
+        "hit": {
+          "inside": true,
+          "rect": {
+            "x": 537,
+            "y": 378.3,
+            "right": 650,
+            "bottom": 418.3
+          }
+        }
+      },
+      "baseCollapsed": {
+        "tutDisplay": "none",
+        "tutHidden": true,
+        "tutVisible": false,
+        "uiTut": true,
+        "overlap": null,
+        "baseVisible": true
+      },
+      "tutRestored": {
+        "visible": true,
+        "snapVisible": true
+      },
+      "settingsFit": true,
+      "helpFit": true,
+      "prepOverlaps": [],
+      "prepOffscreen": 0,
+      "prepClipped": [],
+      "prepRichOverlaps": [],
+      "baseRichClampedLines": [],
+      "combatTop12": {
+        "badInfo": [],
+        "topOverflow": [],
+        "chips": {
+          "visible": false,
+          "display": "flex",
+          "rect": null,
+          "sw": 0,
+          "cw": 0,
+          "clipped": false,
+          "children": []
+        },
+        "name": {
+          "id": "combat-wave-name",
+          "text": "마지막 열기",
+          "rect": {
+            "x": 107.1,
+            "y": 22.4,
+            "r": 175.9,
+            "b": 40.6,
+            "w": 68.8,
+            "h": 18.2
+          },
+          "clipped": false
+        },
+        "best": {
+          "display": "flex",
+          "rect": {
+            "x": 648,
+            "y": 10.5,
+            "r": 698,
+            "b": 52.5,
+            "w": 50,
+            "h": 42
+          },
+          "text": "—"
+        },
+        "maimed": {
+          "text": "",
+          "hidden": true,
+          "display": "none",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "r": 0,
+            "b": 0,
+            "w": 0,
+            "h": 0
+          },
+          "insideInfo": true
+        }
+      },
+      "combatDock": {
+        "boxes": [
+          {
+            "txt": "섬광탄 준비됨 Q",
+            "x": 14,
+            "y": 511.5,
+            "r": 172,
+            "b": 577.5
+          },
+          {
+            "txt": "집중 포화 준비됨 E",
+            "x": 178,
+            "y": 511.5,
+            "r": 336,
+            "b": 577.5
+          },
+          {
+            "txt": "btn-speed",
+            "x": 507.8,
+            "y": 522.5,
+            "r": 566.5,
+            "b": 566.5
+          },
+          {
+            "txt": "btn-pause-dock",
+            "x": 574.5,
+            "y": 522.5,
+            "r": 668,
+            "b": 566.5
+          }
+        ],
+        "overlaps": [],
+        "clipped": [],
+        "hitsBad": []
+      },
+      "defeatFits": true,
+      "waveBad": [
+        {
+          "w": 4,
+          "chips": {
+            "sw": 213,
+            "cw": 203,
+            "missing": [
+              "1 거대체"
+            ]
+          },
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 648,
+              "y": 10.5,
+              "r": 698,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "",
+            "hidden": true,
+            "display": "none",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "r": 0,
+              "b": 0,
+              "w": 0,
+              "h": 0
+            },
+            "insideInfo": true
+          },
+          "badInfo": []
+        },
+        {
+          "w": 5,
+          "chips": {
+            "sw": 225,
+            "cw": 189,
+            "missing": [
+              "5 비명자"
+            ]
+          },
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 648,
+              "y": 10.5,
+              "r": 698,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 7",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 397.8,
+              "y": 26.3,
+              "r": 436,
+              "b": 36.8,
+              "w": 38.2,
+              "h": 10.5
+            },
+            "insideInfo": true
+          },
+          "badInfo": []
+        },
+        {
+          "w": 6,
+          "chips": {
+            "sw": 225,
+            "cw": 176,
+            "missing": [
+              "7 비명자"
+            ]
+          },
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 648,
+              "y": 10.5,
+              "r": 698,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 8",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 397.8,
+              "y": 26.3,
+              "r": 436,
+              "b": 36.8,
+              "w": 38.2,
+              "h": 10.5
+            },
+            "insideInfo": true
+          },
+          "badInfo": []
+        },
+        {
+          "w": 7,
+          "chips": {
+            "sw": 225,
+            "cw": 166,
+            "missing": [
+              "9 파괴자",
+              "9 비명자"
+            ]
+          },
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 648,
+              "y": 10.5,
+              "r": 698,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 10",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 391.6,
+              "y": 26.3,
+              "r": 436,
+              "b": 36.8,
+              "w": 44.4,
+              "h": 10.5
+            },
+            "insideInfo": true
+          },
+          "badInfo": []
+        },
+        {
+          "w": 8,
+          "chips": {
+            "sw": 266,
+            "cw": 129,
+            "missing": [
+              "8 파괴자",
+              "8 비명자",
+              "1 거대체"
+            ]
+          },
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 648,
+              "y": 10.5,
+              "r": 698,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 4",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 397.8,
+              "y": 26.3,
+              "r": 436,
+              "b": 36.8,
+              "w": 38.2,
+              "h": 10.5
+            },
+            "insideInfo": true
+          },
+          "badInfo": [
+            {
+              "id": "",
+              "cls": "chip__count tabular",
+              "text": "1",
+              "rect": {
+                "x": 450.6,
+                "y": 22.5,
+                "r": 457,
+                "b": 40.5,
+                "w": 6.4,
+                "h": 18
+              },
+              "sw": 6,
+              "cw": 6
+            }
+          ]
+        },
+        {
+          "w": 9,
+          "chips": {
+            "sw": 232,
+            "cw": 189,
+            "missing": [
+              "10 비명자"
+            ]
+          },
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 648,
+              "y": 10.5,
+              "r": 698,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 9",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 397.8,
+              "y": 26.3,
+              "r": 436,
+              "b": 36.8,
+              "w": 38.2,
+              "h": 10.5
+            },
+            "insideInfo": true
+          },
+          "badInfo": []
+        },
+        {
+          "w": 10,
+          "chips": {
+            "sw": 232,
+            "cw": 189,
+            "missing": [
+              "10 비명자"
+            ]
+          },
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 648,
+              "y": 10.5,
+              "r": 698,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 9",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 397.8,
+              "y": 26.3,
+              "r": 436,
+              "b": 36.8,
+              "w": 38.2,
+              "h": 10.5
+            },
+            "insideInfo": true
+          },
+          "badInfo": []
+        },
+        {
+          "w": 11,
+          "chips": {
+            "sw": 225,
+            "cw": 189,
+            "missing": [
+              "10 비명자"
+            ]
+          },
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 648,
+              "y": 10.5,
+              "r": 698,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 8",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 397.8,
+              "y": 26.3,
+              "r": 436,
+              "b": 36.8,
+              "w": 38.2,
+              "h": 10.5
+            },
+            "insideInfo": true
+          },
+          "badInfo": []
+        },
+        {
+          "w": 12,
+          "chips": {
+            "sw": 279,
+            "cw": 146,
+            "missing": [
+              "24 파괴자",
+              "13 비명자",
+              "1 거대체"
+            ]
+          },
+          "best": {
+            "display": "flex",
+            "rect": {
+              "x": 648,
+              "y": 10.5,
+              "r": 698,
+              "b": 52.5,
+              "w": 50,
+              "h": 42
+            },
+            "text": "—"
+          },
+          "maimed": {
+            "text": "기형 6",
+            "hidden": false,
+            "display": "block",
+            "rect": {
+              "x": 397.8,
+              "y": 26.3,
+              "r": 436,
+              "b": 36.8,
+              "w": 38.2,
+              "h": 10.5
+            },
+            "insideInfo": true
+          },
+          "badInfo": [
+            {
+              "id": "",
+              "cls": "chip__count tabular",
+              "text": "1",
+              "rect": {
+                "x": 446.1,
+                "y": 22.5,
+                "r": 452.5,
+                "b": 40.5,
+                "w": 6.4,
+                "h": 18
+              },
+              "sw": 6,
+              "cw": 6
+            }
+          ]
+        }
+      ]
+    },
+    "640x480": {
+      "titleOk": true,
+      "tutInitial": {
+        "rect": {
+          "x": 372,
+          "y": 70,
+          "right": 624,
+          "bottom": 345.9,
+          "w": 252,
+          "h": 275.9,
+          "display": "block",
+          "visibility": "visible",
+          "hidden": false
+        },
+        "visible": true,
+        "inViewport": true,
+        "overTop": null,
+        "overDock": null,
+        "hit": {
+          "inside": true,
+          "rect": {
+            "x": 383,
+            "y": 295.9,
+            "right": 495,
+            "bottom": 335.9
+          }
+        }
+      },
+      "baseCollapsed": {
+        "tutDisplay": "none",
+        "tutHidden": true,
+        "tutVisible": false,
+        "uiTut": true,
+        "overlap": null,
+        "baseVisible": true
+      },
+      "tutRestored": {
+        "visible": true,
+        "snapVisible": true
+      },
+      "settingsFit": true,
+      "helpFit": true,
+      "prepOverlaps": [],
+      "prepOffscreen": 0,
+      "prepClipped": [],
+      "prepRichOverlaps": [],
+      "baseRichClampedLines": [
+        "다음 바리게이트 최대 내구도 +30%, 기지 최대 내구도 +40 · 160 잔해"
+      ],
+      "combatTop12": {
+        "badInfo": [],
+        "topOverflow": [],
+        "chips": {
+          "visible": false,
+          "display": "none",
+          "rect": null,
+          "sw": 0,
+          "cw": 0,
+          "clipped": false,
+          "children": []
+        },
+        "name": {
+          "id": "combat-wave-name",
+          "text": "마지막 열기",
+          "rect": {
+            "x": 93.6,
+            "y": 22.8,
+            "r": 159.8,
+            "b": 40.3,
+            "w": 66.2,
+            "h": 17.5
+          },
+          "clipped": false
+        },
+        "best": {
+          "display": "flex",
+          "rect": {
+            "x": 528,
+            "y": 12.5,
+            "r": 542,
+            "b": 50.5,
+            "w": 14,
+            "h": 38
+          },
+          "text": "—"
+        },
+        "maimed": {
+          "text": "",
+          "hidden": true,
+          "display": "none",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "r": 0,
+            "b": 0,
+            "w": 0,
+            "h": 0
+          },
+          "insideInfo": true
+        }
+      },
+      "combatDock": {
+        "boxes": [
+          {
+            "txt": "섬광탄 준비됨 Q",
+            "x": 8,
+            "y": 393.5,
+            "r": 221.7,
+            "b": 455.5
+          },
+          {
+            "txt": "집중 포화 준비됨 E",
+            "x": 225.7,
+            "y": 393.5,
+            "r": 439.3,
+            "b": 455.5
+          },
+          {
+            "txt": "btn-speed",
+            "x": 445.3,
+            "y": 402.5,
+            "r": 498,
+            "b": 446.5
+          },
+          {
+            "txt": "btn-pause-dock",
+            "x": 506,
+            "y": 402.5,
+            "r": 546,
+            "b": 446.5
+          }
+        ],
+        "overlaps": [],
+        "clipped": [],
+        "hitsBad": []
+      },
+      "defeatFits": true,
+      "waveBad": []
+    }
+  }
+}

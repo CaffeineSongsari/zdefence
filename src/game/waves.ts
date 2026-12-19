@@ -5,6 +5,10 @@
  * - Endless ("잔존 모드"): wave 13+, deterministic scaling and a colossus every 4 waves
  *   starting at wave 16.
  *
+ * Both modes spawn in near-simultaneous mixed squads (members spaced GROUP_STAGGER
+ * apart) so consecutive spawns fan out across the map's three entrances via the
+ * combat spawner's round-robin entrance assignment.
+ *
  * Balance tuning lives entirely in the tables / constants below so numbers are easy
  * to edit. Everything is deterministic: no Math.random anywhere.
  */
@@ -35,6 +39,9 @@ export const ENDLESS_BOSS_START = 16;
 export const ENDLESS_BOSS_PERIOD = 4;
 /** Upper clamp so absurd wave numbers can never overflow counters. */
 export const MAX_WAVE = 100000;
+
+/** Seconds between members inside one near-simultaneous squad. */
+export const GROUP_STAGGER = 0.04;
 
 /* ------------------------------------------------------------------ */
 /* Maimed limb patterns                                                */
@@ -79,7 +86,7 @@ function makeLimbs(pattern: MaimPattern): LimbSet {
 }
 
 /* ------------------------------------------------------------------ */
-/* Campaign waves                                                      */
+/* Squad scheduling primitives                                         */
 /* ------------------------------------------------------------------ */
 
 /** Per-entry multiplier override (used e.g. for boss hp tuning). */
@@ -97,15 +104,39 @@ interface RawEntry {
   override?: EntryOverride;
 }
 
-/** Normal entry: `variant: 'normal'`, `limbs` omitted. */
-function N(at: number, type: EnemyType, override?: EntryOverride): RawEntry {
-  return { at, type, pattern: null, override };
+/** One member of a squad before expansion into a timed spawn entry. */
+interface SquadToken {
+  type: EnemyType;
+  /** null = normal variant (no `limbs`); otherwise a maimed limb pattern. */
+  pattern: MaimPattern | null;
+  override?: EntryOverride;
 }
 
-/** Maimed entry: `variant: 'maimed'`, explicit `limbs` from the pattern. */
-function M(at: number, type: EnemyType, pattern: MaimPattern, override?: EntryOverride): RawEntry {
-  return { at, type, pattern, override };
+/** Normal squad-member token: `variant: 'normal'`, `limbs` omitted. */
+function n(type: EnemyType, override?: EntryOverride): SquadToken {
+  return { type, pattern: null, override };
 }
+
+/** Maimed squad-member token: `variant: 'maimed'`, explicit fresh `limbs` from the pattern. */
+function m(type: EnemyType, pattern: MaimPattern, override?: EntryOverride): SquadToken {
+  return { type, pattern, override };
+}
+
+/** Groups tokens into one near-simultaneous squad (members spawn GROUP_STAGGER apart). */
+function squad(...members: SquadToken[]): readonly SquadToken[] {
+  return members;
+}
+
+function round4(value: number): number {
+  return Math.round(value * 1e4) / 1e4;
+}
+
+/* ------------------------------------------------------------------ */
+/* Campaign waves                                                      */
+/* ------------------------------------------------------------------ */
+
+/** First squad of every campaign wave starts here (seconds from wave start). */
+const CAMPAIGN_FIRST_AT = 0.5;
 
 interface CampaignWaveSpec {
   name: string;
@@ -115,262 +146,321 @@ interface CampaignWaveSpec {
   speed: number;
   /** Default reward multiplier for entries of this wave unless overridden. */
   reward: number;
-  entries: readonly RawEntry[];
+  /** Seconds between the start times of consecutive squads. */
+  gap: number;
+  /** Squads in spawn order; members inside each squad are GROUP_STAGGER apart. */
+  squads: readonly (readonly SquadToken[])[];
 }
 
 /**
  * Handcrafted campaign table (index 0 = wave 1).
  *
  * Design notes:
- * - W1: walkers only (gentle intro).
+ * - W1: 13 walkers only (gentle intro, but already arriving in mixed squads).
  * - W2: introduces runners. W3: introduces brutes (2).
- * - W4/8/12: colossus boss (hp override) + escorts scaled to the wave.
- * - W5: introduces screamers and maimed variants; maimed appear from W5 onward.
- * - `at` is seconds from wave start; spacing between spawns tightens from
- *   roughly 0.75s (early) to 0.28s (late campaign) to keep late packs dense.
+ * - W4/8/12: colossus boss embedded in a mid-wave squad (hp override) + escorts
+ *   scaled to the wave.
+ * - W5: introduces screamers and maimed variants; maimed appear from W5 onward
+ *   with crawlers / one-leg / one-arm / two-limb losses mixed through the wave.
+ * - Every squad has up to 3 members spaced GROUP_STAGGER (0.04s) apart, so each
+ *   squad fans across the map's three entrances almost simultaneously. `gap` is
+ *   the spacing between squad starts; it tightens from 0.82s (W1) to 0.48s (W12)
+ *   for a dense, screen-filling horde.
  * - Late waves (9-12) lean on brute/screamer density and higher hp/speed
  *   multipliers so even a maxed defense faces real pressure.
  */
 const CAMPAIGN_TABLE: readonly CampaignWaveSpec[] = [
   {
-    // Wave 1 — 10 walkers
+    // Wave 1 — 13 walkers (normal): 4x3 + 1
     name: '첫 접촉',
     hp: 1,
     speed: 1,
     reward: 1,
-    entries: [
-      N(0.6, 'walker'), N(1.35, 'walker'), N(2.1, 'walker'),
-      N(2.85, 'walker'), N(3.6, 'walker'), N(4.35, 'walker'),
-      N(5.1, 'walker'), N(5.85, 'walker'), N(6.6, 'walker'),
-      N(7.35, 'walker'),
+    gap: 0.82,
+    squads: [
+      squad(n('walker'), n('walker'), n('walker')),
+      squad(n('walker'), n('walker'), n('walker')),
+      squad(n('walker'), n('walker'), n('walker')),
+      squad(n('walker')),
+      squad(n('walker'), n('walker'), n('walker')),
     ],
   },
   {
-    // Wave 2 — 8 walkers + 6 runners
+    // Wave 2 — 8 walkers + 9 runners (all normal): 5x3 + 2
     name: '질주하는 그림자',
     hp: 1,
     speed: 1,
     reward: 1,
-    entries: [
-      N(0.5, 'walker'), N(1.1, 'runner'), N(1.7, 'walker'),
-      N(2.3, 'runner'), N(2.9, 'walker'), N(3.5, 'runner'),
-      N(4.1, 'walker'), N(4.7, 'walker'), N(5.3, 'runner'),
-      N(5.9, 'walker'), N(6.5, 'runner'), N(7.1, 'walker'),
-      N(7.7, 'runner'), N(8.3, 'walker'),
+    gap: 0.72,
+    squads: [
+      squad(n('walker'), n('runner'), n('walker')),
+      squad(n('runner'), n('walker'), n('runner')),
+      squad(n('walker'), n('runner'), n('runner')),
+      squad(n('walker'), n('runner'), n('walker')),
+      squad(n('walker'), n('runner')),
+      squad(n('runner'), n('walker'), n('runner')),
     ],
   },
   {
-    // Wave 3 — 7 walkers + 9 runners + 2 brutes
+    // Wave 3 — 8 walkers + 12 runners + 2 brutes (all normal): 7x3 + 1
     name: '부서지는 방벽',
     hp: 1,
     speed: 1,
     reward: 1,
-    entries: [
-      N(0.5, 'walker'), N(1, 'runner'), N(1.5, 'brute'),
-      N(2, 'runner'), N(2.5, 'walker'), N(3, 'runner'),
-      N(3.5, 'walker'), N(4, 'runner'), N(4.5, 'walker'),
-      N(5, 'runner'), N(5.5, 'brute'), N(6, 'runner'),
-      N(6.5, 'walker'), N(7, 'runner'), N(7.5, 'walker'),
-      N(8, 'runner'), N(8.5, 'walker'), N(9, 'runner'),
+    gap: 0.64,
+    squads: [
+      squad(n('walker'), n('runner'), n('runner')),
+      squad(n('brute'), n('runner'), n('walker')),
+      squad(n('runner'), n('walker'), n('runner')),
+      squad(n('runner')),
+      squad(n('walker'), n('brute'), n('runner')),
+      squad(n('runner'), n('walker'), n('runner')),
+      squad(n('runner'), n('runner'), n('walker')),
+      squad(n('walker'), n('walker'), n('runner')),
     ],
   },
   {
-    // Wave 4 — boss: colossus (hp x1.25) + 13 escorts (6 walkers, 4 runners, 3 brutes)
+    // Wave 4 — boss (hp x1.25) + 10 walkers + 10 runners + 6 brutes (all normal): 9x3
     name: '첫 거대체',
     hp: 1,
     speed: 1,
     reward: 1,
-    entries: [
-      N(0.5, 'walker'), N(1, 'runner'), N(1.5, 'brute'),
-      N(2, 'walker'), N(2.5, 'runner'), N(3, 'colossus', { hp: 1.25 }),
-      N(3.5, 'walker'), N(4, 'brute'), N(4.5, 'walker'),
-      N(5, 'runner'), N(5.5, 'walker'), N(6, 'brute'),
-      N(6.5, 'runner'), N(7, 'walker'),
+    gap: 0.6,
+    squads: [
+      squad(n('walker'), n('runner'), n('brute')),
+      squad(n('walker'), n('runner'), n('runner')),
+      squad(n('brute'), n('walker'), n('runner')),
+      squad(n('walker'), n('brute'), n('runner')),
+      squad(n('walker'), n('runner'), n('runner')),
+      squad(n('walker'), n('colossus', { hp: 1.25 }), n('runner')),
+      squad(n('brute'), n('walker'), n('runner')),
+      squad(n('brute'), n('walker'), n('walker')),
+      squad(n('brute'), n('walker'), n('runner')),
     ],
   },
   {
-    // Wave 5 — 10 walkers (4 maimed) + 10 runners (3 maimed) + 5 brutes + 5 screamers
+    // Wave 5 — 12 walkers (5 maimed) + 12 runners (5 maimed) + 6 brutes + 6 screamers; 4 crawlers
     name: '뒤틀린 무리',
-    hp: 1.22,
+    hp: 1.3,
     speed: 1.06,
     reward: 1,
-    entries: [
-      N(0.4, 'walker'), N(0.78, 'runner'), N(1.16, 'brute'),
-      N(1.54, 'screamer'), N(1.92, 'walker'), N(2.3, 'runner'),
-      N(2.68, 'walker'), N(3.06, 'runner'), N(3.44, 'brute'),
-      N(3.82, 'screamer'), N(4.2, 'walker'), N(4.58, 'runner'),
-      N(4.96, 'walker'), N(5.34, 'runner'), N(5.72, 'brute'),
-      N(6.1, 'screamer'), N(6.48, 'walker'), N(6.86, 'runner'),
-      M(7.24, 'walker', 'crawler'), N(7.62, 'runner'), N(8, 'brute'),
-      N(8.38, 'screamer'), M(8.76, 'walker', 'leftArm'), M(9.14, 'runner', 'leftLeg'),
-      M(9.52, 'walker', 'rightLeg'), M(9.9, 'runner', 'rightArm'), N(10.28, 'brute'),
-      N(10.66, 'screamer'), M(11.04, 'walker', 'leftArmLeftLeg'), M(11.42, 'runner', 'crawler'),
+    gap: 0.64,
+    squads: [
+      squad(n('walker'), n('runner'), n('brute')),
+      squad(n('walker'), n('runner'), n('screamer')),
+      squad(m('walker', 'crawler'), n('runner'), n('brute')),
+      squad(n('walker'), m('runner', 'leftArm'), n('screamer')),
+      squad(m('walker', 'leftLeg'), n('runner'), n('brute')),
+      squad(n('walker'), m('runner', 'crawler'), n('screamer')),
+      squad(m('walker', 'rightArm'), n('runner'), n('brute')),
+      squad(n('walker'), m('runner', 'rightLeg'), n('screamer')),
+      squad(m('walker', 'leftArmLeftLeg'), n('runner'), n('brute')),
+      squad(n('walker'), m('runner', 'rightArmRightLeg'), n('screamer')),
+      squad(m('walker', 'crawler'), n('runner'), n('brute')),
+      squad(n('walker'), m('runner', 'crawler'), n('screamer')),
     ],
   },
   {
-    // Wave 6 — 11 walkers (4 maimed) + 11 runners (4 maimed) + 7 brutes + 7 screamers
+    // Wave 6 — 13 walkers (6 maimed) + 13 runners (6 maimed) + 9 brutes + 8 screamers; 5 crawlers
     name: '기어오는 것들',
-    hp: 1.28,
+    hp: 1.42,
     speed: 1.08,
     reward: 1,
-    entries: [
-      N(0.4, 'walker'), N(0.74, 'runner'), N(1.08, 'brute'),
-      N(1.42, 'screamer'), N(1.76, 'walker'), N(2.1, 'runner'),
-      N(2.44, 'brute'), N(2.78, 'screamer'), N(3.12, 'walker'),
-      N(3.46, 'runner'), N(3.8, 'walker'), N(4.14, 'runner'),
-      N(4.48, 'brute'), N(4.82, 'screamer'), N(5.16, 'walker'),
-      N(5.5, 'runner'), N(5.84, 'brute'), N(6.18, 'screamer'),
-      N(6.52, 'walker'), N(6.86, 'runner'), N(7.2, 'walker'),
-      N(7.54, 'runner'), N(7.88, 'brute'), N(8.22, 'screamer'),
-      M(8.56, 'walker', 'rightArm'), M(8.9, 'runner', 'rightArmRightLeg'), N(9.24, 'brute'),
-      N(9.58, 'screamer'), M(9.92, 'walker', 'leftLeg'), M(10.26, 'runner', 'leftArm'),
-      M(10.6, 'walker', 'rightArmRightLeg'), M(10.94, 'runner', 'rightArmLeftLeg'), N(11.28, 'brute'),
-      N(11.62, 'screamer'), M(11.96, 'walker', 'rightArmLeftLeg'), M(12.3, 'runner', 'leftLeg'),
+    gap: 0.6,
+    squads: [
+      squad(n('walker'), m('walker', 'crawler'), n('brute')),
+      squad(n('runner'), m('runner', 'crawler'), n('screamer')),
+      squad(n('walker'), m('runner', 'leftLeg'), n('screamer')),
+      squad(n('brute'), m('walker', 'rightLeg'), n('runner')),
+      squad(n('walker'), m('walker', 'leftArm'), n('brute')),
+      squad(m('runner', 'leftArmLeftLeg'), n('runner'), n('screamer')),
+      squad(n('walker'), m('runner', 'crawler'), n('brute')),
+      squad(n('screamer')),
+      squad(m('walker', 'rightArmRightLeg'), n('runner'), n('brute')),
+      squad(n('walker'), m('runner', 'rightArmLeftLeg'), n('brute')),
+      squad(n('runner'), m('walker', 'crawler'), n('screamer')),
+      squad(n('brute'), m('walker', 'rightArm'), n('screamer')),
+      squad(m('runner', 'crawler'), n('walker'), n('brute')),
+      squad(n('walker'), n('runner'), n('screamer')),
+      squad(n('runner'), n('brute'), n('screamer')),
     ],
   },
   {
-    // Wave 7 — 12 walkers (5 maimed) + 12 runners (5 maimed) + 9 brutes + 9 screamers
+    // Wave 7 — 14 walkers (7 maimed) + 14 runners (7 maimed) + 12 brutes + 10 screamers; 5 crawlers
     name: '열기 위의 비명',
-    hp: 1.34,
+    hp: 1.56,
     speed: 1.1,
     reward: 1,
-    entries: [
-      N(0.4, 'walker'), N(0.71, 'runner'), N(1.02, 'brute'),
-      N(1.33, 'screamer'), N(1.64, 'walker'), N(1.95, 'runner'),
-      N(2.26, 'brute'), N(2.57, 'screamer'), N(2.88, 'walker'),
-      N(3.19, 'runner'), N(3.5, 'brute'), N(3.81, 'screamer'),
-      N(4.12, 'walker'), N(4.43, 'runner'), N(4.74, 'walker'),
-      N(5.05, 'runner'), N(5.36, 'brute'), N(5.67, 'screamer'),
-      N(5.98, 'walker'), N(6.29, 'runner'), N(6.6, 'brute'),
-      N(6.91, 'screamer'), N(7.22, 'walker'), N(7.53, 'runner'),
-      N(7.84, 'brute'), N(8.15, 'screamer'), M(8.46, 'walker', 'crawler'),
-      M(8.77, 'runner', 'rightArm'), M(9.08, 'walker', 'leftArm'), M(9.39, 'runner', 'crawler'),
-      N(9.7, 'brute'), N(10.01, 'screamer'), M(10.32, 'walker', 'rightLeg'),
-      M(10.63, 'runner', 'rightArmRightLeg'), N(10.94, 'brute'), N(11.25, 'screamer'),
-      M(11.56, 'walker', 'leftArmLeftLeg'), M(11.87, 'runner', 'leftArm'), N(12.18, 'brute'),
-      N(12.49, 'screamer'), M(12.8, 'walker', 'rightArm'), M(13.11, 'runner', 'rightArmLeftLeg'),
+    gap: 0.57,
+    squads: [
+      squad(n('walker'), m('walker', 'crawler'), n('brute')),
+      squad(n('screamer'), n('runner'), m('runner', 'crawler')),
+      squad(m('walker', 'leftLeg'), n('brute'), n('runner')),
+      squad(n('brute'), n('walker'), n('screamer')),
+      squad(m('runner', 'rightLeg'), n('screamer'), n('walker')),
+      squad(m('walker', 'rightArm'), n('runner'), n('brute')),
+      squad(m('runner', 'leftArm'), n('screamer'), n('walker')),
+      squad(n('brute'), m('runner', 'rightArmRightLeg'), n('screamer')),
+      squad(n('brute'), n('screamer')),
+      squad(m('walker', 'leftArmLeftLeg'), n('runner'), n('screamer')),
+      squad(m('runner', 'crawler'), n('walker'), n('brute')),
+      squad(m('walker', 'rightArmLeftLeg'), n('runner'), n('screamer')),
+      squad(n('brute'), m('walker', 'crawler'), n('screamer')),
+      squad(m('runner', 'leftArmRightLeg'), n('walker'), n('brute')),
+      squad(m('walker', 'leftArm'), n('runner'), n('brute')),
+      squad(m('runner', 'crawler'), n('runner'), n('brute')),
+      squad(n('brute'), n('walker'), n('screamer')),
     ],
   },
   {
-    // Wave 8 — boss: colossus (hp x2.35) + 28 escorts (6 walkers 2 maimed, 6 runners 2 maimed, 8 brutes, 8 screamers)
+    // Wave 8 — boss (hp x2.35) + 12 walkers (7 maimed) + 12 runners (7 maimed) + 18 brutes + 11 screamers; 6 crawlers
     name: '두 번째 거대체',
-    hp: 1.45,
+    hp: 1.8,
     speed: 1.13,
     reward: 1,
-    entries: [
-      N(0.4, 'walker'), N(0.7, 'runner'), N(1, 'brute'),
-      N(1.3, 'screamer'), N(1.6, 'brute'), N(1.9, 'screamer'),
-      N(2.2, 'walker'), N(2.5, 'runner'), N(2.8, 'brute'),
-      N(3.1, 'screamer'), N(3.4, 'walker'), N(3.7, 'runner'),
-      N(4, 'brute'), N(4.3, 'screamer'), N(4.6, 'colossus', { hp: 2.35 }),
-      N(4.9, 'walker'), N(5.2, 'runner'), N(5.5, 'brute'),
-      N(5.8, 'screamer'), N(6.1, 'brute'), N(6.4, 'screamer'),
-      M(6.7, 'walker', 'leftLeg'), M(7, 'runner', 'leftLeg'), N(7.3, 'brute'),
-      N(7.6, 'screamer'), M(7.9, 'walker', 'rightArmRightLeg'), M(8.2, 'runner', 'rightArm'),
-      N(8.5, 'brute'), N(8.8, 'screamer'),
+    gap: 0.54,
+    squads: [
+      squad(n('walker'), m('walker', 'crawler'), n('brute')),
+      squad(n('brute'), m('runner', 'leftArm'), n('screamer')),
+      squad(n('screamer'), n('runner'), m('runner', 'crawler')),
+      squad(m('walker', 'leftArmLeftLeg'), n('brute'), n('screamer')),
+      squad(n('brute'), m('walker', 'rightLeg'), n('runner')),
+      squad(n('brute'), n('walker'), n('brute')),
+      squad(m('runner', 'leftLeg'), n('walker'), n('screamer')),
+      squad(n('brute'), m('runner', 'crawler'), n('screamer')),
+      squad(n('brute'), n('colossus', { hp: 2.8 }), n('screamer')),
+      squad(m('runner', 'crawler'), n('brute'), n('screamer')),
+      squad(m('walker', 'leftArm'), n('runner'), n('brute')),
+      squad(n('screamer'), m('walker', 'crawler'), n('brute')),
+      squad(m('runner', 'rightArm'), n('screamer'), n('walker')),
+      squad(n('brute'), n('walker'), n('brute')),
+      squad(m('walker', 'rightArm'), n('runner'), n('brute')),
+      squad(n('brute'), n('runner'), n('screamer')),
+      squad(m('walker', 'crawler'), n('brute'), n('screamer')),
+      squad(m('runner', 'rightArmLeftLeg'), n('brute'), n('brute')),
     ],
   },
   {
-    // Wave 9 — 8 walkers (4 maimed) + 10 runners (5 maimed) + 20 brutes + 10 screamers
+    // Wave 9 — 12 walkers (7 maimed) + 13 runners (7 maimed) + 22 brutes + 11 screamers; 6 crawlers
     name: '무너진 사선',
-    hp: 2.0,
+    hp: 2.5,
     speed: 1.16,
     reward: 1,
-    entries: [
-      N(0.4, 'walker'), N(0.68, 'runner'), N(0.96, 'brute'),
-      N(1.24, 'screamer'), N(1.52, 'brute'), N(1.8, 'runner'),
-      N(2.08, 'brute'), N(2.36, 'screamer'), N(2.64, 'walker'),
-      N(2.92, 'brute'), N(3.2, 'runner'), N(3.48, 'brute'),
-      N(3.76, 'screamer'), N(4.04, 'walker'), N(4.32, 'brute'),
-      N(4.6, 'runner'), N(4.88, 'brute'), N(5.16, 'screamer'),
-      N(5.44, 'brute'), N(5.72, 'walker'), N(6, 'runner'),
-      N(6.28, 'brute'), N(6.56, 'screamer'), N(6.84, 'brute'),
-      M(7.12, 'walker', 'rightArmLeftLeg'), M(7.4, 'runner', 'crawler'), N(7.68, 'brute'),
-      N(7.96, 'screamer'), N(8.24, 'brute'), M(8.52, 'runner', 'rightArmRightLeg'),
-      N(8.8, 'brute'), N(9.08, 'screamer'), M(9.36, 'walker', 'crawler'),
-      N(9.64, 'brute'), M(9.92, 'runner', 'leftArm'), N(10.2, 'brute'),
-      N(10.48, 'screamer'), M(10.76, 'walker', 'leftArm'), N(11.04, 'brute'),
-      M(11.32, 'runner', 'rightArmLeftLeg'), N(11.6, 'brute'), N(11.88, 'screamer'),
-      N(12.16, 'brute'), M(12.44, 'walker', 'rightLeg'), M(12.72, 'runner', 'leftLeg'),
-      N(13, 'brute'), N(13.28, 'screamer'), N(13.56, 'brute'),
+    gap: 0.52,
+    squads: [
+      squad(n('brute'), m('walker', 'crawler'), n('screamer')),
+      squad(n('walker'), n('brute'), m('runner', 'crawler')),
+      squad(n('runner'), n('screamer'), n('brute')),
+      squad(n('brute'), m('walker', 'leftLeg'), n('brute')),
+      squad(n('walker'), n('screamer'), m('runner', 'rightLeg')),
+      squad(n('brute'), n('runner'), n('screamer')),
+      squad(n('brute'), m('walker', 'rightArm'), n('screamer')),
+      squad(n('walker'), m('runner', 'leftArm'), n('brute')),
+      squad(n('screamer')),
+      squad(m('walker', 'leftArmLeftLeg'), n('brute'), n('brute')),
+      squad(n('brute'), n('runner'), n('screamer')),
+      squad(m('runner', 'rightArmRightLeg'), n('brute'), n('screamer')),
+      squad(n('walker'), n('screamer'), m('walker', 'crawler')),
+      squad(n('brute'), n('runner'), n('brute')),
+      squad(n('brute'), m('runner', 'crawler'), n('screamer')),
+      squad(m('walker', 'rightArmLeftLeg'), n('brute'), n('brute')),
+      squad(n('walker'), n('runner'), m('runner', 'leftArmRightLeg')),
+      squad(n('brute'), m('walker', 'crawler'), n('screamer')),
+      squad(n('runner'), n('brute'), n('brute')),
+      squad(n('brute'), m('runner', 'crawler'), n('brute')),
     ],
   },
   {
-    // Wave 10 — 8 walkers (4 maimed) + 10 runners (5 maimed) + 22 brutes + 10 screamers
+    // Wave 10 — 12 walkers (7 maimed) + 13 runners (7 maimed) + 24 brutes + 11 screamers; 6 crawlers
     name: '비명의 합창',
-    hp: 2.25,
-    speed: 1.16,
-    reward: 1,
-    entries: [
-      N(0.4, 'walker'), N(0.68, 'runner'), N(0.96, 'brute'),
-      N(1.24, 'screamer'), N(1.52, 'brute'), N(1.8, 'brute'),
-      N(2.08, 'runner'), N(2.36, 'screamer'), N(2.64, 'walker'),
-      N(2.92, 'brute'), N(3.2, 'brute'), N(3.48, 'runner'),
-      N(3.76, 'screamer'), N(4.04, 'brute'), N(4.32, 'walker'),
-      N(4.6, 'brute'), N(4.88, 'runner'), N(5.16, 'screamer'),
-      N(5.44, 'brute'), N(5.72, 'brute'), N(6, 'walker'),
-      N(6.28, 'runner'), N(6.56, 'screamer'), N(6.84, 'brute'),
-      N(7.12, 'brute'), M(7.4, 'walker', 'leftArmLeftLeg'), M(7.68, 'runner', 'rightArm'),
-      N(7.96, 'brute'), N(8.24, 'screamer'), N(8.52, 'brute'),
-      N(8.8, 'brute'), M(9.08, 'runner', 'crawler'), N(9.36, 'screamer'),
-      M(9.64, 'walker', 'rightArm'), N(9.92, 'brute'), N(10.2, 'brute'),
-      M(10.48, 'runner', 'rightArmRightLeg'), N(10.76, 'screamer'), N(11.04, 'brute'),
-      M(11.32, 'walker', 'leftLeg'), N(11.6, 'brute'), M(11.88, 'runner', 'leftArm'),
-      N(12.16, 'screamer'), N(12.44, 'brute'), N(12.72, 'brute'),
-      M(13, 'walker', 'rightArmRightLeg'), M(13.28, 'runner', 'rightArmLeftLeg'), N(13.56, 'screamer'),
-      N(13.84, 'brute'), N(14.12, 'brute'),
-    ],
-  },
-  {
-    // Wave 11 — 8 walkers (4 maimed) + 8 runners (4 maimed) + 24 brutes + 10 screamers
-    name: '최후의 방벽',
-    hp: 2.45,
+    hp: 2.8,
     speed: 1.17,
     reward: 1,
-    entries: [
-      N(0.4, 'walker'), N(0.68, 'runner'), N(0.96, 'brute'),
-      N(1.24, 'screamer'), N(1.52, 'brute'), N(1.8, 'brute'),
-      N(2.08, 'screamer'), N(2.36, 'walker'), N(2.64, 'runner'),
-      N(2.92, 'brute'), N(3.2, 'brute'), N(3.48, 'screamer'),
-      N(3.76, 'brute'), N(4.04, 'walker'), N(4.32, 'runner'),
-      N(4.6, 'brute'), N(4.88, 'brute'), N(5.16, 'screamer'),
-      N(5.44, 'brute'), N(5.72, 'walker'), N(6, 'runner'),
-      N(6.28, 'brute'), N(6.56, 'screamer'), N(6.84, 'brute'),
-      N(7.12, 'brute'), M(7.4, 'walker', 'rightArmLeftLeg'), M(7.68, 'runner', 'leftLeg'),
-      N(7.96, 'brute'), N(8.24, 'screamer'), N(8.52, 'brute'),
-      N(8.8, 'brute'), N(9.08, 'screamer'), M(9.36, 'walker', 'crawler'),
-      M(9.64, 'runner', 'rightArm'), N(9.92, 'brute'), N(10.2, 'brute'),
-      N(10.48, 'screamer'), N(10.76, 'brute'), M(11.04, 'walker', 'leftArm'),
-      M(11.32, 'runner', 'crawler'), N(11.6, 'brute'), N(11.88, 'brute'),
-      N(12.16, 'screamer'), N(12.44, 'brute'), M(12.72, 'walker', 'rightLeg'),
-      M(13, 'runner', 'rightArmRightLeg'), N(13.28, 'brute'), N(13.56, 'screamer'),
-      N(13.84, 'brute'), N(14.12, 'brute'),
+    gap: 0.51,
+    squads: [
+      squad(n('brute'), m('walker', 'crawler'), n('screamer')),
+      squad(n('walker'), n('screamer'), m('runner', 'crawler')),
+      squad(n('runner'), n('brute'), n('brute')),
+      squad(n('brute'), m('walker', 'rightLeg'), n('screamer')),
+      squad(m('runner', 'leftLeg'), n('brute'), n('screamer')),
+      squad(n('walker'), n('brute'), m('walker', 'leftArm')),
+      squad(n('runner'), n('brute'), n('brute')),
+      squad(n('brute'), m('runner', 'leftArm'), n('screamer')),
+      squad(m('walker', 'rightArmRightLeg'), n('screamer'), n('brute')),
+      squad(m('runner', 'rightArmLeftLeg'), n('screamer'), n('walker')),
+      squad(m('walker', 'crawler'), n('brute'), n('brute')),
+      squad(n('brute'), m('runner', 'crawler'), n('screamer')),
+      squad(n('runner'), n('brute'), n('brute')),
+      squad(m('walker', 'rightArm'), n('brute'), m('runner', 'bothArms')),
+      squad(n('walker'), n('screamer'), n('brute')),
+      squad(m('walker', 'crawler'), n('brute'), n('brute')),
+      squad(m('runner', 'crawler'), n('brute'), n('brute')),
+      squad(n('runner'), n('screamer'), n('walker')),
+      squad(n('brute'), n('runner'), n('screamer')),
+      squad(n('runner'), n('brute'), n('brute')),
     ],
   },
   {
-    // Wave 12 — boss: colossus (hp x4.4) + 49 escorts (6 walkers 3 maimed, 6 runners 3 maimed, 24 brutes, 13 screamers)
+    // Wave 11 — 13 walkers (8 maimed) + 13 runners (8 maimed) + 24 brutes + 12 screamers; 7 crawlers
+    name: '최후의 방벽',
+    hp: 3.1,
+    speed: 1.18,
+    reward: 1,
+    gap: 0.5,
+    squads: [
+      squad(n('brute'), m('walker', 'crawler'), n('screamer')),
+      squad(n('runner'), n('brute'), n('brute')),
+      squad(n('screamer'), m('runner', 'crawler'), n('brute')),
+      squad(n('walker'), n('brute'), n('screamer')),
+      squad(m('walker', 'leftLeg'), n('runner'), m('runner', 'rightLeg')),
+      squad(m('walker', 'rightArm'), n('brute'), n('brute')),
+      squad(n('brute'), n('walker'), n('screamer')),
+      squad(m('runner', 'leftArm'), n('screamer'), n('brute')),
+      squad(m('walker', 'leftArm'), n('brute'), n('brute')),
+      squad(n('brute'), n('screamer')),
+      squad(n('walker'), n('screamer'), m('runner', 'crawler')),
+      squad(n('brute'), m('walker', 'leftArmLeftLeg'), n('screamer')),
+      squad(n('runner'), n('brute'), n('brute')),
+      squad(n('brute'), m('runner', 'rightArmRightLeg'), n('screamer')),
+      squad(m('walker', 'crawler'), n('brute'), n('brute')),
+      squad(n('walker'), n('runner'), m('runner', 'bothArms')),
+      squad(n('brute'), m('walker', 'rightArmLeftLeg'), n('screamer')),
+      squad(n('screamer'), n('walker'), n('brute')),
+      squad(n('runner'), n('brute'), m('runner', 'crawler')),
+      squad(m('walker', 'crawler'), n('brute'), n('brute')),
+      squad(n('brute'), m('runner', 'crawler'), n('screamer')),
+    ],
+  },
+  {
+    // Wave 12 — boss (hp x4.4) + 13 walkers (8 maimed) + 13 runners (8 maimed) + 25 brutes + 12 screamers; 7 crawlers
     name: '마지막 열기',
-    hp: 2.5,
+    hp: 3.2,
     speed: 1.19,
     reward: 1,
-    entries: [
-      N(0.4, 'walker'), N(0.68, 'runner'), N(0.96, 'brute'),
-      N(1.24, 'screamer'), N(1.52, 'brute'), N(1.8, 'screamer'),
-      N(2.08, 'brute'), N(2.36, 'brute'), N(2.64, 'screamer'),
-      N(2.92, 'walker'), N(3.2, 'runner'), N(3.48, 'brute'),
-      N(3.76, 'brute'), N(4.04, 'screamer'), N(4.32, 'brute'),
-      N(4.6, 'brute'), N(4.88, 'screamer'), N(5.16, 'colossus', { hp: 4.4 }),
-      N(5.44, 'walker'), N(5.72, 'runner'), N(6, 'brute'),
-      N(6.28, 'brute'), N(6.56, 'screamer'), N(6.84, 'brute'),
-      N(7.12, 'brute'), N(7.4, 'screamer'), M(7.68, 'walker', 'leftArmLeftLeg'),
-      M(7.96, 'runner', 'leftArm'), N(8.24, 'brute'), N(8.52, 'screamer'),
-      N(8.8, 'brute'), N(9.08, 'brute'), N(9.36, 'screamer'),
-      N(9.64, 'brute'), M(9.92, 'walker', 'rightArm'), M(10.2, 'runner', 'rightArmLeftLeg'),
-      N(10.48, 'brute'), N(10.76, 'screamer'), N(11.04, 'brute'),
-      N(11.32, 'brute'), N(11.6, 'screamer'), N(11.88, 'brute'),
-      M(12.16, 'walker', 'leftLeg'), M(12.44, 'runner', 'leftLeg'), N(12.72, 'brute'),
-      N(13, 'screamer'), N(13.28, 'brute'), N(13.56, 'brute'),
-      N(13.84, 'screamer'), N(14.12, 'brute'),
+    gap: 0.48,
+    squads: [
+      squad(n('brute'), m('walker', 'crawler'), n('screamer')),
+      squad(n('walker'), n('screamer'), m('runner', 'crawler')),
+      squad(n('screamer'), n('runner'), n('brute')),
+      squad(n('brute'), m('walker', 'leftLeg'), n('brute')),
+      squad(m('walker', 'rightArm'), n('runner'), m('runner', 'rightLeg')),
+      squad(n('walker'), n('screamer'), n('brute')),
+      squad(n('brute'), m('runner', 'leftArm'), n('screamer')),
+      squad(n('screamer')),
+      squad(m('walker', 'leftArmLeftLeg'), n('brute'), n('brute')),
+      squad(n('walker'), n('brute'), m('runner', 'rightArmRightLeg')),
+      squad(n('colossus', { hp: 5.0 }), n('brute'), n('screamer')),
+      squad(n('brute'), n('runner'), n('screamer')),
+      squad(m('walker', 'crawler'), n('brute'), n('brute')),
+      squad(m('runner', 'crawler'), n('screamer'), n('brute')),
+      squad(n('walker'), n('screamer'), m('walker', 'rightArmLeftLeg')),
+      squad(m('runner', 'bothArms'), n('brute'), n('brute')),
+      squad(n('walker'), n('brute'), n('screamer')),
+      squad(n('runner'), n('brute'), n('brute')),
+      squad(m('walker', 'leftArmRightLeg'), n('brute'), m('runner', 'crawler')),
+      squad(n('brute'), m('walker', 'crawler'), n('screamer')),
+      squad(n('runner'), n('brute'), n('brute')),
+      squad(m('runner', 'crawler'), n('brute'), n('brute')),
     ],
   },
 ];
@@ -388,13 +478,13 @@ export const WAVE_NAMES: readonly string[] = CAMPAIGN_WAVE_NAMES;
 /* ------------------------------------------------------------------ */
 
 /** Total enemies (including a boss, if any) for wave 13 before growth. */
-const ENDLESS_BASE_COUNT = 34;
-/** +8% enemies per wave beyond 13. */
-const ENDLESS_COUNT_GROWTH = 0.08;
-const ENDLESS_COUNT_CAP = 60;
+export const ENDLESS_BASE_COUNT = 60;
+/** +5% of base per wave beyond 13 (60, 63, 66, 69, 72 → capped at 70). */
+const ENDLESS_COUNT_GROWTH = 0.05;
+const ENDLESS_COUNT_CAP = 70;
 
-/** hp multiplier at wave 13, +0.10 per wave (wave 13 = 2.55, wave 16 = 2.85). */
-const ENDLESS_HP_BASE = 2.55;
+/** hp multiplier at wave 13, +0.10 per wave. */
+const ENDLESS_HP_BASE = 3.25;
 const ENDLESS_HP_STEP = 0.1;
 
 /** speed multiplier at wave 13, +0.02 per wave, capped at 1.5. */
@@ -407,13 +497,13 @@ const ENDLESS_REWARD_BASE = 1.05;
 const ENDLESS_REWARD_STEP = 0.05;
 const ENDLESS_REWARD_CAP = 2.5;
 
-/** Endless boss hp multiplier at wave 16, +0.25 per wave beyond 16 (4.6, 5.6, 6.6, ...). */
-const ENDLESS_BOSS_HP_BASE = 4.6;
+/** Endless boss hp multiplier at wave 16, +0.25 per wave beyond 16 (5.8, 6.8, 7.8, ...). */
+const ENDLESS_BOSS_HP_BASE = 5.8;
 const ENDLESS_BOSS_HP_STEP = 0.25;
 
-/** First escort spawns at 0.5s; escorts follow every 0.35s. */
+/** Endless squads: first group at 0.5s, then one group start every 0.50s (≈0.167s/entry). */
 const ENDLESS_FIRST_AT = 0.5;
-const ENDLESS_SPACING = 0.35;
+const ENDLESS_GROUP_GAP = 0.5;
 
 interface EndlessBucket {
   type: EnemyType;
@@ -421,7 +511,7 @@ interface EndlessBucket {
   weight: number;
 }
 
-/** Composition weights for endless waves (sum = 1). Order doubles as tie-break order. */
+/** Composition weights for endless waves (sum = 1, maimed share = 0.28). Order = tie-break. */
 const ENDLESS_BUCKETS: readonly EndlessBucket[] = [
   { type: 'walker', variant: 'normal', weight: 0.2 },
   { type: 'runner', variant: 'normal', weight: 0.26 },
@@ -446,10 +536,6 @@ const ENDLESS_MAIM_POOL: readonly MaimPattern[] = [
 /* ------------------------------------------------------------------ */
 /* Builders                                                            */
 /* ------------------------------------------------------------------ */
-
-function round4(value: number): number {
-  return Math.round(value * 1e4) / 1e4;
-}
 
 function normalizeWave(wave: number, endless: boolean): number {
   const fallback = endless ? ENDLESS_START_WAVE : 1;
@@ -499,9 +585,28 @@ function sortEntries(entries: SpawnEntry[]): SpawnEntry[] {
   return entries;
 }
 
+/** Expands a wave's squads into timed spawn entries (GROUP_STAGGER inside each squad). */
+function expandSquads(spec: CampaignWaveSpec): RawEntry[] {
+  const raw: RawEntry[] = [];
+  for (let squadIndex = 0; squadIndex < spec.squads.length; squadIndex += 1) {
+    const members = spec.squads[squadIndex];
+    const squadStart = CAMPAIGN_FIRST_AT + squadIndex * spec.gap;
+    for (let memberIndex = 0; memberIndex < members.length; memberIndex += 1) {
+      const token = members[memberIndex];
+      raw.push({
+        at: round4(squadStart + memberIndex * GROUP_STAGGER),
+        type: token.type,
+        pattern: token.pattern,
+        override: token.override,
+      });
+    }
+  }
+  return raw;
+}
+
 function buildCampaignWave(wave: number): WaveDefinition {
   const spec = CAMPAIGN_TABLE[wave - 1];
-  const entries = sortEntries(spec.entries.map((raw) => toSpawnEntry(raw, spec)));
+  const entries = sortEntries(expandSquads(spec).map((raw) => toSpawnEntry(raw, spec)));
   return {
     wave,
     name: spec.name,
@@ -564,14 +669,40 @@ function buildEndlessWave(wave: number): WaveDefinition {
   const seen: number[] = ENDLESS_BUCKETS.map(() => 0);
   const entries: SpawnEntry[] = [];
 
-  // Boss waves reserve one spawn slot for the colossus so every gap stays equal.
-  const bossSlot = boss ? Math.max(2, Math.min(escorts - 1, Math.floor(escorts * 0.3))) : -1;
+  // Group every 3 slots into one near-simultaneous squad. On boss waves, reserve a
+  // member slot inside a mid-wave squad for the colossus so the total stays exact.
+  const squadCount = Math.max(1, Math.ceil(total / 3));
+  let bossSlot = -1;
+  if (boss) {
+    const lastSquadIndex = Math.floor((total - 1) / 3);
+    const midSquad = Math.min(Math.floor(squadCount / 2), lastSquadIndex);
+    const groupStartSlot = midSquad * 3;
+    const groupSize = Math.min(3, total - groupStartSlot);
+    bossSlot = groupStartSlot + (groupSize >= 2 ? 1 : 0);
+  }
 
-  for (let i = 0; i < sequence.length; i += 1) {
-    const bucketIndex = sequence[i];
+  const bossHp = round4(ENDLESS_BOSS_HP_BASE + ENDLESS_BOSS_HP_STEP * (wave - ENDLESS_BOSS_START));
+  let cursor = 0;
+  for (let slot = 0; slot < total; slot += 1) {
+    const squadIndex = Math.floor(slot / 3);
+    const memberIndex = slot % 3;
+    const at = round4(
+      ENDLESS_FIRST_AT + squadIndex * ENDLESS_GROUP_GAP + memberIndex * GROUP_STAGGER,
+    );
+    if (slot === bossSlot) {
+      entries.push({
+        at,
+        type: 'colossus',
+        variant: 'normal',
+        hpMultiplier: bossHp,
+        speedMultiplier,
+        rewardMultiplier,
+      });
+      continue;
+    }
+    const bucketIndex = sequence[cursor];
+    cursor += 1;
     const bucket = ENDLESS_BUCKETS[bucketIndex];
-    const slot = bossSlot >= 0 && i >= bossSlot ? i + 1 : i;
-    const at = round4(ENDLESS_FIRST_AT + slot * ENDLESS_SPACING);
     if (bucket.variant === 'maimed') {
       const patternIndex = (seen[bucketIndex] + bucketIndex * 3) % ENDLESS_MAIM_POOL.length;
       seen[bucketIndex] += 1;
@@ -594,18 +725,6 @@ function buildEndlessWave(wave: number): WaveDefinition {
         rewardMultiplier,
       });
     }
-  }
-
-  if (boss) {
-    const bossAt = round4(ENDLESS_FIRST_AT + bossSlot * ENDLESS_SPACING);
-    entries.push({
-      at: bossAt,
-      type: 'colossus',
-      variant: 'normal',
-      hpMultiplier: round4(ENDLESS_BOSS_HP_BASE + ENDLESS_BOSS_HP_STEP * (wave - ENDLESS_BOSS_START)),
-      speedMultiplier,
-      rewardMultiplier,
-    });
   }
 
   return {

@@ -138,14 +138,14 @@ function stageEnemyCell(ctx, x, y, w, h, enemy, opts = {}) {
     });
   }
   const state = baseState([enemy], barricades);
-  const tilePx = opts.tilePx || 76;
+  const tilePx = opts.tilePx || 64;
   const cx = x + w * 0.5;
   const baseY = y + h - 34;
   const project = (_px, _py, z = 0) => ({ x: cx, y: baseY - (z || 0) * tilePx });
   const scratch = document.createElement('canvas');
   scratch.width = 4; scratch.height = 4;
   const sctx = scratch.getContext('2d');
-  const cmd = { ctx: sctx, glowCtx: null, time: 0, dt: 1 / 60, project, tilePx, reducedMotion: false };
+  const cmd = { ctx: sctx, glowCtx: null, time: 0, dt: 1 / 60, project, tilePx, reducedMotion: false, actorScale: 1.3 };
   if (opts.events) renderer.handleEvents(opts.events);
   const frames = opts.frames || 130;
   for (let f = 0; f < frames; f++) {
@@ -174,7 +174,7 @@ function renderDetailSheet() {
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#0b1016';
   ctx.fillRect(0, 0, W, H);
-  caption(ctx, 12, 8, 'R2 contact sheet — real CharacterRenderer (tilePx=76)', 'rows: types / boss & actions / status & limbs A / limbs B & defenders');
+  caption(ctx, 12, 8, 'R2 concept contact sheet — real CharacterRenderer (tilePx=64, actorScale=1.3)', 'organic bodies / crimson marks / rows: types / actions / status & limbs / limbs B & defenders');
 
   const cols = 6, cw = W / cols, ch = 280, top = 34;
   const cells = [
@@ -232,7 +232,7 @@ function renderDetailSheet() {
       const bx = cx0 + cw0 * 0.5, by = y + ch0 - 46;
       const anchor = { x: 0.5, y: 0.5 };
       const project = (px, py, z = 0) => ({ x: bx + (px - 0.5) * tilePx * 0.3, y: by - (py - 0.5) * tilePx * 0.2 - (z || 0) });
-      const cmd = { ctx, glowCtx: null, time: 1.3 + i * 0.37, dt: 1 / 60, project, tilePx, reducedMotion: false };
+      const cmd = { ctx, glowCtx: null, time: 1.3 + i * 0.37, dt: 1 / 60, project, tilePx, reducedMotion: false, actorScale: 1.3 };
       const st = baseState([]);
       r.sync(st, cmd.time, 0.016);
       r.drawDefender(cmd, d[2], anchor, d[3], d[4]);
@@ -322,7 +322,7 @@ function renderScaleSheet() {
     const tt = f / 60;
     r3.sync(state, tt, 1 / 60);
     for (const e of enemies) {
-      const cmd = { ctx: sctx, glowCtx: null, time: tt, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: approxTilePx(proj), reducedMotion: false };
+      const cmd = { ctx: sctx, glowCtx: null, time: tt, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: approxTilePx(proj), reducedMotion: false, actorScale: 1.3 };
       r3.drawEnemy(cmd, e, state);
     }
   }
@@ -332,11 +332,11 @@ function renderScaleSheet() {
   const anchors = DEFENDER_ANCHORS;
   const sorted = enemies.slice().sort((a, b) => a.y - b.y);
   for (const e of sorted) {
-    const cmd = { ctx, glowCtx: null, time: drawT, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: approxTilePx(proj), reducedMotion: false };
+    const cmd = { ctx, glowCtx: null, time: drawT, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: approxTilePx(proj), reducedMotion: false, actorScale: 1.3 };
     r3.drawEnemy(cmd, e, state);
   }
   anchors.forEach((a, slot) => {
-    const cmd = { ctx, glowCtx: null, time: 2.0, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: approxTilePx(proj), reducedMotion: false };
+    const cmd = { ctx, glowCtx: null, time: 2.0, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: approxTilePx(proj), reducedMotion: false, actorScale: 1.3 };
     r3.drawDefender(cmd, slot, a, slot === 2 ? { x: 10.0, y: 7.0 } : null, slot === 2 ? 0.9 : 0);
   });
   caption(ctx, 14, 650, `walker≈${(1.26 * tp).toFixed(0)}px tall, colossus≈${(2.31 * tp).toFixed(0)}px; top rows spaced, bottom-left crowd at realistic 0.9-tile gaps`, 'simulated top 64 / bottom 106 DOM HUD bands');
@@ -567,7 +567,7 @@ function runRafBench(options = {}) {
   const renderer = new GameRenderer(canvas);
   const state = makeCrowdState(enemies);
   const overlay = {
-    activeTool: null, activeAbility: null, hoverCell: null, pointerWorld: null, selected: null,
+    attractMode: false, activeTool: null, activeAbility: null, hoverCell: null, pointerWorld: null, selected: null,
     validCells: [], pathPreview: null, showPathPreview: false,
     effects: { grain: options.grain !== false, shake: true, reducedMotion: !!options.reducedMotion },
   };
@@ -629,7 +629,7 @@ function runBench(options = {}) {
   const renderer = new GameRenderer(canvas);
   const state = makeCrowdState(options.enemies || 80);
   const overlay = {
-    activeTool: null, activeAbility: null, hoverCell: null, pointerWorld: null, selected: null,
+    attractMode: false, activeTool: null, activeAbility: null, hoverCell: null, pointerWorld: null, selected: null,
     validCells: [], pathPreview: null, showPathPreview: false,
     effects: { grain: options.grain !== false, shake: true, reducedMotion: !!options.reducedMotion },
   };
@@ -696,7 +696,7 @@ function contractCheck() {
     ctx.strokeStyle = '#123456';
     ctx.fillStyle = '#654321';
     const before = { transform: mat(ctx), alpha: ctx.globalAlpha, comp: ctx.globalCompositeOperation, cap: ctx.lineCap, join: ctx.lineJoin, lw: ctx.lineWidth, dash: ctx.getLineDash().join(','), stroke: ctx.strokeStyle };
-    const cmd = { ctx, glowCtx: glow, time: 1.2, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: proj.tilePx, reducedMotion: false };
+    const cmd = { ctx, glowCtx: glow, time: 1.2, dt: 1 / 60, project: (x, y, z) => proj.project(x, y, z || 0), tilePx: proj.tilePx, reducedMotion: false, actorScale: 1.3 };
     try {
       r.sync(state, 1.2, 1 / 60);
       for (const e of state.enemies) r.drawEnemy(cmd, e, state);

@@ -1,5 +1,6 @@
 /**
- * R3 independent audit — Round 4 re-verification (FB-27 / R3-09) on top of Round 2 (FB-19..26) + regressions.
+ * R3 independent audit — Concept redesign round (thermal pod-feed HUD/title/telemetry/frame)
+ * on top of Round 1–4 (FB-19..27 / R3-01..09) + regressions.
  *
  * Run:  node tests/qa/r3/audit.mjs [--out <dir>] [--keep]
  *
@@ -249,6 +250,46 @@ const basePanelProbeInPage = () => {
     buttons, lines, cards, scrap: window.__afterheatDebug.getState().scrap, baseLevels: { ...window.__afterheatDebug.getState().base.levels },
     hitToastCenter: tr0 ? hitAt(tr0.x + tr0.w / 2, tr0.y + tr0.h / 2) : null,
     hitPause: pr ? hitAt(pr.x + pr.w / 2, pr.y + pr.h / 2) : null, hitSettings: sr ? hitAt(sr.x + sr.w / 2, sr.y + sr.h / 2) : null,
+  };
+};
+
+const conceptLayoutInPage = () => {
+  const vis = (el) => { if (!el) return false; const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return !el.closest('[hidden]') && cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.01 && r.width > 0.5 && r.height > 0.5; };
+  const R = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return { x: +r.x.toFixed(1), y: +r.y.toFixed(1), r: +r.right.toFixed(1), b: +r.bottom.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1), display: cs.display, pe: cs.pointerEvents }; };
+  const inter = (a, b) => { if (!a || !b) return null; const w = Math.min(a.r, b.r) - Math.max(a.x, b.x), h = Math.min(a.b, b.b) - Math.max(a.y, b.y); return w > 0.5 && h > 0.5 ? { w: +w.toFixed(1), h: +h.toFixed(1) } : null; };
+  const q = (sel) => document.querySelector(sel);
+  const buttons = Array.from(document.querySelectorAll('#ui-root button')).filter(vis).map((el) => {
+    const r = R(el); const hit = document.elementFromPoint(r.x + r.w / 2, r.y + r.h / 2);
+    return { id: el.id || (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 22), rect: r, hitSelf: !!hit && (hit === el || el.contains(hit)), hitTag: hit ? hit.tagName + (hit.id ? '#' + hit.id : '') : null };
+  });
+  const frame = q('.feed-frame'), fx = q('.feed-fx');
+  const bars = Array.from(document.querySelectorAll('.feed-frame__bar')).map((el) => ({ cls: String(el.className).split(' ').pop(), rect: R(el), pe: getComputedStyle(el).pointerEvents }));
+  const corners = Array.from(document.querySelectorAll('.feed-frame__corner')).map((el) => ({ cls: String(el.className).split(' ').pop(), rect: R(el), pe: getComputedStyle(el).pointerEvents }));
+  const cornerHits = [], barHits = [];
+  for (const c of corners) for (const b of buttons) { const o = inter(c.rect, b.rect); if (o) cornerHits.push({ corner: c.cls, btn: b.id, ...o }); }
+  for (const c of bars) for (const b of buttons) { const o = inter(c.rect, b.rect); if (o) barHits.push({ bar: c.cls, btn: b.id, ...o }); }
+  const title = q('#title-screen'); const titleVisible = vis(title);
+  const titleSels = ['.title-screen__inner', '.title-screen__eyebrow', '.title-screen__logo', '.title-screen__ko', '.title-screen__en', '.title-screen__tagline', '.title-screen__desc', '.title-menu', '#btn-title-new', '#btn-title-settings', '#btn-title-help', '.title-meta', '.title-screen__foot'];
+  const titleEls = {};
+  if (titleVisible) for (const sel of titleSels) { const el = q(sel); titleEls[sel] = vis(el) ? R(el) : null; }
+  const titleOff = [];
+  for (const [sel, r] of Object.entries(titleEls)) { if (r && (r.x < -0.5 || r.y < -0.5 || r.r > innerWidth + 0.5 || r.b > innerHeight + 0.5)) titleOff.push({ sel, r }); }
+  const titleButtons = ['#btn-title-new', '#btn-title-settings', '#btn-title-help'].map((sel) => { const b = buttons.find((x) => x.id === sel.slice(1)); return b ? { sel, ...b } : { sel, missing: true }; });
+  const telemetry = q('.telemetry'); const telemetryDisplay = telemetry ? getComputedStyle(telemetry).display : null;
+  const blocks = Array.from(document.querySelectorAll('.telemetry__block')).filter(vis).map((el) => ({ cls: String(el.className).replace('telemetry__block ', ''), rect: R(el) }));
+  const targets = {};
+  for (const [k, sel] of Object.entries({ tutorial: '#tutorial-panel', hint: '#hint-strip', base: '#base-panel', selection: '#selection-card', topbar: '#topbar', dock: '#dock' })) { const el = q(sel); if (vis(el)) targets[k] = R(el); }
+  const telemetryOverlaps = [];
+  for (const b of blocks) for (const [k, rect] of Object.entries(targets)) { const o = inter(b.rect, rect); if (o) telemetryOverlaps.push({ block: b.cls, target: k, ...o }); }
+  return {
+    vw: innerWidth, vh: innerHeight, doc: { sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight, ok: document.documentElement.scrollWidth <= innerWidth + 1 && document.documentElement.scrollHeight <= innerHeight + 1 },
+    screen: window.__afterheatDebug.getScreen(), phase: window.__afterheatDebug.getState().phase, attractMode: window.__afterheatDebug.getOverlay()?.attractMode === true,
+    titleVisible, titleEls, titleOff, titleButtons,
+    telemetryDisplay, telemetryHidden: telemetry ? telemetry.hidden : null, telemetryAria: telemetry ? telemetry.getAttribute('aria-hidden') : null, telemetryPE: telemetry ? getComputedStyle(telemetry).pointerEvents : null,
+    telemetryBlocks: blocks, telemetryOverlaps, targets,
+    telemetryBlocksAll: Array.from(document.querySelectorAll('.telemetry__block')).map((el) => ({ cls: String(el.className).replace('telemetry__block ', ''), display: getComputedStyle(el).display, opacity: getComputedStyle(el).opacity })),
+    frame: { exists: !!frame, fxExists: !!fx, pe: frame ? getComputedStyle(frame).pointerEvents : null, fxPe: fx ? getComputedStyle(fx).pointerEvents : null, aria: frame ? frame.getAttribute('aria-hidden') : null, fxAria: fx ? fx.getAttribute('aria-hidden') : null, rect: R(frame), fxRect: R(fx), bars, corners, cornerHits, barHits },
+    buttons,
   };
 };
 
@@ -709,22 +750,30 @@ try {
   /* ================================================================
    * 6. FB-25 (R3-07): contrast + computed token
    * ================================================================ */
-  // computed in page; use actual CSS surfaces from styles.css tokens (panel #0a0c0f, card gradient top blend #161b20, raised #1b2126)
+  // Concept theme: neutral warm-gray + crimson tokens; verify AA contrast of faint/dim/red tokens and actual info labels.
   await fresh(page); await startNew(page); await blur(page); await page.digit(5); await page.nextFrames(4);
   const contrastInfo = await page.evaluateFn(() => {
     const item = (sel) => { const el = document.querySelector(sel); if (!el) return null; const cs = getComputedStyle(el); return { sel, color: cs.color, fontSize: cs.fontSize, text: (el.textContent || '').trim().slice(0, 24) }; };
     const root = getComputedStyle(document.documentElement);
     const hexToRgb = (hex) => { const h = hex.trim().replace('#', ''); const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+    const parseColor = (s) => { if (s.startsWith('#')) return hexToRgb(s); const m = s.match(/\d+/g); return m ? m.slice(0, 3).map(Number) : [0, 0, 0]; };
     const lum = ([r, g, b]) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
     const ratio = (fg, bg) => { const l1 = lum(fg), l2 = lum(bg); return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05); };
-    const token = root.getPropertyValue('--text-faint').trim();
-    const fg = hexToRgb(token);
-    const parseRgb = (s) => (s.match(/\d+/g) || []).slice(0, 3).map(Number);
-    const surfaces = { panel: [10, 12, 15], panelStrong: [16, 20, 24], trackTop: [22, 27, 32], raised: [27, 33, 38] };
-    const ratios = Object.fromEntries(Object.entries(surfaces).map(([k, v]) => [k, +ratio(fg, v).toFixed(2)]));
-    return { token, fgRgb: fg, ratios, minRatio: Math.min(...Object.values(ratios)), items: { baseLabel: item('.track-card__line .micro-label'), toolUnit: item('.dock .tool-card__unit'), selectionLabel: (() => { const el = document.querySelector('#sel-next-label'); return el ? { color: getComputedStyle(el).color, fontSize: getComputedStyle(el).fontSize } : null; })() }, parsedLabel: parseRgb(item('.track-card__line .micro-label').color) };
+    const tokens = { faint: root.getPropertyValue('--faint').trim(), textFaint: root.getPropertyValue('--text-faint').trim(), dim: root.getPropertyValue('--dim').trim(), ink: root.getPropertyValue('--ink').trim(), inkStrong: root.getPropertyValue('--ink-strong').trim(), red: root.getPropertyValue('--red').trim(), redBright: root.getPropertyValue('--red-bright').trim(), redInk: root.getPropertyValue('--red-ink').trim(), focus: root.getPropertyValue('--focus').trim() };
+    const surfaces = { panel: [5, 5, 5], panelStrong: [11, 11, 12], trackTop: [18, 18, 19], raised: [26, 26, 26], high: [33, 33, 33] };
+    const ratiosFor = (rgb) => Object.fromEntries(Object.entries(surfaces).map(([k, v]) => [k, +ratio(rgb, v).toFixed(2)]));
+    const faintRgb = hexToRgb(tokens.faint);
+    const ratios = ratiosFor(faintRgb);
+    const redRatios = ratiosFor(hexToRgb(tokens.redBright));
+    const redInkRatios = ratiosFor(hexToRgb(tokens.redInk));
+    const dimRatios = ratiosFor(hexToRgb(tokens.dim));
+    const baseLabel = item('.track-card__line .micro-label'); const toolUnit = item('.dock .tool-card__unit');
+    const selectionEl = document.querySelector('#sel-next-label'); const selectionLabel = selectionEl ? { color: getComputedStyle(selectionEl).color, fontSize: getComputedStyle(selectionEl).fontSize } : null;
+    const labelRgb = parseColor(baseLabel.color); const labelRatios = ratiosFor(labelRgb);
+    return { tokens, faintRgb, ratios, minRatio: Math.min(...Object.values(ratios)), labelRgb, labelRatios, minLabelRatio: Math.min(...Object.values(labelRatios)), redRatios, minRed: Math.min(...Object.values(redRatios)), redInkRatios, minRedInk: Math.min(...Object.values(redInkRatios)), dimRatios, minDim: Math.min(...Object.values(dimRatios)), items: { baseLabel, toolUnit, selectionLabel } };
   });
-  check('FB-25: --text-faint raised to #87959e / rgb(135,149,158); representative info micro labels use it; computed contrast ≥4.5:1 on all panel/card surfaces (min 5.28, panel 6.36)', contrastInfo.token.toLowerCase() === '#87959e' && contrastInfo.items.baseLabel.color === 'rgb(135, 149, 158)' && contrastInfo.items.toolUnit.color === 'rgb(135, 149, 158)' && contrastInfo.fgRgb.join(',') === '135,149,158' && contrastInfo.minRatio >= 4.5 && contrastInfo.items.baseLabel.fontSize === '9.5px', contrastInfo);
+  check('FB-25 concept theme contrast: --faint #98938d / rgb(152,147,141) ≥4.5:1 on all dark surfaces (min 5.29), info micro labels use faint/dim tokens at new 9/10px sizes; red-bright/red-ink accents ≥4.5:1',
+    contrastInfo.tokens.faint.toLowerCase() === '#98938d' && contrastInfo.faintRgb.join(',') === '152,147,141' && contrastInfo.tokens.focus.toLowerCase() === '#f2f0ec' && contrastInfo.minRatio >= 4.5 && contrastInfo.minLabelRatio >= 4.5 && contrastInfo.minRed >= 4.5 && contrastInfo.minRedInk >= 7 && contrastInfo.minDim >= 4.5 && contrastInfo.items.baseLabel.color === 'rgb(152, 147, 141)' && contrastInfo.items.baseLabel.fontSize === '9px' && contrastInfo.items.toolUnit.color === 'rgb(184, 179, 173)' && contrastInfo.items.toolUnit.fontSize === '10px' && contrastInfo.items.selectionLabel && contrastInfo.items.selectionLabel.color === 'rgb(184, 179, 173)' && contrastInfo.items.selectionLabel.fontSize === '9px', contrastInfo);
 
   /* ================================================================
    * 7. FB-26 (R3-08): aria-disabled buttons + mouse/keyboard failure toast + state unchanged
@@ -1315,7 +1364,7 @@ try {
   await blur(page); await page.enter(); await page.nextFrames(4);
   const tutStart = await snap(page);
   const bannerBool = await page.dom('#wave-banner.is-visible');
-  check('regression tutorial on first wave start: hides, persists tutorialSeen, shows waveStart banner', tutStart.phase === 'combat' && tutStart.tutorialDomVisible === false && tutStart.meta.tutorialSeen === true && tutStart.lsMeta?.tutorialSeen === true && bannerBool.visible && bannerBool.text.includes('첫 접촉') && bannerBool.text.includes('10개체 출현'), { phase: tutStart.phase, visible: tutStart.tutorialDomVisible, meta: tutStart.lsMeta, banner: bannerBool.text });
+  check('regression tutorial on first wave start: hides, persists tutorialSeen, shows waveStart banner (wave1 now 13)', tutStart.phase === 'combat' && tutStart.tutorialDomVisible === false && tutStart.meta.tutorialSeen === true && tutStart.lsMeta?.tutorialSeen === true && bannerBool.visible && bannerBool.text.includes('첫 접촉') && bannerBool.text.includes('13개체 출현'), { phase: tutStart.phase, visible: tutStart.tutorialDomVisible, meta: tutStart.lsMeta, banner: bannerBool.text });
 
   // pointer-events HUD pass-through with tutorial visible
   await fresh(page); await startNew(page, { dismiss: false });
@@ -1334,25 +1383,28 @@ try {
   await fresh(page); await startNew(page); await blur(page);
   const ringTab = await tabUntil(page, (a) => a.cls.includes('tool-card') && a.text.startsWith('바리게이트'));
   const ringInfo = await page.evaluate(`(() => { const a = document.activeElement; const cs = getComputedStyle(a); return { focusVisible: a.matches(':focus-visible'), outlineStyle: cs.outlineStyle, outlineWidth: cs.outlineWidth, outlineColor: cs.outlineColor, outlineOffset: cs.outlineOffset }; })()`);
-  check('regression focus ring on focused tool card: :focus-visible, 2px solid #f2f6f8, offset 2px', ringTab.found && ringInfo.focusVisible && ringInfo.outlineStyle === 'solid' && ringInfo.outlineWidth === '2px' && ringInfo.outlineColor === 'rgb(242, 246, 248)' && ringInfo.outlineOffset === '2px', { tab: ringTab.seq.slice(-2), ringInfo });
+  check('regression focus ring on focused tool card: :focus-visible, 2px solid #f2f0ec (--focus), offset 2px', ringTab.found && ringInfo.focusVisible && ringInfo.outlineStyle === 'solid' && ringInfo.outlineWidth === '2px' && ringInfo.outlineColor === 'rgb(242, 240, 236)' && ringInfo.outlineOffset === '2px', { tab: ringTab.seq.slice(-2), ringInfo });
 
-  // DOM stability / idle mutations
+  // DOM stability / idle mutations (concept: live telemetry clock #tm-time is the only allowed idle mutation)
   await fresh(page); await startNew(page);
-  await page.evaluate(`(() => { window.__r3refs = {}; for (const sel of ['#topbar','#dock','#prep-dock','#combat-dock','#hint-strip','#selection-card','#base-panel','#modal-layer','#modal-settings','#end-overlay','#toast-stack','.tool-card[data-tool="barricade"]','#btn-start-wave','#core-bar-fill']) window.__r3refs[sel] = document.querySelector(sel); window.__mut = 0; window.__mo = new MutationObserver((l) => { window.__mut += l.length; }); window.__mo.observe(document.querySelector('.ui-shell'), { subtree: true, childList: true, attributes: true, characterData: true }); return true; })()`);
-  await delay(450); await page.nextFrames(2);
-  const idlePrepMut = await page.evaluate(`window.__mut`);
+  await page.evaluate(`(() => { window.__r3refs = {}; for (const sel of ['#topbar','#dock','#prep-dock','#combat-dock','#hint-strip','#selection-card','#base-panel','#modal-layer','#modal-settings','#end-overlay','#toast-stack','.tool-card[data-tool="barricade"]','#btn-start-wave','#core-bar-fill','.telemetry','.feed-frame','.feed-fx']) window.__r3refs[sel] = document.querySelector(sel); window.__r3Mut = []; window.__r3ResetMut = () => { window.__r3Mut = []; }; window.__r3mo = new MutationObserver((list) => { for (const m of list) { const t = m.target; const el = t.nodeType === 1 ? t : t.parentElement; window.__r3Mut.push({ type: m.type, targetId: el ? (el.id || String(el.className) || el.tagName) : String(t.nodeName), inTelemetry: !!(el && el.closest && el.closest('.telemetry')) }); } }); window.__r3mo.observe(document.querySelector('.ui-shell'), { subtree: true, childList: true, attributes: true, characterData: true }); return true; })()`);
+  const mutSummary = async () => page.evaluate(`(() => { const recs = window.__r3Mut; const non = recs.filter((r) => !r.inTelemetry); const tm = recs.filter((r) => r.inTelemetry); return { total: recs.length, nonTelemetry: non.length, nonTargets: non.slice(0, 6), telemetryCount: tm.length, telemetryTargets: [...new Set(tm.map((r) => r.targetId))] }; })()`);
+  await delay(520); await page.nextFrames(2);
+  const idlePrepMut = await mutSummary();
   const rcell = await cellPoint(page, 'barricade', 'pt.x > 360 && pt.x < 1000 && pt.y > 100');
   await blur(page); await page.digit(1); await page.clickPoint(rcell.pt.x, rcell.pt.y); await page.nextFrames(2); await page.clickPoint(rcell.pt.x, rcell.pt.y); await page.nextFrames(3);
-  await page.evaluate(`window.__mut = 0; true`); await delay(450); await page.nextFrames(2);
-  const idleSelMut = await page.evaluate(`window.__mut`);
+  await page.evaluate(`window.__r3ResetMut(); true`); await delay(520); await page.nextFrames(2);
+  const idleSelMut = await mutSummary();
   await page.esc(); await page.nextFrames(2); await page.digit(5); await page.nextFrames(3);
-  await page.evaluate(`window.__mut = 0; true`); await delay(450); await page.nextFrames(2);
-  const idleBaseMut = await page.evaluate(`window.__mut`);
+  await page.evaluate(`window.__r3ResetMut(); true`); await delay(520); await page.nextFrames(2);
+  const idleBaseMut = await mutSummary();
   await page.esc(); await page.nextFrames(2); await blur(page); await page.enter(); await page.waitFor(`window.__afterheatDebug.getState().phase === 'combat'`); await page.nextFrames(3); await blur(page); await page.space(); await page.nextFrames(3);
-  await page.evaluate(`window.__mut = 0; true`); await delay(450); await page.nextFrames(2);
-  const idleCombatPausedMut = await page.evaluate(`window.__mut`);
+  await page.evaluate(`window.__r3ResetMut(); true`); await delay(520); await page.nextFrames(2);
+  const idleCombatPausedMut = await mutSummary();
   const refsSame = await page.evaluate(`(() => { const out = {}; for (const [sel, el] of Object.entries(window.__r3refs)) out[sel] = document.querySelector(sel) === el; return out; })()`);
-  check('regression DOM stability/perf: static skeleton node identity retained across prep/selection/base/combat; idle mutations 0 in prep/selection/base/paused combat incl. inert/modal additions', idlePrepMut === 0 && idleSelMut === 0 && idleBaseMut === 0 && idleCombatPausedMut === 0 && Object.values(refsSame).every(Boolean), { idlePrepMut, idleSelMut, idleBaseMut, idleCombatPausedMut, refsSame });
+  const mutOk = (m) => m.nonTelemetry === 0 && m.telemetryTargets.every((t) => t === 'tm-time') && m.telemetryCount <= 2;
+  check('regression DOM stability/perf: static skeleton node identity retained (incl. telemetry/frame) across prep/selection/base/combat; idle mutations outside live telemetry clock = 0; telemetry idle mutations only #tm-time',
+    Object.values(refsSame).every(Boolean) && mutOk(idlePrepMut) && mutOk(idleSelMut) && mutOk(idleBaseMut) && mutOk(idleCombatPausedMut), { idlePrepMut, idleSelMut, idleBaseMut, idleCombatPausedMut, refsSame });
 
   // Touch tap at 1024×768
   await fresh(page);
@@ -1371,6 +1423,238 @@ try {
   check('regression touch (CDP touch tap at 1024×768): title 새 게임, tutorial 닫기, barricade card, canvas placement all work', t1.screen === 'playing' && t1.tutorialDomVisible === true && tTut === false && t2.activeTool === 'barricade' && t3.barricades === 1 && t3.scrap === 200, { t1: { screen: t1.screen, tutorial: t1.tutorialDomVisible }, tTut, t2: { activeTool: t2.activeTool }, t3: { barricades: t3.barricades, scrap: t3.scrap } });
   await page.cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false, maxTouchPoints: 1 });
   await page.setViewport(1280, 720);
+
+  /* ================================================================
+   * 10. Concept redesign — title, feed frame/letterbox, telemetry DOM, new color cues, wave 13/64
+   * ================================================================ */
+  const conceptSweep = {};
+  for (const [vw, vh] of [[1920, 1080], [1366, 768], [1280, 720], [1024, 768], [800, 600], [640, 480]]) {
+    const key = `${vw}x${vh}`;
+    await page.setViewport(vw, vh); await fresh(page); await page.nextFrames(3);
+    const title = await page.evaluate(`(${conceptLayoutInPage.toString()})()`);
+    if (vw === 1280 || vw === 1920 || vw === 1024 || vw === 640) await page.screenshot(`concept-title-${key}`);
+    await page.clickSelector('#btn-title-new'); await page.waitFor(`window.__afterheatDebug.getScreen() === 'playing'`); await page.nextFrames(4);
+    const prepTut = await page.evaluate(`(${conceptLayoutInPage.toString()})()`);
+    if (vw === 1024) await page.screenshot('concept-tutorial-1024x768');
+    await page.clickSelector('#tutorial-panel [data-action="dismiss-tutorial"]'); await page.nextFrames(3);
+    const prep = await page.evaluate(`(${conceptLayoutInPage.toString()})()`);
+    if (vw === 1280 || vw === 1920 || vw === 1024 || vw === 640) await page.screenshot(`concept-prep-${key}`);
+    conceptSweep[key] = { vw, vh, title, prepTut, prep };
+  }
+  const csKeys = Object.keys(conceptSweep);
+  const cornersInBars = (frame, vh) => frame.corners.length === 4 && frame.corners.every((c) => c.pe === 'none' && Math.abs(c.rect.w - 20) <= 0.5 && Math.abs(c.rect.h - 12) <= 0.5 && (c.cls.includes('--t') ? (c.rect.y >= 0 && c.rect.b <= 14) : (c.rect.y >= vh - 14 && c.rect.b <= vh)));
+  const titleSweepOk = csKeys.every((k) => {
+    const { vh, title } = conceptSweep[k];
+    return title.doc.ok && title.titleVisible === true && title.attractMode === true && title.titleOff.length === 0 && title.telemetryDisplay === 'none' && title.telemetryAria === 'true' &&
+      title.titleButtons.length === 3 && title.titleButtons.every((b) => !b.missing && b.hitSelf) &&
+      title.frame.exists && title.frame.fxExists && title.frame.pe === 'none' && title.frame.fxPe === 'none' && title.frame.aria === 'true' && title.frame.fxAria === 'true' &&
+      title.frame.bars.length === 2 && title.frame.bars.every((b) => b.pe === 'none' && Math.abs(b.rect.h - 14) <= 0.5) && title.frame.bars[0].rect.y === 0 && title.frame.bars[1].rect.b === vh &&
+      title.frame.barHits.length === 0 && title.frame.cornerHits.length === 0 && cornersInBars(title.frame, vh);
+  });
+  check('concept title (6 viewports): rough title UI/buttons within viewport & hit-testable, telemetry hidden, overlay.attractMode true, feed frame/fx aria-hidden + pointer-events none, 14px letterbox bars with corners inside bars, no title button overlap',
+    titleSweepOk, { perViewport: Object.fromEntries(csKeys.map((k) => { const { title } = conceptSweep[k]; return [k, { doc: title.doc, attractMode: title.attractMode, titleOff: title.titleOff, titleButtons: title.titleButtons, telemetryDisplay: title.telemetryDisplay, frame: { exists: title.frame.exists, pe: title.frame.pe, bars: title.frame.bars, corners: title.frame.corners, cornerHits: title.frame.cornerHits, barHits: title.frame.barHits } }]; })) });
+  const prepSweepOk = csKeys.every((k) => {
+    const { vw, vh, prepTut, prep } = conceptSweep[k];
+    const wantTm = vw <= 900 ? 'none' : 'block';
+    const baseOk = (p) => p.doc.ok && p.titleVisible === false && p.telemetryDisplay === wantTm && p.telemetryAria === 'true' && p.telemetryPE === 'none' &&
+      p.frame.exists && p.frame.pe === 'none' && p.frame.bars.length === 2 && p.frame.bars.every((b) => Math.abs(b.rect.h - 14) <= 0.5) && p.frame.barHits.length === 0 && p.frame.cornerHits.length === 0 && cornersInBars(p.frame, vh) &&
+      p.buttons.length > 0 && p.buttons.every((b) => b.hitSelf);
+    return baseOk(prepTut) && baseOk(prep);
+  });
+  check('concept prep/tutorial (6 viewports): HUD & frame buttons hit-testable through frame (pointer-events none), telemetry display block at ≥1024 / none at ≤900, no doc overflow, letterbox bars/corners never overlap buttons',
+    prepSweepOk, { perViewport: Object.fromEntries(csKeys.map((k) => { const { prepTut, prep } = conceptSweep[k]; return [k, { prepTut: { doc: prepTut.doc, telemetryDisplay: prepTut.telemetryDisplay, telemetryBlocks: prepTut.telemetryBlocks, telemetryOverlaps: prepTut.telemetryOverlaps, badButtons: prepTut.buttons.filter((b) => !b.hitSelf), barHits: prepTut.frame.barHits, cornerHits: prepTut.frame.cornerHits }, prep: { telemetryDisplay: prep.telemetryDisplay, telemetryBlocks: prep.telemetryBlocks, telemetryOverlaps: prep.telemetryOverlaps, badButtons: prep.buttons.filter((b) => !b.hitSelf), cornerHits: prep.frame.cornerHits } }]; })) });
+
+  const telemetryOverlapRows = [];
+  for (const k of csKeys) { const { prepTut, prep } = conceptSweep[k]; for (const [phase, p] of [['tutorial', prepTut], ['prep', prep]]) for (const o of p.telemetryOverlaps) telemetryOverlapRows.push({ vp: k, phase, ...o }); }
+  check('FB-28 telemetry↔HUD overlap at 6 viewports (tutorial + prep): zero overlaps across 1920/1366/1280/1024/800/640 (telemetry hidden ≤900; 1024 mid blocks hidden)',
+    telemetryOverlapRows.length === 0, { telemetryOverlapRows });
+
+  // FB-28 / FB-34: 901–1200px telemetry rules + 1024 staged base/defender bbox
+  const tmWidths = {};
+  for (const w of [1024, 1040, 1100, 1200]) {
+    await page.setViewport(w, 768); await fresh(page);
+    await page.clickSelector('#btn-title-new'); await page.waitFor(`window.__afterheatDebug.getScreen() === 'playing'`); await page.nextFrames(4);
+    const tut = await page.evaluate(`(${conceptLayoutInPage.toString()})()`);
+    await page.clickSelector('#tutorial-panel [data-action="dismiss-tutorial"]'); await page.nextFrames(3);
+    const prep = await page.evaluate(`(${conceptLayoutInPage.toString()})()`);
+    let base = null;
+    if (w === 1024) {
+      await page.evaluate('document.activeElement && document.activeElement.blur(); true'); await page.digit(5); await page.nextFrames(4);
+      base = await page.evaluate(`(${conceptLayoutInPage.toString()})()`);
+      await page.esc(); await page.nextFrames(3);
+      await page.evaluate(`window.__afterheatDebug.setPrepWave(12)`); await page.nextFrames(3);
+      await page.screenshot('concept-prep-1024-wave12');
+    }
+    tmWidths[w] = { tut, prep, base };
+  }
+  const interRect = (a, b) => { if (!a || !b) return null; const w = Math.min(a.r, b.r) - Math.max(a.x, b.x), h = Math.min(a.b, b.b) - Math.max(a.y, b.y); return w > 0.5 && h > 0.5 ? { w: +w.toFixed(1), h: +h.toFixed(1) } : null; };
+  const blocksAll = (p) => Object.fromEntries(p.telemetryBlocksAll.map((b) => [b.cls, b]));
+  const stagedBaseBBox = { x: 828, y: 359, r: 987, b: 514 };
+  const widthCheck = (w) => {
+    const { tut, prep, base } = tmWidths[w];
+    const all = blocksAll(prep);
+    const bl = prep.telemetryBlocks.find((b) => b.cls === 'telemetry__block--bl');
+    const hint = prep.targets.hint;
+    const baseBboxOverlaps = prep.telemetryBlocks.map((b) => ({ cls: b.cls, overlap: interRect(b.rect, stagedBaseBBox) })).filter((x) => x.overlap);
+    return tut.telemetryOverlaps.length === 0 && prep.telemetryOverlaps.length === 0 && prep.telemetryBlocks.length === 4 &&
+      all['telemetry__block--lm'] && all['telemetry__block--lm'].display === 'none' && all['telemetry__block--rm'] && all['telemetry__block--rm'].display === 'none' &&
+      ['tl', 'tr', 'bl', 'br'].every((k) => all['telemetry__block--' + k] && all['telemetry__block--' + k].display === 'flex') &&
+      bl && hint && bl.rect.y >= 600 && bl.rect.b <= 616.5 && hint.y >= 622 && bl.rect.b < hint.y && baseBboxOverlaps.length === 0 &&
+      (w !== 1024 || (base && base.telemetryOverlaps.length === 0 && base.telemetryBlocks.length === 2 && blocksAll(base)['telemetry__block--bl'].opacity === '0' && blocksAll(base)['telemetry__block--br'].opacity === '0'));
+  };
+  const sixAtLarge = ['1920x1080', '1366x768', '1280x720'].every((k) => conceptSweep[k].prep.telemetryBlocks.length === 6 && conceptSweep[k].prep.telemetryOverlaps.length === 0);
+  const hiddenSmall = ['800x600', '640x480'].every((k) => conceptSweep[k].prep.telemetryDisplay === 'none' && conceptSweep[k].prep.telemetryBlocks.length === 0);
+  check('FB-28/FB-34 901–1200px telemetry: 1024/1040/1100/1200 show only 4 blocks (tl/tr/bl/br; lm/rm display none), bl y607–616 clear of hint y622–653, tutorial/hint/topbar/dock/base overlaps 0, 1024 staged base bbox x828..987,y359..514 overlap 0; 1280/1366/1920 keep 6 blocks; 800/640 hidden',
+    [1024, 1040, 1100, 1200].every(widthCheck) && sixAtLarge && hiddenSmall,
+    { widths: Object.fromEntries([1024, 1040, 1100, 1200].map((w) => { const { tut, prep, base } = tmWidths[w]; const all = blocksAll(prep); return [w, { tutOverlaps: tut.telemetryOverlaps, prepOverlaps: prep.telemetryOverlaps, visibleBlocks: prep.telemetryBlocks, allDisplays: Object.fromEntries(Object.entries(all).map(([k, v]) => [k, v.display])), hint: prep.targets.hint, tutorial: prep.targets.tutorial || tut.targets.tutorial, baseOverlaps: base ? base.telemetryOverlaps : null, baseVisibleBlocks: base ? base.telemetryBlocks : null }]; })), sixAtLarge, hiddenSmall, stagedBaseBBox });
+
+  // FB-29: feed-frame corners stay inside 14px letterbox bars, zero overlap vs HUD controls
+  const frameCornerRows = csKeys.map((k) => {
+    const { vh, title, prepTut, prep } = conceptSweep[k];
+    const states = { title, tutorial: prepTut, prep };
+    const hits = []; const badCorners = [];
+    for (const [phase, p] of Object.entries(states)) {
+      for (const h of p.frame.cornerHits) hits.push({ phase, ...h });
+      if (!cornersInBars(p.frame, vh)) badCorners.push({ phase, corners: p.frame.corners });
+    }
+    return { vp: k, hits, badCorners };
+  });
+  check('FB-29 feed-frame corners (20×12, inset 1px) stay inside 14px letterbox bars with zero overlap vs HUD buttons across 6 viewports in title/tutorial/prep; pointer-events none, aria-hidden, bars↔buttons 0, all buttons hit-testable',
+    frameCornerRows.every((r) => r.hits.length === 0 && r.badCorners.length === 0) && csKeys.every((k) => { const { title, prepTut, prep } = conceptSweep[k]; return [title, prepTut, prep].every((p) => p.frame.pe === 'none' && p.frame.aria === 'true' && p.frame.bars.length === 2 && p.frame.barHits.length === 0); }),
+    { frameCornerRows });
+
+  // FB-32 UI part: compact title block / bounded scrim / button size / focus order / overflow
+  const titleUiSweep = {};
+  for (const [vw, vh] of [[1920, 1080], [1280, 720], [1024, 768], [640, 480]]) {
+    await page.setViewport(vw, vh); await fresh(page); await page.nextFrames(3);
+    const m = await page.evaluateFn(() => {
+      const R = (sel) => { const el = document.querySelector(sel); if (!el) return null; const cs = getComputedStyle(el); if (cs.display === 'none') return null; const r = el.getBoundingClientRect(); return { x: +r.x.toFixed(1), y: +r.y.toFixed(1), r: +r.right.toFixed(1), b: +r.bottom.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1), fs: parseFloat(cs.fontSize), color: cs.color, display: cs.display }; };
+      const inner = R('.title-screen__inner'), menu = R('.title-menu'), meta = R('.title-meta'), ko = R('.title-screen__ko'), eyebrow = R('.title-screen__eyebrow'), logo = R('.title-screen__logo'), tag = R('.title-screen__tagline'), desc = R('.title-screen__desc'), foot = R('.title-screen__foot');
+      const btns = ['#btn-title-new', '#btn-title-settings', '#btn-title-help'].map((s) => { const el = document.querySelector(s); const r = el.getBoundingClientRect(); const h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); const cs = getComputedStyle(el); return { s, w: +r.width.toFixed(1), h: +r.height.toFixed(1), hit: !!h && (h === el || el.contains(h)), fs: parseFloat(cs.fontSize), color: cs.color }; });
+      const bg = getComputedStyle(document.querySelector('#title-screen')).backgroundImage;
+      const stack = [eyebrow, logo, tag, desc, menu, meta, foot].filter(Boolean);
+      return { vw: innerWidth, vh: innerHeight, doc: { sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight }, inner, menu, meta, ko, eyebrow, logo, tag, desc, foot, btns, bg: bg.slice(0, 240), scrim520: bg.includes('520px'), orderOk: stack.every((r, i) => i === 0 || r.y >= stack[i - 1].b - 0.5), telemetry: getComputedStyle(document.querySelector('.telemetry')).display, attract: window.__afterheatDebug.getOverlay()?.attractMode === true };
+    });
+    titleUiSweep[`${vw}x${vh}`] = m;
+  }
+  await page.setViewport(1280, 720); await fresh(page); await blur(page);
+  const titleTabOrder = []; for (let i = 0; i < 3; i++) { await page.tab(); titleTabOrder.push((await activeInfo(page)).id); }
+  await page.evaluate(`(async () => { const { Game } = await import('/src/game/game.ts'); const g = Game.newGame(123); const s = g.toSave(); localStorage.setItem('zdefence.save.v1', JSON.stringify(s)); localStorage.setItem('zdefence.meta.v1', JSON.stringify({ bestWave: 0, clears: 0, totalKills: 0, tutorialSeen: true })); return true; })()`);
+  await page.navigate(url); await page.waitForBoot(); await blur(page);
+  const titleTabOrderSave = []; for (let i = 0; i < 4; i++) { await page.tab(); titleTabOrderSave.push((await activeInfo(page)).id); }
+  const titleSizes = { '1920x1080': { koMin: 140, koMax: 150, innerMin: 319, innerMax: 320.5 }, '1280x720': { koMin: 95, koMax: 105, innerMin: 319, innerMax: 320.5 }, '1024x768': { koMin: 90, koMax: 100, innerMin: 304, innerMax: 305.5 }, '640x480': { koMin: 58, koMax: 65, innerMin: 299, innerMax: 300.5 } };
+  const titleUiOk = Object.entries(titleSizes).every(([k, lim]) => {
+    const m = titleUiSweep[k];
+    return m.doc.sw <= m.vw + 1 && m.doc.sh <= m.vh + 1 && m.inner && m.inner.w >= lim.innerMin && m.inner.w <= lim.innerMax && m.inner.x >= 0 && m.inner.r <= m.vw && m.inner.y >= 0 && m.inner.b <= m.vh &&
+      m.menu && m.menu.w <= 300.5 && m.meta && m.meta.w <= 300.5 && m.ko && m.ko.fs >= lim.koMin && m.ko.fs <= lim.koMax && m.ko.color === 'rgb(255, 255, 255)' &&
+      m.btns.length === 3 && m.btns.every((b) => b.hit && b.h >= 39.5 && b.w >= 140) &&
+      m.scrim520 === true && m.orderOk === true && m.telemetry === 'none' && m.attract === true &&
+      (k === '640x480' ? (m.desc === null && m.foot === null) : (m.tag && m.desc && m.foot));
+  });
+  check('FB-32 UI title compact/readable: 1920/1280/1024/640 title block ≤320px wide, menu/meta ≤300px, scrim ends at 520px, title font 148/99.84/94.2/60.8px (not collapsed), buttons ≥40px & hit, vertical order no overlap, overflow 0, telemetry hidden/attractMode true, Tab order new→settings→help (with save: continue→new→settings→help)',
+    titleUiOk && JSON.stringify(titleTabOrder) === JSON.stringify(['btn-title-new', 'btn-title-settings', 'btn-title-help']) && JSON.stringify(titleTabOrderSave) === JSON.stringify(['btn-title-continue', 'btn-title-new', 'btn-title-settings', 'btn-title-help']),
+    { titleUiSweep, titleTabOrder, titleTabOrderSave });
+
+  // Telemetry behavior, click-through, modal/result hide, canvas telemetry duplication, screenshots
+  await page.setViewport(1280, 720); await fresh(page); await page.nextFrames(3);
+  const titleTm = await page.evaluate(`(() => { const t = document.querySelector('.telemetry'); const o = window.__afterheatDebug.getOverlay(); return { display: getComputedStyle(t).display, aria: t.getAttribute('aria-hidden'), pe: getComputedStyle(t).pointerEvents, attractMode: o?.attractMode === true }; })()`);
+  await page.clickSelector('#btn-title-new'); await page.waitFor(`window.__afterheatDebug.getScreen() === 'playing'`); await page.nextFrames(4);
+  await page.clickSelector('#tutorial-panel [data-action="dismiss-tutorial"]'); await page.nextFrames(3);
+  await page.evaluateFn(() => { window.__r3TMPointer = 0; const cv = document.querySelector('#game-canvas'); cv.addEventListener('pointerdown', () => { window.__r3TMPointer++; }, true); return true; });
+  const tmRead = () => page.evaluate(`(() => { const t = document.querySelector('.telemetry'); const g = (id) => document.querySelector('#' + id)?.textContent ?? null; const block = (sel) => { const el = document.querySelector(sel); const cs = el ? getComputedStyle(el) : null; return cs ? { display: cs.display, opacity: cs.opacity } : null; }; return { hidden: t.hidden, display: getComputedStyle(t).display, aria: t.getAttribute('aria-hidden'), pe: getComputedStyle(t).pointerEvents, blocksVisible: Array.from(document.querySelectorAll('.telemetry__block')).filter((el) => { const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); return cs.display !== 'none' && parseFloat(cs.opacity) > 0.01 && r.width > 0.5; }).length, values: { nav: g('tm-nav'), pt: g('tm-pt'), fov: g('tm-fov'), rng: g('tm-rng'), time: g('tm-time'), temp: g('tm-temp'), cam: g('tm-cam'), navpct: g('tm-navpct'), spd: g('tm-spd'), alt: g('tm-alt'), dest: g('tm-dest'), ctrl: g('tm-ctrl'), stab: g('tm-stab'), lat: g('tm-lat'), lon: g('tm-lon'), dp: g('tm-dp') }, lm: block('.telemetry__block--lm'), rm: block('.telemetry__block--rm'), attractMode: window.__afterheatDebug.getOverlay()?.attractMode === true }; })()`);
+  const tmPrep = await tmRead();
+  await delay(1100);
+  const tmTimeLater = await page.evaluate(`document.querySelector('#tm-time').textContent`);
+  const tmClickPt = await page.evaluateFn(() => { const el = document.querySelector('.telemetry__block--tl'); const r = el.getBoundingClientRect(); const x = r.x + 8, y = r.y + r.height / 2; const h = document.elementFromPoint(x, y); return { x, y, hit: h ? h.tagName + '#' + h.id : null }; });
+  const tmStateBefore = await snap(page);
+  await page.clickPoint(tmClickPt.x, tmClickPt.y); await page.nextFrames(2);
+  const tmClickAfter = await page.evaluate(`({ pointer: window.__r3TMPointer, scrap: window.__afterheatDebug.getState().scrap, levels: { ...window.__afterheatDebug.getState().base.levels } })`);
+  await page.evaluate('document.activeElement && document.activeElement.blur(); true'); await page.enter();
+  await page.waitFor(`window.__afterheatDebug.getState().phase === 'combat'`); await page.waitFor(`window.__afterheatDebug.getState().enemies.length > 0`, 8000); await page.nextFrames(4);
+  const tmCombat = await tmRead();
+  await page.screenshot('concept-combat-1280x720');
+  await blur(page); await page.fkey(); await page.nextFrames(3); const tmSpeed = await tmRead();
+  await page.evaluate(`window.__afterheatDebug.setBaseHp(20)`); await page.nextFrames(3); const tmLow = await tmRead();
+  await page.clickCenter('#btn-pause'); await page.nextFrames(4); const tmModal = await tmRead();
+  await page.esc(); await page.nextFrames(3); const tmAfterModal = await tmRead();
+  await page.evaluate(`window.__afterheatDebug.setBaseHp(0)`); await page.waitFor(`window.__afterheatDebug.getState().phase === 'defeat'`); await page.nextFrames(5); const tmDefeat = await tmRead();
+  const timeRe = /^\d{2}:\d{2}:\d{2}$/;
+  check('concept telemetry DOM: title hidden/attractMode true; playing visible 6 blocks, aria-hidden, pointer-events none, canvas click passes through; live time/values (prep → combat → 2x → core 20% → modal/defeat hidden) with no canvas duplicate',
+    titleTm.display === 'none' && titleTm.aria === 'true' && titleTm.pe === 'none' && titleTm.attractMode === true &&
+    tmPrep.hidden === false && tmPrep.display === 'block' && tmPrep.aria === 'true' && tmPrep.pe === 'none' && tmPrep.blocksVisible === 6 && tmPrep.attractMode === false &&
+    tmPrep.values.nav === 'HOLD' && tmPrep.values.pt === 'WG-01' && tmPrep.values.ctrl === 'PREP' && tmPrep.values.cam === '02 // STBY' && tmPrep.values.alt === '220' && tmPrep.values.dest === '0T' && tmPrep.values.lon === '0/0' && tmPrep.values.dp === '100/100' && tmPrep.values.navpct === '[100]' && tmPrep.values.stab === '100%' && tmPrep.values.spd === '1.0X' && tmPrep.values.lat === 'WG-01C' && tmPrep.values.rng === '[RNG --.-]' && timeRe.test(tmPrep.values.time) && tmTimeLater !== tmPrep.values.time &&
+    tmClickPt.hit === 'CANVAS#game-canvas' && tmClickAfter.pointer === 1 && tmClickAfter.scrap === tmStateBefore.scrap && tmClickAfter.levels.fortify === 0 && tmClickAfter.levels.armory === 0 && tmClickAfter.levels.survivors === 0 &&
+    tmCombat.values.nav === 'TRACK' && tmCombat.values.pt === 'WG-01' && tmCombat.values.ctrl === 'CMBT' && tmCombat.values.cam === '02 // LIVE' && tmCombat.values.lon === '0/13' && /^\d+T$/.test(tmCombat.values.dest) && parseInt(tmCombat.values.dest, 10) > 0 && /^\[RNG \d+\.\d\]$/.test(tmCombat.values.rng) &&
+    tmSpeed.values.spd === '2.0X' &&
+    tmLow.values.navpct === '[20]' && tmLow.values.stab === '20%' && tmLow.values.dp === '20/100' && parseFloat(tmLow.values.temp) > 18 && parseFloat(tmLow.values.fov) > 56 &&
+    tmModal.hidden === true && tmModal.display === 'none' && tmAfterModal.hidden === false && tmAfterModal.display === 'block' && tmDefeat.hidden === true && tmDefeat.display === 'none' && tmDefeat.attractMode === false,
+    { titleTm, tmPrep, tmTimeLater, tmClickPt, tmClickAfter, tmCombat, tmSpeed, tmLow, tmModal, tmAfterModal, tmDefeat });
+
+  // README telemetry hide rules: height ≤660 hides mid blocks; base/selection panels hide lower+mid blocks (opacity 0)
+  await page.setViewport(1024, 600); await fresh(page);
+  await page.clickSelector('#btn-title-new'); await page.waitFor(`window.__afterheatDebug.getScreen() === 'playing'`); await page.nextFrames(4);
+  await page.clickSelector('#tutorial-panel [data-action="dismiss-tutorial"]'); await page.nextFrames(3);
+  const tmBlockStyles = () => page.evaluate(`(() => { const out = {}; for (const el of document.querySelectorAll('.telemetry__block')) { const cls = el.className.replace('telemetry__block ', ''); const cs = getComputedStyle(el); out[cls] = { display: cs.display, opacity: cs.opacity }; } return { display: getComputedStyle(document.querySelector('.telemetry')).display, blocks: out, dataPanel: document.querySelector('.ui-shell').dataset.panel }; })()`);
+  const tmShort = await tmBlockStyles();
+  await page.evaluate('document.activeElement && document.activeElement.blur(); true'); await page.digit(5); await page.nextFrames(4);
+  const tmBase = await tmBlockStyles();
+  await page.esc(); await page.nextFrames(3);
+  await page.evaluate('document.activeElement && document.activeElement.blur(); true'); await page.digit(1); await page.nextFrames(2);
+  const sCell = await cellPoint(page, 'barricade', 'pt.x > 300 && pt.x < 700 && pt.y > 100');
+  await page.clickPoint(sCell.pt.x, sCell.pt.y); await page.nextFrames(3); await page.evaluate('document.activeElement && document.activeElement.blur(); true'); await page.digit(1); await page.nextFrames(2); await page.clickPoint(sCell.pt.x, sCell.pt.y); await page.nextFrames(4);
+  const tmSel = await tmBlockStyles();
+  check('concept telemetry hide rules (README): at 1024×600 (height≤660) lm/rm are display none; base & selection panels hide bl/br/lm (opacity 0) while top blocks stay visible',
+    tmShort.display === 'block' && tmShort.blocks['telemetry__block--lm'].display === 'none' && tmShort.blocks['telemetry__block--rm'].display === 'none' && tmShort.blocks['telemetry__block--tl'].display === 'flex' && tmShort.blocks['telemetry__block--tr'].display === 'flex' && tmShort.blocks['telemetry__block--bl'].display === 'flex' && tmShort.blocks['telemetry__block--br'].display === 'flex' &&
+    tmBase.dataPanel === 'base' && tmBase.blocks['telemetry__block--bl'].opacity === '0' && tmBase.blocks['telemetry__block--br'].opacity === '0' && tmBase.blocks['telemetry__block--lm'].opacity === '0' && tmBase.blocks['telemetry__block--tl'].opacity === '0.86' && tmBase.blocks['telemetry__block--tr'].opacity === '0.86' &&
+    tmSel.dataPanel === 'selection' && tmSel.blocks['telemetry__block--bl'].opacity === '0' && tmSel.blocks['telemetry__block--br'].opacity === '0' && tmSel.blocks['telemetry__block--lm'].opacity === '0' && tmSel.blocks['telemetry__block--tl'].opacity === '0.86' && tmSel.blocks['telemetry__block--tr'].opacity === '0.86',
+    { tmShort, tmBase, tmSel });
+
+  // 1920×1080 combat screenshot for concept visual review
+  await page.setViewport(1920, 1080); await fresh(page);
+  await page.clickSelector('#btn-title-new'); await page.waitFor(`window.__afterheatDebug.getScreen() === 'playing'`); await page.nextFrames(4);
+  await page.clickSelector('#tutorial-panel [data-action="dismiss-tutorial"]'); await page.nextFrames(3);
+  await blur(page); await page.enter(); await page.waitFor(`window.__afterheatDebug.getState().phase === 'combat'`); await page.waitFor(`window.__afterheatDebug.getState().enemies.length > 0`, 8000); await page.nextFrames(5);
+  await page.screenshot('concept-combat-1920x1080');
+
+  // Wave 12 (64 total) and endless wave 13 (60 total) notation
+  await page.setViewport(1280, 720); await fresh(page);
+  await page.clickSelector('#btn-title-new'); await page.waitFor(`window.__afterheatDebug.getScreen() === 'playing'`); await page.nextFrames(4);
+  await page.clickSelector('#tutorial-panel [data-action="dismiss-tutorial"]'); await page.nextFrames(3);
+  await page.evaluate(`window.__afterheatDebug.setPrepWave(12)`); await page.nextFrames(3);
+  const w12Dom = await page.evaluate(`({ wave: document.querySelector('#hud-wave').textContent, total: document.querySelector('#wave-total').textContent, chips: Array.from(document.querySelector('#wave-chips').children).map((e) => e.textContent.trim()), name: document.querySelector('#next-wave-name').textContent, maimed: document.querySelector('#wave-maimed').textContent })`);
+  await page.evaluate(`(async () => { const { Game } = await import('/src/game/game.ts'); const g = Game.newGame(555); g.state.wave = 13; g.state.endless = true; const s = g.toSave(); localStorage.setItem('zdefence.save.v1', JSON.stringify(s)); localStorage.setItem('zdefence.meta.v1', JSON.stringify({ bestWave: 12, clears: 1, totalKills: 100, tutorialSeen: true })); return true; })()`);
+  await page.navigate(url); await page.waitForBoot(); await page.clickSelector('#btn-title-continue'); await page.waitFor(`window.__afterheatDebug.getScreen() === 'playing'`); await page.nextFrames(4);
+  const w13Dom = await page.evaluate(`({ wave: document.querySelector('#hud-wave').textContent, total: document.querySelector('#wave-total').textContent, chips: Array.from(document.querySelector('#wave-chips').children).map((e) => e.textContent.trim()), name: document.querySelector('#next-wave-name').textContent, maimed: document.querySelector('#wave-maimed').textContent, lat: document.querySelector('#tm-lat').textContent, stateWave: window.__afterheatDebug.getState().wave, endless: window.__afterheatDebug.getState().endless })`);
+  check('concept wave notation: W12 prep shows 12 / 총 64 / 5 chips / 기형 16; endless W13 save-continue shows 13 / 총 60 / 4 chips / 잔존 13 / 기형 16 and telemetry WG-13E',
+    w12Dom.wave === '12' && w12Dom.total === '총 64' && JSON.stringify(w12Dom.chips) === JSON.stringify(['13 배회자', '13 질주자', '25 파괴자', '12 비명자', '1 거대체']) && w12Dom.name === '마지막 열기' && w12Dom.maimed === '기형 16' &&
+    w13Dom.wave === '13' && w13Dom.total === '총 60' && JSON.stringify(w13Dom.chips) === JSON.stringify(['20 배회자', '24 질주자', '9 파괴자', '7 비명자']) && w13Dom.name === '잔존 13' && w13Dom.maimed === '기형 16' && w13Dom.lat === 'WG-13E' && w13Dom.stateWave === 13 && w13Dom.endless === true,
+    { w12Dom, w13Dom });
+
+  // Non-color cues for color-blind support under crimson-heavy concept theme
+  await page.setViewport(1280, 720); await fresh(page);
+  await page.clickSelector('#btn-title-new'); await page.waitFor(`window.__afterheatDebug.getScreen() === 'playing'`); await page.nextFrames(4);
+  await page.clickSelector('#tutorial-panel [data-action="dismiss-tutorial"]'); await page.nextFrames(3);
+  const cueLocked = await page.evaluate(`(() => { const b = document.querySelector('.tool-card[data-tool="mg"]'); const lock = b.querySelector('.tool-card__lock'); const cs = getComputedStyle(b); const lcs = getComputedStyle(lock); return { cls: b.className, borderStyle: cs.borderStyle, aria: b.getAttribute('aria-disabled'), lockHidden: lock.hidden, lockText: lock.textContent.trim(), lockDisplay: lcs.display, lockBg: lcs.backgroundImage }; })()`);
+  await page.evaluate('document.activeElement && document.activeElement.blur(); true'); const mgR = await page.rect('.tool-card[data-tool="mg"]'); await page.clickPoint(mgR.x + mgR.w / 2, mgR.y + mgR.h / 2); await page.nextFrames(3);
+  const cueToast = await page.evaluate(`(() => { const t = document.querySelector('#toast-stack .toast'); if (!t) return null; const cs = getComputedStyle(t); return { cls: t.className, tone: t.dataset.tone, borderLeftStyle: cs.borderLeftStyle, borderLeftWidth: cs.borderLeftWidth, text: t.querySelector('.toast__text').textContent }; })()`);
+  await page.evaluate(`(async () => { const { Game } = await import('/src/game/game.ts'); const g = Game.newGame(777); const s = g.toSave(); s.scrap = 30; localStorage.setItem('zdefence.save.v1', JSON.stringify(s)); localStorage.setItem('zdefence.meta.v1', JSON.stringify({ bestWave: 0, clears: 0, totalKills: 0, tutorialSeen: true })); return true; })()`);
+  await page.navigate(url); await page.waitForBoot(); await page.clickSelector('#btn-title-continue'); await page.waitFor(`window.__afterheatDebug.getScreen() === 'playing'`); await page.nextFrames(4);
+  const cueUnaff = await page.evaluate(`(() => { const b = document.querySelector('.tool-card[data-tool="pistol"]'); const c = b.querySelector('.tool-card__cost'); const cs = getComputedStyle(c); return { cls: b.className, cost: c.textContent.trim(), decoLine: cs.textDecorationLine, decoStyle: cs.textDecorationStyle, color: cs.color, aria: b.getAttribute('aria-disabled') }; })()`);
+  await page.evaluate('document.activeElement && document.activeElement.blur(); true'); await page.digit(5); await page.nextFrames(4);
+  const cueTrack = await page.evaluate(`(() => { const c = document.querySelector('.track-card[data-track="fortify"]'); const btn = c.querySelector('[data-role="buy"]'); return { cls: c.className, borderStyle: getComputedStyle(c).borderStyle, btnAria: btn.getAttribute('aria-disabled'), btnText: btn.textContent.replace(/\\s+/g, ' ').trim() }; })()`);
+  await page.esc(); await page.nextFrames(3); await blur(page); await page.enter(); await page.waitFor(`window.__afterheatDebug.getState().phase === 'combat'`); await page.nextFrames(4);
+  await page.evaluate(`window.__afterheatDebug.setBaseHp(20)`); await page.nextFrames(3);
+  const cueWarn = await page.evaluate(`(() => { const stat = document.querySelector('#core-stat'); const w = document.querySelector('#core-warning'); const fill = document.querySelector('#core-bar-fill'); return { cls: stat.className, warnHidden: w.hidden, warnText: w.textContent, fillBg: getComputedStyle(fill).backgroundImage, coreAria: document.querySelector('#core-bar').getAttribute('aria-valuenow') }; })()`);
+  await page.evaluate(`window.__afterheatDebug.setBaseHp(0)`); await page.waitFor(`window.__afterheatDebug.getState().phase === 'defeat'`); await page.nextFrames(5);
+  const cueDefeat = await page.evaluate(`(() => { const c = document.querySelector('.end-card'); return { result: document.querySelector('#end-overlay').dataset.result, borderStyle: getComputedStyle(c).borderStyle, title: document.querySelector('#end-title').textContent }; })()`);
+  check('concept non-color cues (color-blind support): locked tool dashed border + lock text/pattern; error toast double left border; unaffordable cost dotted underline; unaffordable base track dashed + label; core warning text 위기 + red bar; defeat card dashed border',
+    cueLocked.borderStyle === 'dashed' && cueLocked.aria === 'true' && cueLocked.lockHidden === false && cueLocked.lockText === '무기고 Lv1 필요' && cueLocked.lockDisplay === 'block' && cueLocked.lockBg.includes('repeating-linear-gradient') &&
+    cueToast && cueToast.tone === 'error' && cueToast.borderLeftStyle === 'double' &&
+    cueUnaff.cls.includes('is-unaffordable') && cueUnaff.decoStyle === 'dotted' && cueUnaff.decoLine.includes('underline') &&
+    cueTrack.cls.includes('is-unaffordable') && cueTrack.borderStyle === 'dashed' && cueTrack.btnAria === 'true' && cueTrack.btnText.includes('잔해 부족') &&
+    cueWarn.cls.includes('is-warning') && cueWarn.warnHidden === false && cueWarn.warnText === '위기' && cueWarn.coreAria === '20' && cueWarn.fillBg.includes('rgb(226, 58, 82)') &&
+    cueDefeat.result === 'defeat' && cueDefeat.borderStyle === 'dashed' && cueDefeat.title === '방호선 붕괴',
+    { cueLocked, cueToast, cueUnaff, cueTrack, cueWarn, cueDefeat });
 
   /* ================================================================
    * Summary

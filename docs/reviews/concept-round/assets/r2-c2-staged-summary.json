@@ -1,0 +1,506 @@
+{
+  "shots": [
+    {
+      "name": "p01-staged-prep-1280x720.png",
+      "bytes": 1535073,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "name": "p02-staged-prep-1920x1080.png",
+      "bytes": 3545108,
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "name": "p03-staged-prep-1024x768.png",
+      "bytes": 1339437,
+      "width": 1024,
+      "height": 768
+    },
+    {
+      "name": "p04-staged-selection-card-1280x720.png",
+      "bytes": 1440551,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "name": "p05-staged-wave12-1280x720.png",
+      "bytes": 1565593,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "name": "p06-staged-wave12-mid-1280x720.png",
+      "bytes": 1562847,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "name": "p07-staged-wave12-1024x768.png",
+      "bytes": 1362392,
+      "width": 1024,
+      "height": 768
+    },
+    {
+      "name": "p08-staged-wave12-1920x1080.png",
+      "bytes": 3576772,
+      "width": 1920,
+      "height": 1080
+    }
+  ],
+  "checks": [
+    {
+      "name": "FB-34 1280 prep: all 6 telemetry blocks visible (regression)",
+      "ok": true,
+      "detail": [
+        [
+          "telemetry__block--tl",
+          true
+        ],
+        [
+          "telemetry__block--lm",
+          true
+        ],
+        [
+          "telemetry__block--tr",
+          true
+        ],
+        [
+          "telemetry__block--rm",
+          true
+        ],
+        [
+          "telemetry__block--bl",
+          true
+        ],
+        [
+          "telemetry__block--br",
+          true
+        ]
+      ]
+    },
+    {
+      "name": "FB-34 1024x768 prep: lm/rm hidden, telemetry pointer-events none, no base/HUD overlap",
+      "ok": true,
+      "detail": {
+        "hiddenMid": true,
+        "vis": [
+          [
+            "telemetry__block--tl",
+            [
+              24,
+              65,
+              177,
+              10
+            ]
+          ],
+          [
+            "telemetry__block--tr",
+            [
+              753,
+              65,
+              247,
+              10
+            ]
+          ],
+          [
+            "telemetry__block--bl",
+            [
+              24,
+              607,
+              298,
+              9
+            ]
+          ],
+          [
+            "telemetry__block--br",
+            [
+              777,
+              650,
+              223,
+              9
+            ]
+          ]
+        ],
+        "base": {
+          "x": 945,
+          "y": 438
+        },
+        "telemetryPe": "none"
+      }
+    },
+    {
+      "name": "tower click selected",
+      "ok": true,
+      "detail": {
+        "kind": "tower",
+        "id": 1
+      }
+    },
+    {
+      "name": "barricade click selected",
+      "ok": true,
+      "detail": {
+        "kind": "barricade",
+        "id": 11
+      }
+    },
+    {
+      "name": "FB-34 1024x768 combat: lm/rm hidden, no telemetry over base",
+      "ok": true,
+      "detail": {
+        "vis": [
+          [
+            "telemetry__block--tl",
+            [
+              24,
+              65,
+              183,
+              10
+            ]
+          ],
+          [
+            "telemetry__block--tr",
+            [
+              753,
+              65,
+              247,
+              10
+            ]
+          ],
+          [
+            "telemetry__block--bl",
+            [
+              24,
+              607,
+              303,
+              9
+            ]
+          ],
+          [
+            "telemetry__block--br",
+            [
+              766,
+              650,
+              234,
+              9
+            ]
+          ]
+        ],
+        "base": {
+          "x": 945,
+          "y": 438
+        }
+      }
+    }
+  ],
+  "raf": {
+    "wave12Full": {
+      "frames": 179,
+      "avgMs": 16.67,
+      "p95Ms": 17.4,
+      "maxMs": 20.1,
+      "over25": 0
+    }
+  },
+  "consoleErrors": [],
+  "telemetry1280": {
+    "blocks": [
+      {
+        "cls": "telemetry__block--tl",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          24,
+          65,
+          177,
+          10
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--lm",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          26,
+          425,
+          108,
+          36
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--tr",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          1009,
+          65,
+          247,
+          10
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--rm",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          1166,
+          425,
+          88,
+          109
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--bl",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          24,
+          602,
+          298,
+          9
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--br",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          1033,
+          602,
+          223,
+          9
+        ],
+        "visible": true
+      }
+    ],
+    "topbar": [
+      0,
+      0,
+      1280,
+      64
+    ],
+    "dock": [
+      0,
+      614,
+      1280,
+      106
+    ],
+    "telemetryPe": "none",
+    "base": {
+      "x": 1047,
+      "y": 408
+    },
+    "iw": 1280,
+    "ih": 720
+  },
+  "telemetry1024": {
+    "blocks": [
+      {
+        "cls": "telemetry__block--tl",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          24,
+          65,
+          177,
+          10
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--lm",
+        "display": "none",
+        "pe": "none",
+        "rect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "visible": false
+      },
+      {
+        "cls": "telemetry__block--tr",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          753,
+          65,
+          247,
+          10
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--rm",
+        "display": "none",
+        "pe": "none",
+        "rect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "visible": false
+      },
+      {
+        "cls": "telemetry__block--bl",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          24,
+          607,
+          298,
+          9
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--br",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          777,
+          650,
+          223,
+          9
+        ],
+        "visible": true
+      }
+    ],
+    "topbar": [
+      0,
+      0,
+      1024,
+      64
+    ],
+    "dock": [
+      0,
+      662,
+      1024,
+      106
+    ],
+    "telemetryPe": "none",
+    "base": {
+      "x": 945,
+      "y": 438
+    },
+    "iw": 1024,
+    "ih": 768
+  },
+  "telemetryCombat1024": {
+    "blocks": [
+      {
+        "cls": "telemetry__block--tl",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          24,
+          65,
+          183,
+          10
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--lm",
+        "display": "none",
+        "pe": "none",
+        "rect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "visible": false
+      },
+      {
+        "cls": "telemetry__block--tr",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          753,
+          65,
+          247,
+          10
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--rm",
+        "display": "none",
+        "pe": "none",
+        "rect": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "visible": false
+      },
+      {
+        "cls": "telemetry__block--bl",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          24,
+          607,
+          303,
+          9
+        ],
+        "visible": true
+      },
+      {
+        "cls": "telemetry__block--br",
+        "display": "flex",
+        "pe": "none",
+        "rect": [
+          766,
+          650,
+          234,
+          9
+        ],
+        "visible": true
+      }
+    ],
+    "topbar": [
+      0,
+      0,
+      1024,
+      64
+    ],
+    "dock": [
+      0,
+      662,
+      1024,
+      106
+    ],
+    "telemetryPe": "none",
+    "base": {
+      "x": 945,
+      "y": 438
+    },
+    "iw": 1024,
+    "ih": 768
+  },
+  "states": {
+    "st1": {
+      "enemies": 17,
+      "phase": "combat",
+      "baseHp": 42,
+      "total": 64
+    },
+    "st2": {
+      "enemies": 29,
+      "phase": "combat",
+      "baseHp": 42
+    }
+  }
+}

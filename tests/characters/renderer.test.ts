@@ -13,7 +13,7 @@ import type {
 } from '../../src/game/types';
 import { CharacterRenderer } from '../../src/render/characters';
 import type { CharacterDrawContext } from '../../src/render/characters';
-import { createFakeCanvasPair, testProject } from './fakeCanvas';
+import { FakeCanvasContext, createFakeCanvasPair, testProject } from './fakeCanvas';
 
 function makeLimbs(overrides: Partial<LimbSet> = {}): LimbSet {
   return { ...ALL_LIMBS, ...overrides };
@@ -272,6 +272,91 @@ describe('CharacterRenderer integration', () => {
     expect(() => renderer.drawEnemy(cmd, enemy, state)).not.toThrow();
     expect(pair.raw.balanced).toBe(true);
     expect(pair.raw.stats.nonFinite).toBe(0);
+  });
+
+  it('applies optional actorScale to enemy and defender figure stages, halos and line work', () => {
+    interface Rec {
+      name: string;
+      args: readonly unknown[];
+    }
+    const track = (raw: FakeCanvasContext): { ctx: CanvasRenderingContext2D; calls: Rec[] } => {
+      const calls: Rec[] = [];
+      const ctx = new Proxy(raw, {
+        get(target, prop) {
+          const value = Reflect.get(target, prop, target);
+          if (typeof value === 'function') {
+            return (...args: unknown[]) => {
+              calls.push({ name: String(prop), args });
+              return (value as (...a: unknown[]) => unknown).apply(target, args);
+            };
+          }
+          return value;
+        },
+        set(target, prop, value) {
+          Reflect.set(target, prop, value, target);
+          return true;
+        },
+      }) as unknown as CanvasRenderingContext2D;
+      return { ctx, calls };
+    };
+    const drawAt = (actorScale: number | undefined, kind: 'enemy' | 'defender', time: number) => {
+      const pair = createFakeCanvasPair();
+      const main = track(pair.raw);
+      const glow = track(pair.rawGlow);
+      const cmd: CharacterDrawContext = {
+        ctx: main.ctx,
+        glowCtx: glow.ctx,
+        time,
+        dt: 0.016,
+        project: testProject,
+        tilePx: 64,
+        reducedMotion: false,
+        ...(actorScale === undefined ? {} : { actorScale }),
+      };
+      const renderer = new CharacterRenderer();
+      if (kind === 'enemy') {
+        const enemy = makeEnemy(501, 'brute', { x: 4, y: 4 });
+        const state = makeState([enemy]);
+        renderer.sync(state, time, 0.016);
+        renderer.drawEnemy(cmd, enemy, state);
+      } else {
+        renderer.drawDefender(cmd, 2, { x: 11.78, y: 1.8 }, { x: 5, y: 4 }, 0.6);
+      }
+      const scales = main.calls
+        .filter((c) => c.name === 'scale')
+        .map((c) => Math.abs(Number(c.args[0])));
+      const ellipses = main.calls
+        .filter((c) => c.name === 'ellipse')
+        .map((c) => Number(c.args[2]));
+      const widths = main.calls
+        .filter((c) => c.name === 'lineTo' || c.name === 'arc' || c.name === 'moveTo')
+        .length;
+      expect(pair.raw.balanced).toBe(true);
+      expect(pair.rawGlow.balanced).toBe(true);
+      expect(pair.raw.stats.nonFinite, pair.raw.firstNonFinite ?? '').toBe(0);
+      expect(pair.rawGlow.stats.nonFinite, pair.rawGlow.firstNonFinite ?? '').toBe(0);
+      return {
+        maxScale: scales.length ? Math.max(...scales) : 0,
+        maxEllipse: ellipses.length ? Math.max(...ellipses) : 0,
+        widths,
+      };
+    };
+
+    for (const kind of ['enemy', 'defender'] as const) {
+      const base = drawAt(undefined, kind, 2.0);
+      const one = drawAt(1, kind, 2.01);
+      const scaled = drawAt(1.3, kind, 2.02);
+      const bad = drawAt(Number.NaN, kind, 2.03);
+      const zero = drawAt(0, kind, 2.04);
+      expect(base.maxScale, `${kind} default scale stage`).toBeGreaterThan(5);
+      expect(scaled.maxScale, `${kind} actorScale 1.3`).toBeCloseTo(base.maxScale * 1.3, 2);
+      expect(scaled.maxEllipse, `${kind} actorScale 1.3 halo`).toBeGreaterThan(
+        base.maxEllipse * 1.18,
+      );
+      expect(one.maxScale).toBeCloseTo(base.maxScale, 4);
+      expect(bad.maxScale).toBeCloseTo(base.maxScale, 4);
+      expect(zero.maxScale).toBeCloseTo(base.maxScale, 4);
+    }
   });
 
   it('invalidates the synced plan when a scream event arrives between sync and draw', () => {

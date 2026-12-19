@@ -2,10 +2,9 @@
  * 잔열: AFTERHEAT — world renderer.
  * Owned by: World/Thermal render team (manager).
  *
- * Render order (CONTRACTS §4):
- *   terrain cache → decals → ground overlays / heat zones → depth-sorted
- *   structures + base + enemies + defenders → air FX → bloom composite →
- *   thermal post (scanlines, grain, vignette, camera HUD markers) → shake.
+ * Render order (CONTRACTS 짠4):
+ *   terrain cache ??decals ??ground overlays / heat zones ??depth-sorted
+ *   structures + base + enemies + defenders ??air FX ??bloom composite ?? *   thermal post (scanlines, grain, vignette, camera HUD markers) ??shake.
  */
 
 import {
@@ -35,7 +34,7 @@ import type {
 import { CharacterRenderer, type CharacterDrawContext } from './characters';
 import type { StructureDrawOpts, StructureEnv } from './contracts';
 import { FxSystem } from './fx';
-import { THERMAL, clamp01, rgba } from './palette';
+import { THERMAL, clamp, clamp01, rgba } from './palette';
 import {
   createProjection,
   pickCellAt,
@@ -43,6 +42,23 @@ import {
   traceGroundCircle,
   type Projection,
 } from './projection';
+import {
+  advanceReticleInto,
+  computeReticleLayout,
+  drawReticle,
+  drawTargetLock,
+  fillTargetLock,
+  selectPriorityTarget,
+  type ReticleDrawParams,
+  type TargetLockInfo,
+} from './reticle';
+import {
+  ACTOR_SCALE,
+  createShowcaseHorde,
+  resetShowcaseHorde,
+  syncShowcaseHorde,
+  type ShowcaseHorde,
+} from './showcase';
 import { StructureRenderer } from './structures';
 import { TerrainRenderer } from './terrain';
 import { ThermalPost } from './thermal';
@@ -51,7 +67,19 @@ const DEFAULT_EFFECTS: RenderEffects = { grain: true, shake: true, reducedMotion
 const MAX_SLOTS = Math.max(1, DEFENDER_ANCHORS.length);
 const BARRICADE_GHOST_MAX_HP = BARRICADE_TIERS[1].maxHp;
 const TOWER_GHOST_RANGE_FALLBACK = 4;
-const BLOOM_STRENGTH = 0.8;
+const BLOOM_STRENGTH = 1.3;
+/** Pod-feed exposure curves (FB-31/FB-33): self-'screen' shoulder + trim. */
+const GRADE_SCREEN_SPARSE = 0.9;
+const GRADE_SCREEN_DENSE = 0.77;
+const GRADE_TRIM_TITLE = 0.14;
+const GRADE_TRIM_SPARSE = 0.08;
+/** Alive infected count over which the feed stops down (W1 ~13 -> 0, W12 ~47 -> 1). */
+const EXPO_SPARSE_ENEMIES = 14;
+const EXPO_DENSE_ENEMIES = 32;
+/** Normal-play character scale multipliers on projection.tilePx (횞 actorScale 1.3 in CharacterRenderer). */
+const ENEMY_TILE_MULT = 1.46;
+const DEFENDER_TILE_MULT = 0.96;
+const SHOWCASE_TILE_MULT = 2.36;
 
 /* Hoisted line-dash arrays (no per-frame array allocation). */
 const DASH_HOVER_INVALID: number[] = [4, 4];
@@ -60,10 +88,12 @@ const DASH_RANGE_SELECTED: number[] = [8, 5];
 const DASH_BREACH: number[] = [7, 5];
 const DASH_FLARE: number[] = [12, 7];
 const DASH_OVERDRIVE: number[] = [3, 7];
+const DASH_SENSOR: number[] = [3, 5];
 
-/** Layer order (CONTRACTS §4 + R2-02 fix: top overlays render above world + bloom + post). */
+/** Layer order (CONTRACTS 짠4 + concept pod feed: ambient smoke, reticle top pass). */
 export const RENDERER_LAYER_ORDER = [
   'terrain',
+  'ambient',
   'decals',
   'groundFx',
   'groundOverlays',
@@ -72,6 +102,7 @@ export const RENDERER_LAYER_ORDER = [
   'bloom',
   'thermalPost',
   'topOverlays',
+  'reticle',
 ] as const;
 
 interface DrawEntry {
@@ -258,7 +289,7 @@ export class GameRenderer {
     proj: null as unknown as Projection,
     time: 0,
   };
-  private readonly charCmd: CharacterDrawContext = {
+  private readonly charCmd: CharacterDrawContext & { actorScale: number } = {
     ctx: null as unknown as CanvasRenderingContext2D,
     glowCtx: null,
     time: 0,
@@ -266,10 +297,45 @@ export class GameRenderer {
     project: this.projectFn,
     tilePx: 40,
     reducedMotion: false,
+    actorScale: ACTOR_SCALE,
   };
   private readonly optsNormal: StructureDrawOpts = { selected: false };
+  private readonly optsHovered: StructureDrawOpts = { selected: false, hovered: true };
   private readonly optsSelected: StructureDrawOpts = { selected: true };
   private readonly optsGhost: StructureDrawOpts = { ghost: true };
+
+  /* Concept title showcase horde (synthetic, independent of game state). */
+  private readonly showcase: ShowcaseHorde = createShowcaseHorde();
+  private wasAttract: boolean | null = null;
+
+  /* Reticle tracking + target lock (combat / prep / attract). */
+  private retX = 0;
+  private retY = 0;
+  private retInit = false;
+  private readonly retScratch: Vec2 = { x: 0, y: 0 };
+  private retLayout = computeReticleLayout(1280, 720);
+  private readonly lockScratch: TargetLockInfo = {
+    x: 0,
+    y: 0,
+    radiusPx: 20,
+    type: 'walker',
+    hpRatio: 1,
+    label: 'WALKER',
+  };
+  private lockEnemyId: number | null = null;
+  private lockInfo: TargetLockInfo | null = null;
+  private lockPct = -1;
+  private lockLabel = '';
+  private lockTagText = '';
+  private readonly reticleParams: ReticleDrawParams = {
+    layout: this.retLayout,
+    cx: 0,
+    cy: 0,
+    time: 0,
+    reduced: false,
+    mode: 'prep',
+    targetLabel: null,
+  };
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -300,6 +366,11 @@ export class GameRenderer {
     for (let i = 0; i < MAX_SLOTS; i += 1) this.aimScratch[i] = null;
     this.shakeOffX = 0;
     this.shakeOffY = 0;
+    resetShowcaseHorde(this.showcase);
+    this.wasAttract = null;
+    this.retInit = false;
+    this.lockEnemyId = null;
+    this.lockInfo = null;
     if (this.proj && this.viewW > 0 && this.viewH > 0) {
       this.rebuildCaches();
     }
@@ -338,6 +409,27 @@ export class GameRenderer {
     const dt = clamp01(Number.isFinite(dtSec) ? dtSec : 0);
     const effects: RenderEffects = overlay?.effects ?? DEFAULT_EFFECTS;
     const reduced = !!effects.reducedMotion;
+    const attract = overlay?.attractMode === true;
+
+    /* Entering/leaving the title showcase starts from a clean synthetic stage. */
+    if (this.wasAttract === null) this.wasAttract = attract;
+    if (this.wasAttract !== attract) {
+      this.characters.reset();
+      this.fx.reset();
+      this.lockEnemyId = null;
+      this.lockInfo = null;
+      this.retInit = false;
+      if (attract) resetShowcaseHorde(this.showcase);
+      this.wasAttract = attract;
+    }
+
+    if (attract) {
+      syncShowcaseHorde(this.showcase, viewW, viewH, proj, time, dt, reduced);
+    }
+    const activeState: Readonly<GameState> = attract ? this.showcase.state : state;
+
+    /* Reticle focus / target lock before FX so target pulses can spawn. */
+    this.updateReticleFocus(activeState, overlay, state, proj, time, dt, effects, attract);
 
     /* Defender flash decay (~0.1s). */
     const decay = dt > 0 ? dt / 0.1 : 0;
@@ -346,11 +438,14 @@ export class GameRenderer {
       if (v > 0) this.fireFlash[i] = v > decay ? v - decay : 0;
     }
 
-    /* Character sync once per frame. */
-    this.characters.sync(state, time, dt);
+    /* Character sync once per frame (synthetic showcase state in attract mode).
+     * In title + reducedMotion, freeze the character animation clock so the
+     * showcase is a still image (FB-35). */
+    const freezeChars = attract && reduced;
+    this.characters.sync(activeState, freezeChars ? 0 : time, freezeChars ? 0 : dt);
 
     /* FX logic update (timers, crawling blood trails, particle physics). */
-    this.fx.update(dt, state, proj, time, effects);
+    this.fx.update(dt, activeState, proj, time, effects);
 
     /* Clear & return low-res glow buffer (CSS px transform). */
     const glowCtx = this.thermal.beginGlow();
@@ -361,10 +456,10 @@ export class GameRenderer {
     ctx.fillStyle = THERMAL.void;
     ctx.fillRect(0, 0, viewW, viewH);
 
-    /* Camera shake (only with effects.shake && !reducedMotion). */
+    /* Camera shake (only with effects.shake && !reducedMotion, never in attract mode). */
     let sx = 0;
     let sy = 0;
-    if (effects.shake && !reduced && this.fx.shakeIntensity() > 0.001) {
+    if (!attract && effects.shake && !reduced && this.fx.shakeIntensity() > 0.001) {
       const off = this.fx.getShakeOffset(time);
       sx = off.x;
       sy = off.y;
@@ -376,35 +471,95 @@ export class GameRenderer {
     try {
       if (sx !== 0 || sy !== 0) ctx.translate(sx, sy);
 
-      /* 1. Static terrain cache. */
+      /* 1. Static scorched terrain cache. */
       this.terrain.draw(ctx);
 
-      /* 2. Persistent decals (blood / scorch / crawling drag marks). */
+      /* 1b. Optional animated ambient smoke / embers (terrain module). */
+      const ambientTerrain = this.terrain as TerrainRenderer & {
+        drawAmbient?: (
+          c: CanvasRenderingContext2D,
+          p: Projection,
+          t: number,
+          rm: boolean,
+        ) => void;
+      };
+      if (typeof ambientTerrain.drawAmbient === 'function') {
+        ambientTerrain.drawAmbient(ctx, proj, time, reduced);
+      }
+
+      /* 2. Persistent decals (crimson blood / scorch / crawling drag marks). */
       this.fx.drawDecals(ctx);
 
-      /* 3. Ground FX (residual heat zones) + placement/path/range overlays. */
-      this.fx.drawGround(ctx, proj, state, time);
-      this.drawGroundOverlays(ctx, state, overlay, proj, time, effects);
+      /* 3. Ground FX + placement/path/range sensor markers (gameplay only). */
+      if (!attract) {
+        this.fx.drawGround(ctx, proj, state, time);
+        this.drawGroundOverlays(ctx, state, overlay, proj, time, effects);
 
-      /* 4. Depth-sorted world: base, barricades, towers, ghost, enemies, defenders. */
-      this.drawWorld(ctx, glowCtx, state, overlay, proj, time, dt, effects);
+        /* 4. Depth-sorted world: base, barricades, towers, ghost, enemies, defenders. */
+        this.drawWorld(ctx, glowCtx, state, overlay, proj, time, dt, effects);
+      } else {
+        /* 4a. Title showcase horde (real CharacterRenderer, synthetic enemies). */
+        this.drawShowcaseWorld(ctx, glowCtx, proj, time, dt, effects);
+      }
 
       /* 5. Air FX: projectiles, tracers, explosions, gibs, afterimages, particles. */
-      this.fx.drawAir(ctx, glowCtx, proj, state, time);
+      this.fx.drawAir(ctx, glowCtx, proj, activeState, time);
 
       /* 6. Bloom composite (inside shake transform so glow shakes with world). */
-      this.thermal.compositeGlow(ctx, BLOOM_STRENGTH);
+      this.thermal.compositeGlow(ctx, attract ? 1.3 : BLOOM_STRENGTH);
     } finally {
       ctx.restore();
     }
 
-    /* 7. Thermal post: scanlines, grain, vignette, camera markers. */
-    this.thermal.applyPost(ctx, viewW, viewH, time, effects, state);
+    /* 6b. Pod-feed exposure / highlight shoulder (FB-31 + FB-33).
+     *     A self-'screen' pass is a soft-clamp tone curve (no hard additive
+     *     clip): shadows open gently, midtones lift, and highlights roll off
+     *     toward white so body mottle, dark crevices and limb separation
+     *     survive. Exposure is load-aware like a pod-camera auto-iris — dense
+     *     infected clusters stop down to a gentler shoulder (0.80) so crowds
+     *     never boil into white blobs, sparse waves open up (1.0 + a small
+     *     trim) and the title feed uses the brightest trim. Drawn before
+     *     grain/HUD/reticle; 1–2 full-view blits keep DPR2 cost down (FB-37). */
+    const enemiesAlive = Array.isArray(activeState.enemies) ? activeState.enemies.length : 0;
+    const load = attract
+      ? 0
+      : clamp01((enemiesAlive - EXPO_SPARSE_ENEMIES) / (EXPO_DENSE_ENEMIES - EXPO_SPARSE_ENEMIES));
+    const screenK = attract
+      ? 1
+      : GRADE_SCREEN_SPARSE + (GRADE_SCREEN_DENSE - GRADE_SCREEN_SPARSE) * load;
+    const trimK = attract ? GRADE_TRIM_TITLE : GRADE_TRIM_SPARSE * (1 - load);
+    const canvas = ctx.canvas;
+    if (canvas && canvas.width > 0 && canvas.height > 0 && typeof ctx.drawImage === 'function') {
+      ctx.save();
+      try {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.globalCompositeOperation = 'screen';
+        ctx.globalAlpha = screenK;
+        ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, viewW, viewH);
+        if (trimK > 0.005) {
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = trimK;
+          ctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, viewW, viewH);
+        }
+      } catch {
+        /* exposure grade is optional */
+      } finally {
+        try {
+          ctx.restore();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
 
-    /* 8. Top overlays (R2-02): breach markers, invalid-hover X and flare targeting
-     *    circle/crosshair stay crisp above world, bloom and post-processing. */
+    /* 7. Thermal pod-feed post (grain, scanlines, glitches, vignette, telemetry, letterbox).
+     *    Canvas telemetry blocks are title-only; gameplay relies on DOM `.telemetry`. */
+    this.thermal.applyPost(ctx, viewW, viewH, time, effects, activeState, attract);
+
+    /* 8. Top overlays: gameplay markers above the feed, then the large reticle. */
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.drawTopOverlays(ctx, state, overlay, proj, time, effects);
+    if (!attract) this.drawTopOverlays(ctx, state, overlay, proj, time, effects);
+    this.drawReticleStage(ctx, state, time, effects, attract);
 
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = 'source-over';
@@ -461,6 +616,8 @@ export class GameRenderer {
   private rebuildCaches(): void {
     const proj = this.proj;
     if (!proj) return;
+    this.retLayout = computeReticleLayout(this.viewW, this.viewH);
+    this.reticleParams.layout = this.retLayout;
     this.terrain.rebuild(proj, this.viewW, this.viewH, this.dpr);
     this.fx.resize(this.viewW, this.viewH, this.dpr, proj);
     this.thermal.resize(this.viewW, this.viewH, this.dpr);
@@ -518,6 +675,170 @@ export class GameRenderer {
   }
 
   /* ------------------------------------------------------------------ */
+  /* Concept reticle tracking + title showcase world                      */
+  /* ------------------------------------------------------------------ */
+
+  private updateReticleFocus(
+    activeState: Readonly<GameState>,
+    overlay: RenderOverlay,
+    realState: Readonly<GameState>,
+    proj: Projection,
+    _time: number,
+    dt: number,
+    effects: RenderEffects,
+    attract: boolean,
+  ): void {
+    void effects;
+    const viewW = this.viewW;
+    const viewH = this.viewH;
+    const layout = this.retLayout;
+    let focusX: number | null = null;
+    let focusY: number | null = null;
+    let rate = 4.5;
+
+    if (attract) {
+      /* Fixed center in the title showcase. */
+      focusX = layout.cx;
+      focusY = layout.cy;
+      rate = 12;
+      this.clearLock();
+    } else if (realState.phase === 'prep') {
+      this.clearLock();
+      const pw = overlay?.pointerWorld;
+      const hc = overlay?.hoverCell;
+      if (pw && Number.isFinite(pw.x) && Number.isFinite(pw.y)) {
+        focusX = projX(proj, pw.x, pw.y);
+        focusY = projY(proj, pw.x, pw.y);
+      } else if (hc && isInsideCell(hc.x, hc.y)) {
+        focusX = projX(proj, hc.x + 0.5, hc.y + 0.5);
+        focusY = projY(proj, hc.x + 0.5, hc.y + 0.5);
+      }
+      rate = 5.0;
+    } else if (realState.phase === 'combat') {
+      const target = selectPriorityTarget(activeState.enemies);
+      if (target) {
+        const lock = fillTargetLock(this.lockScratch, target, proj, ACTOR_SCALE * ENEMY_TILE_MULT);
+        this.lockInfo = lock;
+        focusX = lock.x;
+        focusY = lock.y - lock.radiusPx * 0.45;
+        const pct = Math.round(lock.hpRatio * 100);
+        const newTarget = this.lockEnemyId !== target.id;
+        if (newTarget || pct !== this.lockPct || lock.label !== this.lockLabel || this.lockTagText === '') {
+          this.lockPct = pct;
+          this.lockLabel = lock.label;
+          this.lockTagText = `${lock.label} ${pct}%`;
+        }
+        if (newTarget) {
+          this.lockEnemyId = target.id;
+          const fxSys = this.fx as FxSystem & {
+            pulseTarget?: (x: number, y: number, radiusTiles?: number) => void;
+          };
+          if (typeof fxSys.pulseTarget === 'function') {
+            fxSys.pulseTarget(target.x, target.y, target.radius * 1.7 + 0.25);
+          }
+        }
+        rate = 2.6;
+      } else {
+        this.clearLock();
+        rate = 2.2;
+      }
+    } else {
+      this.clearLock();
+      rate = 2.2;
+    }
+
+    /* Gentle focus-offset tracking (allocation-free). */
+    const centerX = viewW / 2;
+    const centerY = viewH / 2;
+    let desX = centerX;
+    let desY = centerY;
+    if (focusX !== null && focusY !== null && Number.isFinite(focusX) && Number.isFinite(focusY)) {
+      desX = centerX + clamp((focusX - centerX) * 0.5, -viewW * 0.14, viewW * 0.14);
+      desY = centerY + clamp((focusY - centerY) * 0.5, -viewH * 0.07, viewH * 0.07);
+    }
+    /* Keep the large circle mostly on-screen even when the lock is near an edge. */
+    const marginX = layout.radius * 0.55;
+    const marginY = layout.radius * 0.55;
+    const dx = clamp(desX, marginX, viewW - marginX);
+    const dy = clamp(desY, Math.max(marginY, 24), viewH - Math.max(marginY, 24));
+    if (!this.retInit) {
+      this.retX = dx;
+      this.retY = dy;
+      this.retInit = true;
+      return;
+    }
+    this.retScratch.x = this.retX;
+    this.retScratch.y = this.retY;
+    advanceReticleInto(this.retScratch, dx, dy, dt, rate, dt <= 0);
+    this.retX = this.retScratch.x;
+    this.retY = this.retScratch.y;
+  }
+
+  private clearLock(): void {
+    this.lockEnemyId = null;
+    this.lockInfo = null;
+    this.lockPct = -1;
+    this.lockLabel = '';
+    this.lockTagText = '';
+  }
+
+  private drawShowcaseWorld(
+    ctx: CanvasRenderingContext2D,
+    glowCtx: CanvasRenderingContext2D | null,
+    proj: Projection,
+    time: number,
+    dt: number,
+    effects: RenderEffects,
+  ): void {
+    const entries = this.activeEntries;
+    entries.length = 0;
+    const actors = this.showcase.actors;
+    for (let i = 0; i < actors.length; i += 1) {
+      const e = actors[i].enemy;
+      this.pushEntry('enemy', projY(proj, e.x, e.y), null, null, e, -1);
+    }
+    entries.sort(SORT_BY_Y);
+    this.frameProj = proj;
+    const charCmd = this.charCmd;
+    charCmd.ctx = ctx;
+    charCmd.glowCtx = glowCtx;
+    /* reducedMotion title showcase: freeze the animation clock (still heap). */
+    charCmd.time = effects.reducedMotion ? 0 : time;
+    charCmd.dt = effects.reducedMotion ? 0 : dt;
+    charCmd.tilePx = proj.tilePx * SHOWCASE_TILE_MULT;
+    charCmd.reducedMotion = !!effects.reducedMotion;
+    charCmd.actorScale = ACTOR_SCALE;
+    for (let i = 0; i < entries.length; i += 1) {
+      const e = entries[i].enemy;
+      if (e) this.characters.drawEnemy(charCmd, e, this.showcase.state);
+    }
+  }
+
+  private drawReticleStage(
+    ctx: CanvasRenderingContext2D,
+    state: Readonly<GameState>,
+    time: number,
+    effects: RenderEffects,
+    attract: boolean,
+  ): void {
+    const reduced = !!effects.reducedMotion;
+    const mode = attract ? 'attract' : state.phase === 'combat' ? 'combat' : 'prep';
+    const lock = !attract ? this.lockInfo : null;
+    const rp = this.reticleParams;
+    rp.layout = this.retLayout;
+    rp.cx = this.retX;
+    rp.cy = this.retY;
+    rp.time = time;
+    rp.reduced = reduced;
+    rp.mode = mode;
+    rp.targetLabel = null;
+    drawReticle(ctx, rp);
+    if (lock) {
+      drawTargetLock(ctx, lock, time, reduced, this.viewW, this.viewH, this.lockTagText);
+    }
+  }
+
+  /* ------------------------------------------------------------------ */
   /* Ground overlays (valid cells, hover, path preview, selection, flare) */
   /* ------------------------------------------------------------------ */
 
@@ -563,9 +884,9 @@ export class GameRenderer {
       ctx.save();
       ctx.beginPath();
       traceGroundCircle(ctx, proj, BASE_CENTER.x, BASE_CENTER.y, DEFENDER_RANGE, 56);
-      ctx.fillStyle = rgba(THERMAL.hot, 0.03 + 0.02 * slowPulse);
+      ctx.fillStyle = rgba(THERMAL.hot, 0.025 + 0.018 * slowPulse);
       ctx.fill();
-      ctx.strokeStyle = rgba(THERMAL.hot, 0.12 + 0.1 * slowPulse);
+      ctx.strokeStyle = rgba(THERMAL.hotSoft, 0.1 + 0.09 * slowPulse);
       ctx.lineWidth = 1.2;
       ctx.setLineDash(DASH_OVERDRIVE);
       ctx.lineDashOffset = reduced ? 0 : -time * 14;
@@ -573,36 +894,76 @@ export class GameRenderer {
       ctx.restore();
     }
 
-    /* Valid build cells highlighted during prep with an active tool. */
+    /* Valid build cells during prep: quiet sensor markers only (concept 짠5.2).
+     * Pads ??thin ground ring + cardinal ticks; barricade road cells ??corner brackets. */
     if (isPrep && activeTool && validCells.length > 0) {
+      const a = 0.3 + 0.16 * pulse;
       ctx.save();
+      ctx.lineCap = 'butt';
       for (let i = 0; i < validCells.length; i += 1) {
         const c = validCells[i];
         if (!c || !isInsideCell(c.x, c.y)) continue;
-        ctx.beginPath();
-        traceCell(ctx, proj, c.x, c.y, 0.07);
-        ctx.fillStyle = rgba(THERMAL.coolWhite, 0.055 + 0.035 * pulse);
-        ctx.fill();
-        ctx.strokeStyle = rgba(THERMAL.coolWhite, 0.26 + 0.14 * pulse);
-        ctx.lineWidth = 1;
-        ctx.stroke();
+        if (padIndexAt(c.x, c.y) >= 0) {
+          ctx.beginPath();
+          traceGroundCircle(ctx, proj, c.x + 0.5, c.y + 0.5, 0.3, 22);
+          ctx.fillStyle = rgba(THERMAL.hotSoft, 0.028 + 0.018 * pulse);
+          ctx.fill();
+          ctx.strokeStyle = rgba(THERMAL.hotSoft, a);
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+          /* Cardinal ticks around the pad ring. */
+          ctx.beginPath();
+          for (let k = 0; k < 4; k += 1) {
+            const ang = (k * Math.PI) / 2;
+            const dx = Math.cos(ang);
+            const dy = Math.sin(ang);
+            const x0 = c.x + 0.5 + dx * 0.3;
+            const y0 = c.y + 0.5 + dy * 0.3;
+            const x1 = c.x + 0.5 + dx * 0.4;
+            const y1 = c.y + 0.5 + dy * 0.4;
+            ctx.moveTo(projX(proj, x0, y0), projY(proj, x0, y0));
+            ctx.lineTo(projX(proj, x1, y1), projY(proj, x1, y1));
+          }
+          ctx.strokeStyle = rgba(THERMAL.hotSoft, a * 0.9);
+          ctx.lineWidth = 1.1;
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = rgba(THERMAL.hotSoft, a);
+          ctx.lineWidth = 1.25;
+          strokeCellBrackets(ctx, proj, c.x, c.y, 0.2, 0.22);
+          ctx.fillStyle = rgba(THERMAL.hotSoft, 0.18 + 0.1 * pulse);
+          const mx = projX(proj, c.x + 0.5, c.y + 0.5);
+          const my = projY(proj, c.x + 0.5, c.y + 0.5);
+          ctx.beginPath();
+          ctx.arc(mx, my, 1.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
 
-    /* Hover cell highlight for VALID cells (invalid-hover X is drawn in the top
-     * overlay pass so structures/base can never hide it — R2-02). */
+    /* Hover highlight for VALID cells (invalid-hover X is in the top overlay pass). */
     const hoverValid =
       isPrep && !!activeTool && !!hover && isInsideCell(hover.x, hover.y) && hasCell(validCells, hover.x, hover.y);
     if (hoverValid && hover) {
       ctx.save();
-      ctx.beginPath();
-      traceCell(ctx, proj, hover.x, hover.y, 0.04);
-      ctx.fillStyle = rgba(THERMAL.hot, 0.1 + 0.04 * pulse);
-      ctx.fill();
-      ctx.strokeStyle = rgba(THERMAL.white, 0.88);
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      if (padIndexAt(hover.x, hover.y) >= 0) {
+        ctx.beginPath();
+        traceGroundCircle(ctx, proj, hover.x + 0.5, hover.y + 0.5, 0.3, 24);
+        ctx.fillStyle = rgba(THERMAL.hot, 0.05 + 0.025 * pulse);
+        ctx.fill();
+        ctx.strokeStyle = rgba(THERMAL.white, 0.82);
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        traceCell(ctx, proj, hover.x, hover.y, 0.08);
+        ctx.fillStyle = rgba(THERMAL.hot, 0.045 + 0.02 * pulse);
+        ctx.fill();
+        ctx.strokeStyle = rgba(THERMAL.white, 0.78);
+        ctx.lineWidth = 1.5;
+        strokeCellBrackets(ctx, proj, hover.x, hover.y, 0.09, 0.26);
+      }
       ctx.restore();
     }
 
@@ -622,15 +983,15 @@ export class GameRenderer {
         hover.x + 0.5,
         hover.y + 0.5,
         range,
-        rgba(THERMAL.coolWhite, 0.035),
-        rgba(THERMAL.coolWhite, 0.34),
+        rgba(THERMAL.hotSoft, 0.025),
+        rgba(THERMAL.hotSoft, 0.36),
         DASH_RANGE_HOVER,
         reduced ? 0 : time,
       );
     }
 
     /* Ground part of the path preview (prep): dotted routes + chevrons.
-     * Breach-cell markers are drawn in the top overlay pass (R2-02). */
+     * Breach-cell markers are drawn in the top overlay pass. */
     if (
       isPrep &&
       overlay?.showPathPreview &&
@@ -660,14 +1021,14 @@ export class GameRenderer {
             tw.x,
             tw.y,
             range,
-            rgba(THERMAL.hot, 0.045),
-            rgba(THERMAL.hot, 0.44),
+            rgba(THERMAL.hot, 0.03),
+            rgba(THERMAL.hotSoft, 0.42),
             DASH_RANGE_SELECTED,
             reduced ? 0 : time,
           );
           ctx.save();
-          ctx.strokeStyle = rgba(THERMAL.hot, 0.82);
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = rgba(THERMAL.hotSoft, 0.75);
+          ctx.lineWidth = 1.4;
           strokeCellBrackets(ctx, proj, tw.cell.x, tw.cell.y, 0.01, 0.26);
           ctx.restore();
         }
@@ -683,10 +1044,10 @@ export class GameRenderer {
           ctx.save();
           ctx.beginPath();
           traceCell(ctx, proj, b.cell.x, b.cell.y, 0.02);
-          ctx.fillStyle = rgba(THERMAL.hot, 0.05);
+          ctx.fillStyle = rgba(THERMAL.hot, 0.035);
           ctx.fill();
-          ctx.strokeStyle = rgba(THERMAL.white, 0.85);
-          ctx.lineWidth = 1.7;
+          ctx.strokeStyle = rgba(THERMAL.hotSoft, 0.72);
+          ctx.lineWidth = 1.4;
           strokeCellBrackets(ctx, proj, b.cell.x, b.cell.y, 0.01, 0.26);
           ctx.restore();
         }
@@ -869,14 +1230,14 @@ export class GameRenderer {
           traceCell(ctx, proj, c.x, c.y, inset);
           ctx.fillStyle = rgba(THERMAL.ink, 0.3);
           ctx.fill();
-          /* diamond: dark understroke + bright core */
+          /* diamond: dark understroke + crimson threat core */
           ctx.strokeStyle = rgba(THERMAL.ink, 0.9);
           ctx.lineWidth = 5.6;
           ctx.setLineDash(DASH_BREACH);
           ctx.lineDashOffset = reduced ? 0 : time * 16;
           ctx.stroke();
-          ctx.strokeStyle = rgba(THERMAL.white, 0.84 + 0.14 * bp);
-          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = rgba(THERMAL.crimsonBright, 0.82 + 0.14 * bp);
+          ctx.lineWidth = 2.5;
           ctx.stroke();
           ctx.setLineDash([]);
           /* X: dark understroke + bright core */
@@ -900,8 +1261,8 @@ export class GameRenderer {
           ctx.strokeStyle = rgba(THERMAL.ink, 0.92);
           ctx.lineWidth = 7;
           ctx.stroke();
-          ctx.strokeStyle = rgba(THERMAL.white, 0.92 + 0.08 * bp);
-          ctx.lineWidth = 2.8;
+          ctx.strokeStyle = rgba(THERMAL.crimsonBright, 0.88 + 0.1 * bp);
+          ctx.lineWidth = 3;
           ctx.stroke();
         }
         ctx.restore();
@@ -927,7 +1288,7 @@ export class GameRenderer {
       ctx.lineWidth = 4.6;
       ctx.setLineDash(DASH_HOVER_INVALID);
       ctx.stroke();
-      ctx.strokeStyle = rgba(THERMAL.coolWhite, 0.82 + 0.12 * pulse);
+      ctx.strokeStyle = rgba(THERMAL.crimsonBright, 0.62 + 0.2 * pulse);
       ctx.lineWidth = 1.8;
       ctx.stroke();
       ctx.setLineDash([]);
@@ -943,7 +1304,7 @@ export class GameRenderer {
       ctx.strokeStyle = rgba(THERMAL.ink, 0.9);
       ctx.lineWidth = 6.2;
       ctx.stroke();
-      ctx.strokeStyle = rgba(THERMAL.white, 0.9);
+      ctx.strokeStyle = rgba(THERMAL.hot, 0.92);
       ctx.lineWidth = 2.4;
       ctx.stroke();
       ctx.restore();
@@ -979,7 +1340,7 @@ export class GameRenderer {
         ctx.strokeStyle = rgba(THERMAL.ink, 0.7);
         ctx.lineWidth = 3.6;
         ctx.stroke();
-        ctx.strokeStyle = rgba(THERMAL.hot, 0.62);
+        ctx.strokeStyle = rgba(THERMAL.crimsonBright, 0.6);
         ctx.lineWidth = 1.3;
         ctx.stroke();
         /* center ring + tile-axis crosshair */
@@ -988,8 +1349,8 @@ export class GameRenderer {
         ctx.strokeStyle = rgba(THERMAL.ink, 0.9);
         ctx.lineWidth = 5.6;
         ctx.stroke();
-        ctx.strokeStyle = rgba(THERMAL.white, 0.95);
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = rgba(THERMAL.crimsonBright, 0.92);
+        ctx.lineWidth = 2.1;
         ctx.stroke();
         const arm = 0.46;
         ctx.beginPath();
@@ -1012,7 +1373,7 @@ export class GameRenderer {
         ctx.fill();
         ctx.beginPath();
         ctx.arc(ccx, ccy, Math.max(1.4, proj.tilePx * 0.04), 0, Math.PI * 2);
-        ctx.fillStyle = rgba(THERMAL.white, 0.98);
+        ctx.fillStyle = rgba(THERMAL.crimsonBright, 0.98);
         ctx.fill();
         ctx.restore();
       }
@@ -1100,6 +1461,8 @@ export class GameRenderer {
     const entries = this.activeEntries;
     entries.length = 0;
     const selected = overlay?.selected ?? null;
+    const hover = overlay?.hoverCell ?? null;
+    const hoverPrep = state.phase === 'prep' && !!hover && isInsideCell(hover.x, hover.y);
 
     /* Base. */
     const baseSort = this.structures.getBaseSortY(proj);
@@ -1167,8 +1530,9 @@ export class GameRenderer {
     charCmd.glowCtx = glowCtx;
     charCmd.time = time;
     charCmd.dt = dt;
-    charCmd.tilePx = proj.tilePx * 0.96;
+    charCmd.tilePx = proj.tilePx * DEFENDER_TILE_MULT;
     charCmd.reducedMotion = !!effects.reducedMotion;
+    charCmd.actorScale = ACTOR_SCALE;
 
     for (let i = 0; i < entries.length; i += 1) {
       const entry = entries[i];
@@ -1181,19 +1545,33 @@ export class GameRenderer {
           const b = entry.barricade;
           if (!b) break;
           const isSel = !!selected && selected.kind === 'barricade' && selected.id === b.id;
-          this.structures.drawBarricade(env, b, state, isSel ? this.optsSelected : this.optsNormal);
+          const isHover = hoverPrep && hover !== null && b.cell.x === hover.x && b.cell.y === hover.y;
+          this.structures.drawBarricade(
+            env,
+            b,
+            state,
+            isSel ? this.optsSelected : isHover ? this.optsHovered : this.optsNormal,
+          );
           break;
         }
         case 'tower': {
           const tw = entry.tower;
           if (!tw) break;
           const isSel = !!selected && selected.kind === 'tower' && selected.id === tw.id;
-          this.structures.drawTower(env, tw, state, isSel ? this.optsSelected : this.optsNormal);
+          const isHover = hoverPrep && hover !== null && tw.cell.x === hover.x && tw.cell.y === hover.y;
+          this.structures.drawTower(
+            env,
+            tw,
+            state,
+            isSel ? this.optsSelected : isHover ? this.optsHovered : this.optsNormal,
+          );
           break;
         }
         case 'enemy': {
           const e = entry.enemy;
           if (!e) break;
+          /* Concept feed: gameplay infected read larger (FB-31 cluster area). */
+          charCmd.tilePx = proj.tilePx * ENEMY_TILE_MULT;
           this.characters.drawEnemy(charCmd, e, state);
           break;
         }
@@ -1201,6 +1579,7 @@ export class GameRenderer {
           const slot = entry.slot;
           const anchor = DEFENDER_ANCHORS[slot];
           if (!anchor) break;
+          charCmd.tilePx = proj.tilePx * DEFENDER_TILE_MULT;
           const aim = this.aimHas[slot] ? this.aimPoints[slot] : null;
           this.characters.drawDefender(charCmd, slot, anchor, aim, this.fireFlash[slot]);
           break;

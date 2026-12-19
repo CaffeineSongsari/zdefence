@@ -5,6 +5,7 @@
  *
  * Usage: node tests/qa/r4/check-static.mjs
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -35,6 +36,32 @@ function probe(name, detail) {
 
 const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
 const exists = (rel) => fs.existsSync(path.join(root, rel));
+const sha256Hex = (buf) => crypto.createHash('sha256').update(buf).digest('hex').toUpperCase();
+function jpegDimensions(buf) {
+  let i = 2;
+  while (i + 3 < buf.length) {
+    if (buf[i] !== 0xff) {
+      i += 1;
+      continue;
+    }
+    let marker = buf[i + 1];
+    while (marker === 0xff && i + 2 < buf.length) {
+      i += 1;
+      marker = buf[i + 1];
+    }
+    i += 2;
+    if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (i + 2 > buf.length) break;
+    const len = buf.readUInt16BE(i);
+    const isSof = [0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker);
+    if (isSof && i + 7 <= buf.length) {
+      return { height: buf.readUInt16BE(i + 3), width: buf.readUInt16BE(i + 5) };
+    }
+    if (len < 2) break;
+    i += len;
+  }
+  return null;
+}
 
 console.log('== R4 static: package / lockfile ==');
 const pkg = JSON.parse(read('package.json'));
@@ -138,7 +165,10 @@ check('README shows GitHub Pages Settings -> Pages -> Source: GitHub Actions', /
 check('README documents deploy.yml order and base ./', /npm ci/.test(readme) && /deploy-pages/.test(readme) && /base:\s*'\.\/'/.test(readme));
 check('README lists controls Enter/Space/F/Q/E/1~4/5/Esc', ['`Enter`', '`Space`', '`F`', '`Q`', '`E`', '`1`', '`4`', '`5`', '`Esc`'].every((k) => readme.includes(k)));
 check('README documents save keys and prep-only autosave', readme.includes('zdefence.save.v1') && readme.includes('zdefence.meta.v1') && readme.includes('zdefence.settings.v1') && readme.includes('정비 단계에서만'));
-check('README mentions no external assets/network calls (matches bundle scan)', /외부 이미지\/음원\/웹폰트\/네트워크 호출/.test(readme));
+check(
+  'README mentions no external assets/network calls (matches bundle scan)',
+  readme.includes('외부 이미지·폰트·오디오·네트워크 호출을 사용하지 않습니다'),
+);
 const readmeNodeLine = readme.split(/\r?\n/).find((l) => /Node\.js/.test(l)) ?? '';
 const claimsNode20 = /20\.19\+/.test(readmeNodeLine);
 const claimsNode22 = /22\.12\+/.test(readmeNodeLine);
@@ -177,6 +207,70 @@ check(
   exists('tests/e2e/run-keyboard-e2e.mjs') &&
     readme.includes('run-keyboard-e2e.mjs') &&
     read('tests/e2e/README.md').includes('run-keyboard-e2e.mjs'),
+);
+check(
+  'README concept redesign section documents pod feed / 38 showcase / actorScale 1.3 / reticle / telemetry / crimson / feed soundscape',
+  readme.includes('열영상 포드 피드') &&
+    readme.includes('38개체') &&
+    readme.includes('actorScale') &&
+    readme.includes('레티클') &&
+    readme.includes('.telemetry') &&
+    readme.includes('#e23a52') &&
+    readme.includes('피드 사운드스케이프') &&
+    readme.includes('.feed-frame') &&
+    readme.includes('.feed-fx'),
+);
+check(
+  'README wave density updated (wave 1 13, wave 12 64, group spawn 0.04s) with no stale 10-enemy wave 1 claim',
+  readme.includes('1웨이브 13명') &&
+    readme.includes('12웨이브 64개체') &&
+    readme.includes('0.04초') &&
+    !/1웨이브[^\n]{0,30}10명/.test(readme),
+);
+check(
+  'README screenshot/reference links point to existing concept assets',
+  exists('docs/concept/reference.png') &&
+    exists('docs/concept/screenshots/title-1280x720.jpg') &&
+    exists('docs/concept/screenshots/combat-1280x720.jpg') &&
+    readme.includes('docs/concept/screenshots/title-1280x720.jpg') &&
+    readme.includes('docs/concept/screenshots/combat-1280x720.jpg') &&
+    readme.includes('docs/concept/reference.png') &&
+    readme.includes('docs/CONCEPT-REDESIGN.md'),
+);
+const expectedShots = [
+  { file: 'docs/concept/screenshots/title-1280x720.jpg', bytes: 205095, width: 1280, height: 720, sha256: '84E47A0A173EFB6486C59B12132E6AF2E6FDF136CB837C769176B43A4517E243' },
+  { file: 'docs/concept/screenshots/combat-1280x720.jpg', bytes: 167783, width: 1280, height: 720, sha256: '980C953A46E950743048EF3907BBCCD1DC48428EA9E305D789FB597714F16865' },
+];
+const shotFacts = expectedShots.map((spec) => {
+  const buf = fs.readFileSync(path.join(root, spec.file));
+  const dims = jpegDimensions(buf);
+  const sha256 = sha256Hex(buf);
+  return {
+    file: spec.file,
+    bytes: buf.length,
+    dims,
+    sha256,
+    ok: buf.length === spec.bytes && !!dims && dims.width === spec.width && dims.height === spec.height && sha256 === spec.sha256,
+  };
+});
+check(
+  'FB-38 README screenshots pinned: exact SHA-256, byte size and 1280x720 JPEG dimensions (latest title/combat captures)',
+  shotFacts.every((s) => s.ok),
+  shotFacts,
+);
+const readmeImages = [...readme.matchAll(/!\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]);
+check(
+  'README embeds only the two current concept screenshots (no stale capture links)',
+  readmeImages.length === 2 &&
+    readmeImages[0] === 'docs/concept/screenshots/title-1280x720.jpg' &&
+    readmeImages[1] === 'docs/concept/screenshots/combat-1280x720.jpg',
+  readmeImages,
+);
+check(
+  'README documents all three E2E scripts (main, keyboard, production global gate)',
+  readme.includes('run-e2e.mjs') &&
+    readme.includes('run-keyboard-e2e.mjs') &&
+    readme.includes('check-prod-globals.mjs'),
 );
 
 console.log('== R4 static: source hygiene ==');
@@ -247,19 +341,140 @@ check(
     /compressor\.threshold\.value\s*=\s*COMPRESSOR_THRESHOLD/.test(coreText),
 );
 check(
-  'AUDIO-REFERENCE documents the new compressor policy, headroom model and 124/124 test result',
+  'AUDIO-REFERENCE documents the compressor policy, headroom model and 152/152 test result',
   audioDoc.includes('−3 dBFS') &&
     audioDoc.includes('4:1') &&
     audioDoc.includes('100 ms') &&
     audioDoc.includes('mixHeadroom.test.ts') &&
-    audioDoc.includes('124/124'),
+    audioDoc.includes('152/152'),
 );
-const audioTestCounts = ['planMetrics.test.ts', 'gunPlan.test.ts', 'mixHeadroom.test.ts', 'audio.test.ts', 'core.test.ts'].map((f) => ({
+check(
+  'AUDIO-REFERENCE §5 documents the 12-layer pod-feed soundscape (swarm/static/sweep/boss siren/UI stingers/headroom)',
+  audioDoc.includes('AMBIENCE_LAYER_NAMES') &&
+    audioDoc.includes('12레이어') &&
+    audioDoc.includes('SWARM_LAYER_MAX') &&
+    audioDoc.includes('0.1675') &&
+    audioDoc.includes('0.1345') &&
+    audioDoc.includes('soundscape.test.ts') &&
+    audioDoc.includes('스팅어') &&
+    audioDoc.includes('실청취'),
+);
+check(
+  'core.ts defines 12 ambience layers in fixed order + SWARM_LAYER_MAX 0.075',
+  /export const AMBIENCE_LAYER_NAMES = \[([\s\S]*?)\] as const/.test(coreText) &&
+    (() => {
+      const m = /export const AMBIENCE_LAYER_NAMES = \[([\s\S]*?)\] as const/.exec(coreText);
+      const names = m ? [...m[1].matchAll(/'([a-z]+)'/g)].map((x) => x[1]) : [];
+      return names.length === 12 && names.join(',') === 'drone,wind,hum,boss,heartbeat,tinnitus,alarm,buzz,static,motor,sweep,swarm';
+    })() &&
+    /export const SWARM_LAYER_MAX = 0\.075\b/.test(coreText),
+);
+check(
+  'FB-30 corrected audio headroom numbers in AUDIO-REFERENCE (0.184214/0.187/0.530346/0.538536/0.539901; stale 0.224 absent)',
+  audioDoc.includes('0.184214') &&
+    audioDoc.includes('0.187') &&
+    audioDoc.includes('0.184') &&
+    audioDoc.includes('0.530346') &&
+    audioDoc.includes('0.538536') &&
+    audioDoc.includes('0.539901') &&
+    audioDoc.includes('0.530') &&
+    audioDoc.includes('0.539') &&
+    audioDoc.includes('0.540') &&
+    audioDoc.includes('0.106575') &&
+    audioDoc.includes('0.114765') &&
+    audioDoc.includes('0.11613') &&
+    audioDoc.includes('0.1675') &&
+    audioDoc.includes('0.1345') &&
+    !audioDoc.includes('0.224'),
+);
+console.log('== R4 static: concept redesign integration / assets ==');
+const rendererText = read('src/render/renderer.ts');
+const showcaseText = read('src/render/showcase.ts');
+const overlayText = read('src/integration/overlay.ts');
+const appText = read('src/app.ts');
+const hudText = read('src/ui/hud.ts');
+const conceptBaseCss = read('src/ui/concept-base.css');
+const conceptCssNoComments = conceptBaseCss.replace(/\/\*[\s\S]*?\*\//g, '');
+const cornerCss = /\.feed-frame__corner\s*\{([^}]*)\}/.exec(conceptCssNoComments)?.[1] ?? '';
+const narrowIdx = conceptCssNoComments.indexOf('@media (min-width: 901px) and (max-width: 1200px)');
+const narrowCss = narrowIdx >= 0 ? conceptCssNoComments.slice(narrowIdx, narrowIdx + 700) : '';
+check(
+  'latest UI CSS: 14px letterbox bars with 20x12 inset-1px corners; 901-1200 hides mid telemetry & lifts bottom-left ticker; compact 320px title column',
+  /\.feed-frame__bar\s*\{[^}]*height:\s*14px/.test(conceptCssNoComments) &&
+    /width:\s*20px/.test(cornerCss) &&
+    /height:\s*12px/.test(cornerCss) &&
+    /pointer-events:\s*none/.test(cornerCss) &&
+    narrowIdx >= 0 &&
+    narrowCss.includes('.telemetry__block--lm') &&
+    narrowCss.includes('.telemetry__block--rm') &&
+    /display:\s*none/.test(narrowCss) &&
+    narrowCss.includes('bottom: calc(var(--dock-h, 106px) + 46px)') &&
+    /\.title-screen__inner\s*\{[^}]*width:\s*min\(320px, 88vw\)/.test(conceptCssNoComments),
+);
+check(
+  'concept overlay: OverlayModel + App set attractMode only on title and clear gameplay fields during attract',
+  /attractMode\?: boolean/.test(overlayText) &&
+    /const attract = input\.attractMode === true/.test(overlayText) &&
+    /attractMode: attract/.test(overlayText) &&
+    /const title = this\.ui\.screen === 'title'/.test(appText) &&
+    /interactive: this\.ui\.screen === 'playing',\s*attractMode: title/.test(appText),
+);
+check(
+  'concept showcase/reticle: 38-actor deterministic showcase (actorScale 1.3) + top-layer reticle stage',
+  /SHOWCASE_COUNT = 38/.test(showcaseText) &&
+    /ACTOR_SCALE = 1\.3/.test(showcaseText) &&
+    /createShowcaseHorde/.test(showcaseText) &&
+    /resetShowcaseHorde/.test(showcaseText) &&
+    /createSyntheticState/.test(showcaseText) &&
+    exists('src/render/reticle.ts') &&
+    /drawReticleStage\(/.test(rendererText) &&
+    /attract \? this\.showcase\.state : state/.test(rendererText),
+);
+check(
+  'concept title→play→title transition resets characters/FX/showcase and reticle lock on attract change',
+  /this\.wasAttract !== attract/.test(rendererText) &&
+    /this\.characters\.reset\(\)/.test(rendererText) &&
+    /this\.fx\.reset\(\)/.test(rendererText) &&
+    /if \(attract\) resetShowcaseHorde\(this\.showcase\)/.test(rendererText) &&
+    /this\.lockEnemyId = null/.test(rendererText) &&
+    /this\.wasAttract = attract/.test(rendererText),
+);
+check(
+  'concept DOM telemetry hidden on title via .ui-shell[data-screen="title"] CSS; HUD writes data-screen',
+  /ui-shell\[data-screen="title"\]\s+\.telemetry\s*\{[^}]*display:\s*none/.test(conceptBaseCss) &&
+    /this\.shell\.dataset\.screen = screen/.test(hudText) &&
+    /this\.hudLayer\.hidden = screen !== 'playing'/.test(hudText),
+);
+check(
+  'concept feed frame/FX decorative layers created and appended in HUD shell',
+  exists('src/ui/frame.ts') &&
+    /createFeedFrame/.test(hudText) &&
+    /createFeedFx/.test(hudText) &&
+    /this\.feedFx/.test(hudText) &&
+    /this\.feedFrame/.test(hudText) &&
+    /aria-hidden/.test(read('src/ui/frame.ts')),
+);
+check(
+  'concept assets exist and are non-trivial (reference.png + title/combat 1280x720 screenshots)',
+  ['docs/concept/reference.png', 'docs/concept/screenshots/title-1280x720.jpg', 'docs/concept/screenshots/combat-1280x720.jpg'].every(
+    (f) => exists(f) && fs.statSync(path.join(root, f)).size > 50000,
+  ),
+  ['docs/concept/reference.png', 'docs/concept/screenshots/title-1280x720.jpg', 'docs/concept/screenshots/combat-1280x720.jpg'].map((f) => ({ f, exists: exists(f), size: exists(f) ? fs.statSync(path.join(root, f)).size : 0 })),
+);
+check(
+  'docs/CONCEPT-REDESIGN.md present (concept brief) and docs/STATUS.md mentions concept redesign round',
+  read('docs/CONCEPT-REDESIGN.md').length > 2000 && /컨셉|개편|재설계/.test(read('docs/STATUS.md')),
+);
+const audioTestCounts = ['planMetrics.test.ts', 'gunPlan.test.ts', 'mixHeadroom.test.ts', 'audio.test.ts', 'core.test.ts', 'soundscape.test.ts'].map((f) => ({
   file: f,
   tests: (read(`tests/audio/${f}`).match(/\bit\s*\(/g) ?? []).length,
 }));
 const audioTestTotal = audioTestCounts.reduce((a, b) => a + b.tests, 0);
-check('audio test files total 124 tests (27+26+8+30+33)', audioTestTotal === 124, { total: audioTestTotal, audioTestCounts });
+check(
+  'audio test files total 152 tests (27+26+9+35+33+22)',
+  audioTestTotal === 152 && JSON.stringify(audioTestCounts.map((x) => x.tests)) === '[27,26,9,35,33,22]',
+  { total: audioTestTotal, audioTestCounts },
+);
 
 console.log('\n============================================================');
 console.log(`STATIC SUMMARY: checks ${passed + failed}, passed ${passed}, failed ${failed}; probes ${probes.length}`);

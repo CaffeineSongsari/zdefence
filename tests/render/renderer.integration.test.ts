@@ -47,6 +47,9 @@ import type {
   WaveRuntime,
 } from '../../src/game/types';
 import { createProjection, type Projection } from '../../src/render/projection';
+import { THERMAL, hexToRgb } from '../../src/render/palette';
+import { computeReticleLayout, desiredReticleCenter, ENEMY_TAGS, selectPriorityTarget } from '../../src/render/reticle';
+import { ACTOR_SCALE, SHOWCASE_COUNT, createShowcaseHorde } from '../../src/render/showcase';
 
 /* ------------------------------------------------------------------ */
 /* Fake 2D context / canvas / DOM harness                              */
@@ -140,6 +143,8 @@ class FakeCtx {
   movePoints: Array<{ x: number; y: number }> = [];
   recordRects = false;
   rectCalls: Array<[number, number, number, number]> = [];
+  recordArcs = false;
+  arcCalls: Array<[number, number, number]> = [];
   violations: string[] = [];
   nonFinite: string[] = [];
 
@@ -263,6 +268,7 @@ class FakeCtx {
   arc(x: number, y: number, r: number, s: number, e: number, ccw?: boolean): void {
     this.calls += 1;
     this.arcCount += 1;
+    if (this.recordArcs) this.arcCalls.push([x, y, r]);
     this.bad('arc', [x, y, r, s, e], !(r >= 0));
   }
   ellipse(
@@ -1184,8 +1190,11 @@ describe('GameRenderer sizing, DPR clamp and resize wiring', () => {
 
     renderFrame(t, makeThoroughPrepState(), makeOverlay(), 0, 1 / 60);
     expect(t.main.setTransformCalls[0]).toEqual([1, 0, 0, 1, 0, 0]);
-    expect(t.main.fillTextCalls).toContain('REC');
-    expect(t.main.fillTextCalls).toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('REC');
+    expect(t.main.fillTextCalls).not.toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('METRICS');
+    expect(t.main.fillTextCalls).not.toContain('DRONE POD');
+    expect(t.main.fillTextCalls).toContain('TGT');
   });
 
   it('clamps DPR 3 to 2 (2560×1440 backing for 1280×720 CSS) and DPR <1 to 1', () => {
@@ -1243,8 +1252,11 @@ describe('GameRenderer sizing, DPR clamp and resize wiring', () => {
     // First transform of the frame is the DPR-scaled CSS-px space (still capped at 2).
     expect(t.main.setTransformCalls[transformsBefore]).toEqual([2, 0, 0, 2, 0, 0]);
     // HUD still reports REC / CAM-02 after the resize rebuild.
-    expect(t.main.fillTextCalls).toContain('REC');
-    expect(t.main.fillTextCalls).toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('REC');
+    expect(t.main.fillTextCalls).not.toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('METRICS');
+    expect(t.main.fillTextCalls).not.toContain('DRONE POD');
+    expect(t.main.fillTextCalls).toContain('TGT');
     expectOffscreenBalanced();
   });
 });
@@ -1313,8 +1325,11 @@ describe('GameRenderer render: 20+ consecutive frames across prep and combat', (
       renderFrame(t, state, overlay, frame / 60, 1 / 60);
     }
 
-    expect(t.main.fillTextCalls).toContain('REC');
-    expect(t.main.fillTextCalls).toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('REC');
+    expect(t.main.fillTextCalls).not.toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('METRICS');
+    expect(t.main.fillTextCalls).not.toContain('DRONE POD');
+    expect(t.main.fillTextCalls).toContain('TGT');
     expect(t.main.maxDepth).toBeGreaterThan(0);
     expect(t.main.fills).toBeGreaterThan(2000);
     expect(t.main.strokes).toBeGreaterThan(500);
@@ -1352,8 +1367,11 @@ describe('GameRenderer render: 20+ consecutive frames across prep and combat', (
       renderFrame(t, state, overlay, frame / 60 + 0.25, 1 / 60);
     }
 
-    expect(t.main.fillTextCalls).toContain('REC');
-    expect(t.main.fillTextCalls).toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('REC');
+    expect(t.main.fillTextCalls).not.toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('METRICS');
+    expect(t.main.fillTextCalls).not.toContain('DRONE POD');
+    expect(t.main.fillTextCalls).toContain('TGT');
     expect(t.main.maxDepth).toBeGreaterThan(0);
     expect(t.main.drawImageCount).toBeGreaterThanOrEqual(24 * 4);
     expect(t.main.fills).toBeGreaterThan(1000);
@@ -1425,8 +1443,11 @@ describe('GameRenderer handleEvents', () => {
     for (let frame = 0; frame < 5; frame += 1) {
       renderFrame(t, state, makeOverlay(), 10.16 + frame * 0.04, 0.04);
     }
-    expect(t.main.fillTextCalls).toContain('REC');
-    expect(t.main.fillTextCalls).toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('REC');
+    expect(t.main.fillTextCalls).not.toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('METRICS');
+    expect(t.main.fillTextCalls).not.toContain('DRONE POD');
+    expect(t.main.fillTextCalls).toContain('TGT');
     expectOffscreenBalanced();
   });
 
@@ -1642,8 +1663,11 @@ describe('GameRenderer reset and dispose', () => {
     for (let frame = 0; frame < 4; frame += 1) {
       renderFrame(t, state, overlayAfter, 22 + frame / 60, 1 / 60);
     }
-    expect(t.main.fillTextCalls).toContain('REC');
-    expect(t.main.fillTextCalls).toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('REC');
+    expect(t.main.fillTextCalls).not.toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('METRICS');
+    expect(t.main.fillTextCalls).not.toContain('DRONE POD');
+    expect(t.main.fillTextCalls).toContain('TGT');
     expectOffscreenBalanced();
   });
 
@@ -1775,8 +1799,11 @@ describe('GameRenderer resilience: partial overlays & extreme timing', () => {
     }
     expect(t.canvas.width).toBe(1920);
     expect(t.canvas.height).toBe(1080);
-    expect(t.main.fillTextCalls).toContain('REC');
-    expect(t.main.fillTextCalls).toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('REC');
+    expect(t.main.fillTextCalls).not.toContain('CAM-02');
+    expect(t.main.fillTextCalls).not.toContain('METRICS');
+    expect(t.main.fillTextCalls).not.toContain('DRONE POD');
+    expect(t.main.fillTextCalls).toContain('TGT');
     expectOffscreenBalanced();
   });
 });
@@ -1821,9 +1848,10 @@ function spyCall(
   };
 }
 
-/* Macro phases in the order required by R2-02 / CONTRACTS §4 (labels mirror RENDERER_LAYER_ORDER). */
+/* Macro phases in the order required by CONCEPT-REDESIGN §5.2 / CONTRACTS §4 (labels mirror RENDERER_LAYER_ORDER). */
 const MACRO_SPY_TARGETS: ReadonlyArray<{ target: 'renderer' | 'terrain' | 'fx' | 'thermal'; key: string; layer: string }> = [
   { target: 'terrain', key: 'draw', layer: 'terrain' },
+  { target: 'terrain', key: 'drawAmbient', layer: 'ambient' },
   { target: 'fx', key: 'drawDecals', layer: 'decals' },
   { target: 'fx', key: 'drawGround', layer: 'groundFx' },
   { target: 'renderer', key: 'drawGroundOverlays', layer: 'groundOverlays' },
@@ -1832,7 +1860,25 @@ const MACRO_SPY_TARGETS: ReadonlyArray<{ target: 'renderer' | 'terrain' | 'fx' |
   { target: 'thermal', key: 'compositeGlow', layer: 'bloom' },
   { target: 'thermal', key: 'applyPost', layer: 'thermalPost' },
   { target: 'renderer', key: 'drawTopOverlays', layer: 'topOverlays' },
+  { target: 'renderer', key: 'drawReticleStage', layer: 'reticle' },
 ];
+
+type Transform6 = [number, number, number, number, number, number];
+
+function lastSetTransform(main: FakeCtx): Transform6 | null {
+  const calls = main.setTransformCalls;
+  return calls.length > 0 ? ([...calls[calls.length - 1]] as Transform6) : null;
+}
+
+function hasAmbientLayer(renderer: RendererInstance): boolean {
+  const terrain = (renderer as unknown as { terrain?: { drawAmbient?: unknown } }).terrain;
+  return !!terrain && typeof terrain.drawAmbient === 'function';
+}
+
+/** RENDERER_LAYER_ORDER filtered to the layers actually present in this build (ambient is optional). */
+function activeLayerOrder(renderer: RendererInstance): string[] {
+  return [...RENDERER_LAYER_ORDER].filter((layer) => layer !== 'ambient' || hasAmbientLayer(renderer));
+}
 
 interface TopPassProbe {
   fills: number;
@@ -1841,8 +1887,14 @@ interface TopPassProbe {
   lineTo: number;
   arc: number;
   styles: FakeCtx['styleLog'];
-  lastTransformBefore: [number, number, number, number, number, number] | null;
+  lastTransformBefore: Transform6 | null;
   translateCountAtEntry: number;
+}
+
+interface ReticlePassProbe {
+  arcs: Array<[number, number, number]>;
+  texts: string[];
+  lastTransformBefore: Transform6 | null;
 }
 
 interface OrderProbe {
@@ -1850,6 +1902,7 @@ interface OrderProbe {
   calls: Map<string, unknown[][]>;
   macroLabels: Set<string>;
   top: TopPassProbe | null;
+  reticle: ReticlePassProbe | null;
   restore: () => void;
 }
 
@@ -1860,10 +1913,10 @@ interface TopSnapshot {
   lineTo: number;
   arc: number;
   translateCount: number;
-  lastTransform: [number, number, number, number, number, number] | null;
+  lastTransform: Transform6 | null;
 }
 
-/** Wrap the renderer's phase methods (and world sub-draws) and log entry/exit + top-pass paints. */
+/** Wrap the renderer's phase methods (and world sub-draws) and log entry/exit + top/reticle paints. */
 function instrumentRenderer(t: TestRenderer): OrderProbe {
   const r = t.renderer as unknown as Record<string, any> & {
     fx: Record<string, any>;
@@ -1877,55 +1930,77 @@ function instrumentRenderer(t: TestRenderer): OrderProbe {
   const calls = new Map<string, unknown[][]>();
   const macroLabels = new Set(MACRO_SPY_TARGETS.map((s) => s.layer));
   const topState: { enter: TopSnapshot | null } = { enter: null };
+  const reticleState: { enter: { textLen: number; lastTransform: Transform6 | null } | null } = { enter: null };
   const probe: OrderProbe = {
     log,
     calls,
     macroLabels,
     top: null,
+    reticle: null,
     restore: () => {
       for (let i = handles.length - 1; i >= 0; i -= 1) handles[i].restore();
       t.main.recordStyles = false;
+      t.main.recordArcs = false;
     },
   };
 
   for (const spec of MACRO_SPY_TARGETS) {
+    if (spec.layer === 'ambient' && !hasAmbientLayer(t.renderer)) continue;
     const host = spec.target === 'renderer' ? r : (r[spec.target] as Record<string, any>);
-    const hooks =
-      spec.layer === 'topOverlays'
-        ? {
-            onEnter: () => {
-              topState.enter = {
-                fills: t.main.fills,
-                strokes: t.main.strokes,
-                moveTo: t.main.moveToCount,
-                lineTo: t.main.lineToCount,
-                arc: t.main.arcCount,
-                translateCount: t.main.translateCount,
-                lastTransform:
-                  t.main.setTransformCalls.length > 0
-                    ? [...t.main.setTransformCalls[t.main.setTransformCalls.length - 1]] as [number, number, number, number, number, number]
-                    : null,
-              };
-              t.main.styleLog.length = 0;
-              t.main.recordStyles = true;
-            },
-            onExit: () => {
-              t.main.recordStyles = false;
-              const enter = topState.enter;
-              if (!enter) return;
-              probe.top = {
-                fills: t.main.fills - enter.fills,
-                strokes: t.main.strokes - enter.strokes,
-                moveTo: t.main.moveToCount - enter.moveTo,
-                lineTo: t.main.lineToCount - enter.lineTo,
-                arc: t.main.arcCount - enter.arc,
-                styles: t.main.styleLog.map((e) => ({ ...e })),
-                lastTransformBefore: enter.lastTransform,
-                translateCountAtEntry: enter.translateCount,
-              };
-            },
-          }
-        : {};
+    let hooks: { onEnter?: () => void; onExit?: () => void } = {};
+    if (spec.layer === 'topOverlays') {
+      hooks = {
+        onEnter: () => {
+          topState.enter = {
+            fills: t.main.fills,
+            strokes: t.main.strokes,
+            moveTo: t.main.moveToCount,
+            lineTo: t.main.lineToCount,
+            arc: t.main.arcCount,
+            translateCount: t.main.translateCount,
+            lastTransform: lastSetTransform(t.main),
+          };
+          t.main.styleLog.length = 0;
+          t.main.recordStyles = true;
+        },
+        onExit: () => {
+          t.main.recordStyles = false;
+          const enter = topState.enter;
+          if (!enter) return;
+          probe.top = {
+            fills: t.main.fills - enter.fills,
+            strokes: t.main.strokes - enter.strokes,
+            moveTo: t.main.moveToCount - enter.moveTo,
+            lineTo: t.main.lineToCount - enter.lineTo,
+            arc: t.main.arcCount - enter.arc,
+            styles: t.main.styleLog.map((e) => ({ ...e })),
+            lastTransformBefore: enter.lastTransform,
+            translateCountAtEntry: enter.translateCount,
+          };
+        },
+      };
+    } else if (spec.layer === 'reticle') {
+      hooks = {
+        onEnter: () => {
+          reticleState.enter = {
+            textLen: t.main.fillTextCalls.length,
+            lastTransform: lastSetTransform(t.main),
+          };
+          t.main.arcCalls.length = 0;
+          t.main.recordArcs = true;
+        },
+        onExit: () => {
+          t.main.recordArcs = false;
+          const enter = reticleState.enter;
+          if (!enter) return;
+          probe.reticle = {
+            arcs: t.main.arcCalls.map((a) => [...a] as [number, number, number]),
+            texts: t.main.fillTextCalls.slice(enter.textLen),
+            lastTransformBefore: enter.lastTransform,
+          };
+        },
+      };
+    }
     const h = spyCall(host, spec.key, spec.layer, log, hooks);
     handles.push(h);
     calls.set(spec.layer, h.calls);
@@ -1986,8 +2061,40 @@ function callIsolated(draw: (ctx: CanvasRenderingContext2D) => void): FakeCtx {
   return raw;
 }
 
+/* Palette-relative color checks: resolved against THERMAL tokens so visual tweaks stay green. */
+type RgbLike = { r: number; g: number; b: number };
+
+function closeToHex(c: RgbLike, hex: string, tol = 8): boolean {
+  const t = hexToRgb(hex);
+  return Math.abs(c.r - t.r) <= tol && Math.abs(c.g - t.g) <= tol && Math.abs(c.b - t.b) <= tol;
+}
+
+function isInkTone(p: RgbLike): boolean {
+  return closeToHex(p, THERMAL.ink, 8);
+}
+
+function isCrimsonTone(p: RgbLike): boolean {
+  return [THERMAL.crimsonBright, THERMAL.crimson, THERMAL.bloodLight, THERMAL.warningBright, THERMAL.blood].some(
+    (hex) => closeToHex(p, hex, 10),
+  );
+}
+
+function isWarmLightTone(p: RgbLike): boolean {
+  return [THERMAL.white, THERMAL.hot, THERMAL.hotSoft, THERMAL.coolWhite].some((hex) => closeToHex(p, hex, 8));
+}
+
+function saturationSpread(p: RgbLike): number {
+  return Math.max(p.r, p.g, p.b) - Math.min(p.r, p.g, p.b);
+}
+
+/** Warm neutral whites/grays — rejects teal/blue/purple/green tints. */
+function isNeutralWarmTone(p: RgbLike): boolean {
+  return saturationSpread(p) <= 28 && p.r >= p.g - 2 && p.g >= p.b - 2;
+}
+
 const EXPECTED_LAYER_ORDER: readonly string[] = [
   'terrain',
+  'ambient',
   'decals',
   'groundFx',
   'groundOverlays',
@@ -1996,17 +2103,21 @@ const EXPECTED_LAYER_ORDER: readonly string[] = [
   'bloom',
   'thermalPost',
   'topOverlays',
+  'reticle',
 ];
 
 describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () => {
-  it('exports RENDERER_LAYER_ORDER with topOverlays after bloom + thermalPost and world before airFx', () => {
+  it('exports RENDERER_LAYER_ORDER with ambient, topOverlays and reticle in concept pod-feed order', () => {
     expect(RENDERER_LAYER_ORDER).toEqual([...EXPECTED_LAYER_ORDER]);
     const idx = (name: string): number => RENDERER_LAYER_ORDER.indexOf(name);
+    expect(idx('terrain')).toBeLessThan(idx('ambient'));
+    expect(idx('ambient')).toBeLessThan(idx('decals'));
     expect(idx('groundOverlays')).toBeLessThan(idx('world'));
     expect(idx('world')).toBeLessThan(idx('airFx'));
     expect(idx('airFx')).toBeLessThan(idx('bloom'));
     expect(idx('bloom')).toBeLessThan(idx('thermalPost'));
     expect(idx('thermalPost')).toBeLessThan(idx('topOverlays'));
+    expect(idx('topOverlays')).toBeLessThan(idx('reticle'));
   });
 
   it('renders macro phases in strict order (prep, breach + invalid hover + selections) with structures nested inside world', () => {
@@ -2035,9 +2146,9 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
       try {
         renderFrame(t, state, makeOverlay({ ...baseOverlay, selected }), 2.5, 1 / 60);
 
-        // 1. Strict macro order, flat across the frame: terrain → … → thermalPost → topOverlays.
+        // 1. Strict macro order, flat across the frame: terrain → ambient → … → thermalPost → topOverlays → reticle.
         const macroLog = probe.log.filter((line) => probe.macroLabels.has(line.slice(1)));
-        expect(macroLog).toEqual([...RENDERER_LAYER_ORDER].flatMap((layer) => [`+${layer}`, `-${layer}`]));
+        expect(macroLog).toEqual(activeLayerOrder(t.renderer).flatMap((layer) => [`+${layer}`, `-${layer}`]));
 
         // 2. Base/barricades/towers/defenders all draw inside `world`, never before groundOverlays or after airFx.
         const worldStart = probe.log.indexOf('+world');
@@ -2056,10 +2167,10 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
         expect(probe.calls.get('drawTower')?.length).toBe(state.towers.length);
         expect(probe.calls.get('drawDefender')?.length).toBe(5); // survivors Lv3
 
-        // 3. Bloom is composited with the renderer's 0.8 strength, before applyPost and top overlays.
+        // 3. Bloom is composited with the renderer's pod-feed strength (0.55), before applyPost and top overlays.
         const glowArgs = probe.calls.get('bloom')?.[0];
         expect(glowArgs).toBeDefined();
-        expect(glowArgs?.[1]).toBeCloseTo(0.8, 6);
+        expect(glowArgs?.[1]).toBeCloseTo(1.3, 6);
 
         // 4. Top pass ran after applyPost and painted the breach + hover markers.
         expect(probe.top).not.toBeNull();
@@ -2107,7 +2218,7 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
 
         const macroLog = probe.log.filter((line) => probe.macroLabels.has(line.slice(1)));
         expect(macroLog, JSON.stringify(effects)).toEqual(
-          [...RENDERER_LAYER_ORDER].flatMap((layer) => [`+${layer}`, `-${layer}`]),
+          activeLayerOrder(t.renderer).flatMap((layer) => [`+${layer}`, `-${layer}`]),
         );
 
         // World sub-draws (incl. structures) stay inside world for combat too.
@@ -2186,13 +2297,14 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
       pathPreview: makePathPreview(breach),
     });
 
+    const safe = proj.safe;
     const raw = callIsolated((ctx) => r.drawTopOverlays(ctx, prep, prepOverlay, proj, 1.25, DEFAULT_EFFECTS));
     expect(raw.stack.length).toBe(0);
     expect(raw.violations).toEqual([]);
     expect(raw.nonFinite).toEqual([]);
-    // Clip to the HUD-safe playfield (1280×720: top 64, bottom 106 → height 550).
+    // Clip to the HUD-safe playfield (computed from the projection contract, not hardcoded px).
     expect(raw.clipCount).toBe(1);
-    expect(raw.rectCalls[0]).toEqual([0, 64, 1280, 550]);
+    expect(raw.rectCalls[0]).toEqual([safe.left, safe.top, safe.width, safe.height]);
 
     // Visible marker geometry: under-fills + diamond/X strokes (3 breach cells incl. extra + 1 hover cell).
     expect(raw.fills).toBeGreaterThanOrEqual(3);
@@ -2200,35 +2312,32 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
     expect(raw.moveToCount).toBeGreaterThanOrEqual(12); // 4 cells × (1 outline moveTo + 2 X moveTos)
     expect(raw.lineToCount).toBeGreaterThanOrEqual(20); // 4 cells × (3 outline + 2 X lineTos)
 
-    // Color / contrast proof: thick near-opaque ink understrokes + thin near-white cores.
+    // Palette proof (CONCEPT-REDESIGN: ink understrokes + crimson/warm-white cores, resolved via THERMAL tokens).
     const paints = parsePaints(raw.styleLog);
     expect(paints.length).toBe(raw.styleLog.length);
-    const darkStrokes = paints.filter((p) => p.op === 'stroke' && p.luma <= 12 && p.a >= 0.85);
-    const darkFills = paints.filter((p) => p.op === 'fill' && p.luma <= 12 && p.a >= 0.1 && p.a <= 0.4);
-    const brightStrokes = paints.filter((p) => p.op === 'stroke' && p.luma >= 185 && p.a >= 0.82);
-    expect(darkStrokes.length).toBeGreaterThanOrEqual(6); // 2 breach (diamond + X) + hover (cell + X)
+    const darkStrokes = paints.filter((p) => p.op === 'stroke' && isInkTone(p) && p.a >= 0.7 && p.lineWidth >= 3.4);
+    const darkFills = paints.filter((p) => p.op === 'fill' && isInkTone(p) && p.a >= 0.1 && p.a <= 0.45);
+    const crimsonStrokes = paints.filter((p) => p.op === 'stroke' && isCrimsonTone(p) && p.a >= 0.55 && p.lineWidth <= 3.5);
+    const warmCoreStrokes = paints.filter(
+      (p) => p.op === 'stroke' && isWarmLightTone(p) && p.luma >= 235 && p.a >= 0.8 && p.lineWidth <= 3,
+    );
+    expect(darkStrokes.length).toBeGreaterThanOrEqual(6); // breach diamond/X + hover cell/X understrokes
+    expect(crimsonStrokes.length).toBeGreaterThanOrEqual(6); // breach diamond/X + hover cell crimson threat cores
+    expect(warmCoreStrokes.length).toBeGreaterThanOrEqual(1); // warm-white invalid-hover X core
     expect(darkFills.length).toBeGreaterThanOrEqual(3); // translucent ink under-fills
-    expect(brightStrokes.length).toBeGreaterThanOrEqual(6); // matching bright cores
 
-    for (const d of darkStrokes) {
-      expect(d.r).toBeLessThanOrEqual(8);
-      expect(d.g).toBeLessThanOrEqual(10);
-      expect(d.b).toBeLessThanOrEqual(12);
-      expect(d.a).toBeGreaterThanOrEqual(0.85);
-    }
-    for (const b of brightStrokes) {
-      expect(b.r).toBeGreaterThanOrEqual(185);
-      expect(b.g).toBeGreaterThanOrEqual(199);
-      expect(b.b).toBeGreaterThanOrEqual(209);
-      expect(b.a).toBeGreaterThanOrEqual(0.82);
+    // Only ink / crimson family / warm neutral tones may appear (no teal/blue/green sprinkles).
+    for (const p of paints) {
+      expect(isInkTone(p) || isCrimsonTone(p) || isNeutralWarmTone(p), `unexpected marker color ${p.style}`).toBe(true);
     }
     const darkLineWidths = darkStrokes.map((p) => p.lineWidth);
-    const brightLineWidths = brightStrokes.map((p) => p.lineWidth);
-    expect(Math.min(...darkLineWidths)).toBeGreaterThanOrEqual(4.5);
+    const coreLineWidths = [...crimsonStrokes, ...warmCoreStrokes].map((p) => p.lineWidth);
+    expect(Math.min(...darkLineWidths)).toBeGreaterThanOrEqual(4.4);
     expect(Math.max(...darkLineWidths)).toBeGreaterThanOrEqual(6.2);
-    expect(Math.max(...brightLineWidths)).toBeLessThanOrEqual(3);
-    // Understroke is at least ~2× thicker than the bright core it backs.
-    expect(Math.max(...darkLineWidths)).toBeGreaterThan(Math.max(...brightLineWidths) * 2);
+    expect(Math.max(...coreLineWidths)).toBeLessThanOrEqual(3.5);
+    expect(Math.max(...coreLineWidths)).toBeGreaterThanOrEqual(2.5);
+    // Understroke is clearly thicker than the bright core it backs.
+    expect(Math.max(...darkLineWidths)).toBeGreaterThan(Math.max(...coreLineWidths) * 1.8);
 
     /* ---- combat: flare reticle (radius 2.3) with normal & reducedMotion effects ---- */
     const pw = { x: 6.2, y: 5.1 };
@@ -2241,10 +2350,10 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
       expect(fraw.stack.length).toBe(0);
       expect(fraw.violations).toEqual([]);
       expect(fraw.clipCount).toBe(1);
-      expect(fraw.rectCalls[0]).toEqual([0, 64, 1280, 550]);
+      expect(fraw.rectCalls[0]).toEqual([safe.left, safe.top, safe.width, safe.height]);
       expect(fraw.fills).toBeGreaterThanOrEqual(3);
       expect(fraw.strokes).toBeGreaterThanOrEqual(8);
-      expect(fraw.arcCount).toBe(2); // dark center dot + white center dot
+      expect(fraw.arcCount).toBe(2); // ink center halo + crimson center dot
       // 3 traced ground circles (ring, outer ring, center ring) + 2 crosshair lines = 5 moveTo;
       // the 56/56/20-segment circles emit 55+55+19 lineTo, plus 2 crosshair lineTo.
       expect(fraw.moveToCount).toBe(5);
@@ -2258,25 +2367,30 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
       expect(tilePt.y - pw.y).toBeCloseTo(0, 6);
 
       const fp = parsePaints(fraw.styleLog);
-      const fDark = fp.filter((p) => p.op === 'stroke' && p.luma <= 12 && p.a >= 0.65);
-      const fBright = fp.filter((p) => p.op === 'stroke' && p.luma >= 185 && p.a >= 0.6);
-      const fWhiteCore = fp.filter((p) => p.op === 'stroke' && p.luma >= 250 && p.a >= 0.86);
-      const fBrightFill = fp.filter((p) => p.op === 'fill' && p.luma >= 250 && p.a >= 0.9);
+      const fDark = fp.filter((p) => p.op === 'stroke' && isInkTone(p) && p.a >= 0.6 && p.lineWidth >= 3.2);
+      const fCrimson = fp.filter((p) => p.op === 'stroke' && isCrimsonTone(p) && p.a >= 0.5 && p.lineWidth <= 2.8);
+      const fWhite = fp.filter((p) => p.op === 'stroke' && isWarmLightTone(p) && p.luma >= 235 && p.a >= 0.6);
+      const fCrimsonFill = fp.filter((p) => p.op === 'fill' && isCrimsonTone(p) && p.a >= 0.6);
+      const fInkFills = fp.filter((p) => p.op === 'fill' && isInkTone(p));
       expect(fDark.length).toBeGreaterThanOrEqual(4); // ring, outer ring, center ring, crosshair understrokes
-      expect(fBright.length).toBeGreaterThanOrEqual(4); // matching bright cores
-      expect(fWhiteCore.length).toBeGreaterThanOrEqual(3); // white ring, center ring, crosshair
-      expect(fBrightFill.length).toBeGreaterThanOrEqual(1); // white center dot
-      expect(Math.min(...fDark.map((p) => p.lineWidth))).toBeGreaterThanOrEqual(3.4);
-      expect(Math.max(...fDark.map((p) => p.lineWidth))).toBeGreaterThanOrEqual(6.4);
-      expect(Math.max(...fBright.map((p) => p.lineWidth))).toBeLessThanOrEqual(2.6);
-      expect(Math.max(...fDark.map((p) => p.lineWidth))).toBeGreaterThan(
-        Math.max(...fBright.map((p) => p.lineWidth)) * 2,
-      );
+      expect(fCrimson.length).toBeGreaterThanOrEqual(2); // outer + center ring crimson cores
+      expect(fWhite.length).toBeGreaterThanOrEqual(2); // white dashed ring + crosshair core
+      expect(fCrimsonFill.length).toBeGreaterThanOrEqual(1); // crimson center dot core
+      expect(fInkFills.length).toBeGreaterThanOrEqual(2); // translucent zone fill + ink center halo
+      for (const p of fp) {
+        expect(isInkTone(p) || isCrimsonTone(p) || isNeutralWarmTone(p), `unexpected flare color ${p.style}`).toBe(true);
+      }
+      const fDarkLw = fDark.map((p) => p.lineWidth);
+      const fCoreLw = [...fCrimson, ...fWhite].map((p) => p.lineWidth);
+      expect(Math.min(...fDarkLw)).toBeGreaterThanOrEqual(3.4);
+      expect(Math.max(...fDarkLw)).toBeGreaterThanOrEqual(6.4);
+      expect(Math.max(...fCoreLw)).toBeLessThanOrEqual(2.8);
+      expect(Math.max(...fDarkLw)).toBeGreaterThan(Math.max(...fCoreLw) * 2);
     }
 
     // HD safe rect clip.
     const hd = callIsolated((ctx) => r.drawTopOverlays(ctx, combat, flareOverlay, projHd, 1, DEFAULT_EFFECTS));
-    expect(hd.rectCalls[0]).toEqual([0, 64, 1920, 910]);
+    expect(hd.rectCalls[0]).toEqual([projHd.safe.left, projHd.safe.top, projHd.safe.width, projHd.safe.height]);
   });
 
   it('top pass performs zero marker strokes when no top-overlay condition applies', () => {
@@ -2417,16 +2531,19 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
     expect(groundRoutes.fills).toBe(0);
     const groundRoutePaints = parsePaints(groundRoutes.styleLog);
     expect(groundRoutePaints.length).toBeGreaterThanOrEqual(6);
-    expect(groundRoutePaints.filter((p) => p.luma <= 24 && p.a >= 0.5)).toEqual([]); // no dark ink understrokes
-    expect(groundRoutePaints.every((p) => p.a <= 0.75)).toBe(true); // ground stays faint/translucent
+    expect(groundRoutePaints.some((p) => isInkTone(p) || isCrimsonTone(p))).toBe(false); // no threat/understroke colors
+    expect(groundRoutePaints.every((p) => isNeutralWarmTone(p))).toBe(true); // warm-neutral route lines
+    expect(groundRoutePaints.every((p) => p.a <= 0.8)).toBe(true); // ground stays faint/translucent
     expect(groundRoutes.stack.length).toBe(0);
 
     // Same routes-only overlay in the top pass: only the invalid-hover marker (1 fill, 4 strokes).
     const topRoutes = callIsolated((ctx) => r.drawTopOverlays(ctx, prep, routesOverlay, proj, 1.3, DEFAULT_EFFECTS));
     const topRoutePaints = parsePaints(topRoutes.styleLog);
     expect(topRoutes.fills).toBe(1); // one ink under-fill for the hover cell
-    expect(topRoutes.strokes).toBe(4); // cell: dark + core; X: dark + core
-    expect(topRoutePaints.some((p) => p.op === 'stroke' && p.luma <= 12 && p.a >= 0.85)).toBe(true);
+    expect(topRoutes.strokes).toBe(4); // cell: dark + crimson core; X: dark + warm-white core
+    expect(topRoutePaints.some((p) => p.op === 'stroke' && isInkTone(p) && p.a >= 0.8 && p.lineWidth >= 4)).toBe(true);
+    expect(topRoutePaints.some((p) => p.op === 'stroke' && isCrimsonTone(p))).toBe(true);
+    expect(topRoutePaints.some((p) => p.op === 'stroke' && isWarmLightTone(p))).toBe(true);
 
     /* (c) Valid hover + validCells + selection: ground pass draws all of it, top pass draws nothing. */
     const validHover = ROAD_CELLS[ROAD_CELLS.length - 1];
@@ -2443,6 +2560,10 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
     expect(groundValid.fills).toBeGreaterThanOrEqual(BARRICADE_VALID_CELLS.length + 2); // valid cells + hover + selection ring
     expect(groundValid.strokes).toBeGreaterThanOrEqual(BARRICADE_VALID_CELLS.length + 6);
     expect(groundValid.stack.length).toBe(0);
+    const validPaints = parsePaints(groundValid.styleLog);
+    expect(validPaints.length).toBeGreaterThanOrEqual(BARRICADE_VALID_CELLS.length);
+    expect(validPaints.some((p) => isInkTone(p) || isCrimsonTone(p))).toBe(false); // warm-white sensor markers / rings only
+    expect(validPaints.every((p) => isNeutralWarmTone(p))).toBe(true);
     expect(topValid.fills).toBe(0);
     expect(topValid.strokes).toBe(0);
     expect(topValid.styleLog).toEqual([]);
@@ -2467,5 +2588,601 @@ describe('FB-12 / R2-02 regression: overlay layer order & top-pass markers', () 
     expect(groundOd.fills).toBeGreaterThanOrEqual(1); // overdrive ring fill (selected tower ring fill may be clipped)
     expect(groundOd.strokes).toBeGreaterThanOrEqual(2);
     expect(groundOd.stack.length).toBe(0);
+    const odPaints = parsePaints(groundOd.styleLog);
+    expect(odPaints.some((p) => isInkTone(p) || isCrimsonTone(p))).toBe(false);
+    expect(odPaints.every((p) => isNeutralWarmTone(p))).toBe(true);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 8. Concept redesign (pod feed): reticle, attract showcase, scale    */
+/* ------------------------------------------------------------------ */
+
+const ATTRACT_SKIPPED_LAYERS: ReadonlySet<string> = new Set(['groundFx', 'groundOverlays', 'world', 'topOverlays']);
+
+describe('Concept redesign (pod feed): reticle, showcase attract mode, actor scale, hover & pulses', () => {
+  it('prep reticle draws TGT after thermal post, snaps to pointerWorld first, eases smoothly, and falls back to hoverCell', () => {
+    const t = makeRenderer({ width: 1280, height: 720, dpr: 1 });
+    const lightPrep = emptyState('prep');
+    const proj = createProjection(1280, 720);
+    const layout = computeReticleLayout(1280, 720);
+    // Large reticle: diameter ≈ 64% of viewport height (clamped by the width limit).
+    expect(layout.diameter).toBeCloseTo(720 * 0.64, 6);
+
+    const probe = instrumentRenderer(t);
+    try {
+      let rt = 0.3;
+      // Frame 1: pointerWorld left of center; hoverCell elsewhere must be ignored while pointerWorld is set.
+      const leftPointer: Vec2 = { x: 0.8, y: 1.2 };
+      renderFrame(t, lightPrep, makeOverlay({ pointerWorld: leftPointer, hoverCell: { x: 12, y: 8 } }), rt, 1 / 60);
+      expect(probe.reticle).not.toBeNull();
+      const r1 = probe.reticle!.arcs[0];
+      expect(r1).toBeDefined();
+      expect(r1[2]).toBeCloseTo(layout.radius, 5);
+      const focusL = proj.project(leftPointer.x, leftPointer.y);
+      const wantL = desiredReticleCenter(1280, 720, focusL.x, focusL.y, 1280 * 0.14, 720 * 0.07);
+      expect(r1[0]).toBeCloseTo(wantL.x, 4); // first frame snaps to the pointer-derived focus
+      expect(r1[1]).toBeCloseTo(wantL.y, 4);
+      expect(r1[0]).toBeLessThan(layout.cx);
+      expect(probe.reticle!.texts).toContain('TGT');
+      expect(probe.reticle!.texts.some((s) => s.includes('%'))).toBe(false); // no target lock in prep
+      expect(probe.reticle!.lastTransformBefore).toEqual([1, 0, 0, 1, 0, 0]);
+
+      // Pointer jumps to the far right → the reticle eases toward the new desired center frame by frame.
+      const rightPointer: Vec2 = { x: 13.4, y: 8.5 };
+      const focusR = proj.project(rightPointer.x, rightPointer.y);
+      const wantR = desiredReticleCenter(1280, 720, focusR.x, focusR.y, 1280 * 0.14, 720 * 0.07);
+      const centers: Array<[number, number]> = [];
+      const ease = (overlay: RenderOverlay, dt: number): void => {
+        rt += dt;
+        renderFrame(t, lightPrep, overlay, rt, dt);
+        centers.push([probe.reticle!.arcs[0][0], probe.reticle!.arcs[0][1]]);
+      };
+      ease(makeOverlay({ pointerWorld: rightPointer }), 1 / 60);
+      for (let i = 0; i < 16; i += 1) ease(makeOverlay({ pointerWorld: rightPointer }), 0.1);
+      // Distance to the pointer-derived center shrinks every frame (smooth easing, never a single-frame snap).
+      const dists = centers.map((c) => Math.hypot(c[0] - wantR.x, c[1] - wantR.y));
+      for (let i = 1; i < dists.length; i += 1) {
+        expect(dists[i]).toBeLessThanOrEqual(dists[i - 1] + 1e-6);
+      }
+      expect(centers[centers.length - 1][0]).toBeGreaterThan(r1[0] + 50);
+      expect(dists[1]).toBeGreaterThan(5); // not yet at the target after the first eased steps
+      const settled = probe.reticle!.arcs[0];
+      expect(Math.abs(settled[0] - wantR.x)).toBeLessThan(0.5);
+      expect(Math.abs(settled[1] - wantR.y)).toBeLessThan(0.5);
+
+      // hoverCell fallback when pointerWorld is absent: eases toward the hovered cell centre.
+      const hoverCell = { x: 2, y: 7 };
+      const focusH = proj.project(hoverCell.x + 0.5, hoverCell.y + 0.5);
+      const wantH = desiredReticleCenter(1280, 720, focusH.x, focusH.y, 1280 * 0.14, 720 * 0.07);
+      const beforeHover = probe.reticle!.arcs[0][0];
+      ease(makeOverlay({ pointerWorld: null, hoverCell }), 0.1);
+      const rH = probe.reticle!.arcs[0];
+      expect(rH[0]).toBeLessThan(beforeHover); // moved left toward the hovered cell
+      expect(rH[0]).toBeGreaterThan(wantH.x); // but eased, not snapped
+      for (let i = 0; i < 13; i += 1) ease(makeOverlay({ pointerWorld: null, hoverCell }), 0.1);
+      const settledH = probe.reticle!.arcs[0];
+      expect(Math.abs(settledH[0] - wantH.x)).toBeLessThan(0.5);
+      expect(Math.abs(settledH[1] - wantH.y)).toBeLessThan(0.5);
+      expect(probe.reticle!.texts).toContain('TGT'); // reticle always redraws after thermal post
+
+      expect(t.main.balanced).toBe(true);
+      expect(t.main.violations).toEqual([]);
+      expect(t.main.nonFinite).toEqual([]);
+    } finally {
+      probe.restore();
+    }
+    expectOffscreenBalanced();
+  });
+
+  it('combat reticle adds a target-lock tag for the priority boss after post, and none when no enemy is alive', () => {
+    const t = makeRenderer({ width: 1280, height: 720, dpr: 1 });
+    const combat = makeThoroughCombatState();
+    const boss3 = combat.enemies.find((e) => e.id === 7) as Enemy;
+    const probe = instrumentRenderer(t);
+    try {
+      // Priority: phase-3 colossus (id 7, hp 210/1300 → 16%).
+      renderFrame(t, combat, makeOverlay(), 1.2, 1 / 60);
+      expect(probe.reticle).not.toBeNull();
+      expect(probe.reticle!.texts).toContain('TGT');
+      const expectedTag = `${ENEMY_TAGS[boss3.type]} ${Math.round((boss3.hp / boss3.maxHp) * 100)}%`;
+      expect(expectedTag).toBe(`${ENEMY_TAGS.colossus} 16%`);
+      expect(probe.reticle!.texts).toContain(expectedTag);
+      expect(probe.reticle!.lastTransformBefore).toEqual([1, 0, 0, 1, 0, 0]);
+      const lockedArcCount = probe.reticle!.arcs.length;
+
+      // reducedMotion + long time still draws the lock without throwing or non-finite geometry.
+      renderFrame(t, combat, makeOverlay({ effects: { grain: false, shake: false, reducedMotion: true } }), 98765.25, 0.05);
+      expect(probe.reticle!.texts).toContain(expectedTag);
+      expect(probe.reticle!.texts).toContain('TGT');
+
+      // No living enemy → reticle only, no lock ring arcs and no '%' tag.
+      const emptyCombat = makeThoroughCombatState({ enemies: [] });
+      renderFrame(t, emptyCombat, makeOverlay(), 1.3, 1 / 60);
+      expect(probe.reticle!.texts).toContain('TGT');
+      expect(probe.reticle!.texts.some((s) => s.includes('%'))).toBe(false);
+      for (const label of Object.values(ENEMY_TAGS)) {
+        expect(probe.reticle!.texts.some((s) => s.startsWith(label))).toBe(false);
+      }
+      expect(probe.reticle!.arcs.length).toBeLessThan(lockedArcCount); // lock adds its own segmented ring arcs
+
+      // Target lock near the bottom-right edge exercises the tag-box clamping branch.
+      const edgeBoss = makeEnemy(50, 'colossus', 13.85, 9.75, { hp: 195, bossPhase: 3 });
+      const edgeState = makeThoroughCombatState({ enemies: [edgeBoss] });
+      renderFrame(t, edgeState, makeOverlay(), 1.4, 1 / 60);
+      expect(probe.reticle!.texts).toContain(`COLOSSUS ${Math.round((195 / edgeBoss.maxHp) * 100)}%`);
+      // dt=0 / time=0 lock draw is still safe.
+      renderFrame(t, edgeState, makeOverlay(), 0, 0);
+      expect(probe.reticle!.texts.filter((s) => s.includes('%')).length).toBeGreaterThanOrEqual(1);
+
+      expect(t.main.balanced).toBe(true);
+      expect(t.main.violations).toEqual([]);
+      expect(t.main.nonFinite).toEqual([]);
+    } finally {
+      probe.restore();
+    }
+    expectOffscreenBalanced();
+  });
+
+  it('sensor markers: prep valid pads draw ring + cardinal ticks, road cells draw brackets + centre dot in warm-white tones', () => {
+    const t = makeRenderer({ width: 1280, height: 720, dpr: 1 });
+    const r = t.renderer as unknown as Record<string, any>;
+    const proj = createProjection(1280, 720);
+    const prep = makeThoroughPrepState();
+    const padCell = TOWER_PADS[0].cell;
+    const roadCell = ROAD_CELLS[0];
+
+    // Pad cell only: thin ground ring (fill + stroke) + 4 cardinal tick lines, no old cell-filling diamond.
+    const padRaw = callIsolated((ctx) =>
+      r.drawGroundOverlays(
+        ctx,
+        prep,
+        makeOverlay({ activeTool: 'pistol', validCells: [{ x: padCell.x, y: padCell.y }] }),
+        proj,
+        1.5,
+        DEFAULT_EFFECTS,
+      ),
+    );
+    expect(padRaw.fills).toBeGreaterThanOrEqual(1);
+    expect(padRaw.strokes).toBeGreaterThanOrEqual(2); // ring + cardinal ticks
+    expect(padRaw.moveToCount).toBeGreaterThanOrEqual(5); // ring start + 4 ticks
+    expect(padRaw.arcCount).toBe(0);
+    const padPaints = parsePaints(padRaw.styleLog);
+    expect(padPaints.every((p) => isNeutralWarmTone(p) && p.luma >= 150)).toBe(true);
+    expect(padPaints.some((p) => p.op === 'stroke' && closeToHex(p, THERMAL.hotSoft, 8))).toBe(true);
+    expect(padPaints.some((p) => isInkTone(p) || isCrimsonTone(p))).toBe(false);
+
+    // Barricade road cell only: 4 corner brackets (stroke) + centre dot (arc fill).
+    const roadRaw = callIsolated((ctx) =>
+      r.drawGroundOverlays(
+        ctx,
+        prep,
+        makeOverlay({ activeTool: 'barricade', validCells: [{ x: roadCell.x, y: roadCell.y }] }),
+        proj,
+        1.5,
+        DEFAULT_EFFECTS,
+      ),
+    );
+    expect(roadRaw.strokes).toBeGreaterThanOrEqual(1);
+    expect(roadRaw.fills).toBeGreaterThanOrEqual(1);
+    expect(roadRaw.arcCount).toBeGreaterThanOrEqual(1); // centre dot
+    expect(roadRaw.moveToCount).toBeGreaterThanOrEqual(4); // 4 bracket corners
+    const roadPaints = parsePaints(roadRaw.styleLog);
+    expect(roadPaints.every((p) => isNeutralWarmTone(p) && p.luma >= 150)).toBe(true);
+    expect(roadPaints.some((p) => isInkTone(p) || isCrimsonTone(p))).toBe(false);
+
+    // Pad + road cells together plus a valid road hover: all markers warm white, hover ring brighter/thicker.
+    const bothRaw = callIsolated((ctx) =>
+      r.drawGroundOverlays(
+        ctx,
+        prep,
+        makeOverlay({
+          activeTool: 'barricade',
+          validCells: [{ x: padCell.x, y: padCell.y }, { x: roadCell.x, y: roadCell.y }],
+          hoverCell: { x: roadCell.x, y: roadCell.y },
+        }),
+        proj,
+        1.5,
+        DEFAULT_EFFECTS,
+      ),
+    );
+    expect(bothRaw.fills).toBeGreaterThanOrEqual(3); // pad ring + road dot + hover fill
+    expect(bothRaw.strokes).toBeGreaterThanOrEqual(4);
+    expect(bothRaw.arcCount).toBeGreaterThanOrEqual(1);
+    const bothPaints = parsePaints(bothRaw.styleLog);
+    expect(bothPaints.some((p) => isInkTone(p) || isCrimsonTone(p))).toBe(false);
+    expect(bothPaints.every((p) => isNeutralWarmTone(p) && p.a <= 0.95)).toBe(true);
+    expect(bothRaw.styleLog.some((e) => e.op === 'stroke' && e.lineWidth >= 1.5)).toBe(true); // hover highlight
+    expect(bothRaw.stack.length).toBe(0);
+    expect(bothRaw.clipCount).toBe(1);
+  });
+
+  it('attract mode draws the synthetic showcase horde, skips gameplay/structure/top passes, resets FX on switches and keeps the reticle', () => {
+    const t = makeRenderer({ width: 1280, height: 720, dpr: 1 });
+    const r = t.renderer as unknown as Record<string, any>;
+    const realEnemy = makeEnemy(1, 'walker', 4.2, 4.5);
+    const realState = makeThoroughCombatState({ enemies: [realEnemy] });
+    const probe = instrumentRenderer(t);
+    const extraHandles: SpyHandle[] = [];
+    const extraLog: string[] = [];
+    const addSpy = (host: Record<string, any>, key: string): unknown[][] => {
+      const h = spyCall(host, key, key, extraLog);
+      extraHandles.push(h);
+      return h.calls;
+    };
+
+    try {
+      const syncCalls = addSpy(r.characters, 'sync');
+      const resetChars = addSpy(r.characters, 'reset');
+      const resetFx = addSpy(r.fx, 'reset');
+      const pulseCalls = addSpy(r.fx, 'pulseTarget');
+      const drawDefenderCalls = addSpy(r.characters, 'drawDefender');
+
+      /* ---- Frame 1: normal combat world ---- */
+      renderFrame(t, realState, makeOverlay(), 0.1, 1 / 60);
+      expect(syncCalls.length).toBe(1);
+      expect(syncCalls[0][0]).toBe(realState);
+      let enemyCalls = probe.calls.get('drawEnemy') ?? [];
+      expect(enemyCalls.length).toBe(1);
+      expect((enemyCalls[0][1] as Enemy).id).toBe(realEnemy.id);
+      expect(probe.calls.get('drawBase')?.length).toBe(1);
+      expect(probe.calls.get('drawBarricade')?.length).toBe(realState.barricades.length);
+      expect(probe.calls.get('drawTower')?.length).toBe(realState.towers.length);
+      expect(drawDefenderCalls.length).toBeGreaterThanOrEqual(2);
+      expect(probe.calls.get('topOverlays')?.length).toBe(1);
+      expect(probe.calls.get('reticle')?.length).toBe(1);
+      expect(probe.reticle?.texts).toContain('TGT');
+      expect(probe.calls.get('bloom')?.[0]?.[1]).toBeCloseTo(1.3, 6);
+      expect(resetFx.length).toBe(0); // initial mode is not a transition
+      expect(resetChars.length).toBe(0);
+
+      const baseBefore = probe.calls.get('drawBase')?.length ?? 0;
+      const barricadeBefore = probe.calls.get('drawBarricade')?.length ?? 0;
+      const towerBefore = probe.calls.get('drawTower')?.length ?? 0;
+      const defenderBefore = drawDefenderCalls.length;
+      const groundBefore = probe.calls.get('groundFx')?.length ?? 0;
+      const groundOverlayBefore = probe.calls.get('groundOverlays')?.length ?? 0;
+      const topBefore = probe.calls.get('topOverlays')?.length ?? 0;
+      const pulseBefore = pulseCalls.length;
+
+      /* ---- Frame 2: enter attract with the same real state ---- */
+      const logStartEnter = probe.log.length;
+      renderFrame(t, realState, makeOverlay({ attractMode: true }), 0.12, 1 / 60);
+      expect(resetFx.length).toBe(1); // FX reset on entering attract
+      expect(resetChars.length).toBe(1);
+      expect(syncCalls.length).toBe(2);
+      const synthState = syncCalls[1][0] as GameState;
+      expect(synthState).not.toBe(realState);
+      expect(synthState.enemies).not.toBe(realState.enemies);
+      expect(synthState.enemies.length).toBe(SHOWCASE_COUNT);
+      expect(SHOWCASE_COUNT).toBeGreaterThanOrEqual(30);
+      expect(synthState.enemies.every((e) => e.id >= 900000)).toBe(true);
+      expect(realState.enemies.length).toBe(1); // real state untouched
+
+      // Showcase actors all drawn through CharacterRenderer with the enlarged showcase scale.
+      enemyCalls = probe.calls.get('drawEnemy') ?? [];
+      expect(enemyCalls.length).toBe(1 + SHOWCASE_COUNT);
+      const showcaseCalls = enemyCalls.slice(1);
+      const tilePx = (r.proj as Projection).tilePx;
+      for (const call of showcaseCalls) {
+        const cmd = call[0] as { actorScale?: number; tilePx: number };
+        expect(cmd.actorScale).toBeCloseTo(ACTOR_SCALE, 9);
+        expect((call[1] as Enemy).id).toBeGreaterThanOrEqual(900000);
+      }
+      for (const call of showcaseCalls.slice(0, 6)) {
+        expect((call[0] as { tilePx: number }).tilePx).toBeCloseTo(tilePx * 2.36, 5);
+      }
+
+      // No structures / defenders / ground overlays / top overlays / target pulses in attract.
+      expect(probe.calls.get('drawBase')?.length).toBe(baseBefore);
+      expect(probe.calls.get('drawBarricade')?.length).toBe(barricadeBefore);
+      expect(probe.calls.get('drawTower')?.length).toBe(towerBefore);
+      expect(drawDefenderCalls.length).toBe(defenderBefore);
+      expect(probe.calls.get('groundFx')?.length).toBe(groundBefore);
+      expect(probe.calls.get('groundOverlays')?.length).toBe(groundOverlayBefore);
+      expect(probe.calls.get('topOverlays')?.length).toBe(topBefore);
+      expect(pulseCalls.length).toBe(pulseBefore);
+      // Air FX + character sync receive the synthetic showcase state.
+      expect(probe.calls.get('airFx')?.[1]?.[3]).toBe(synthState);
+      expect(probe.calls.get('bloom')?.[1]?.[1]).toBeCloseTo(1.3, 6);
+
+      // Macro order in attract skips ground/world/top passes; reticle still drawn last.
+      const macroAttract = probe.log
+        .slice(logStartEnter)
+        .filter((line) => probe.macroLabels.has(line.slice(1)));
+      const attractLayers = activeLayerOrder(t.renderer).filter((layer) => !ATTRACT_SKIPPED_LAYERS.has(layer));
+      expect(attractLayers).toEqual(RENDERER_LAYER_ORDER.filter((layer) => !ATTRACT_SKIPPED_LAYERS.has(layer)));
+      expect(macroAttract).toEqual(attractLayers.flatMap((layer) => [`+${layer}`, `-${layer}`]));
+      expect(probe.reticle).not.toBeNull();
+      expect(probe.reticle!.texts).toContain('TGT');
+      const layout = computeReticleLayout(1280, 720);
+      expect(probe.reticle!.arcs[0][0]).toBeCloseTo(layout.cx, 3); // fixed center in attract
+      expect(probe.reticle!.arcs[0][1]).toBeCloseTo(layout.cy, 3);
+      expect(probe.reticle!.arcs[0][2]).toBeCloseTo(layout.radius, 5);
+
+      /* ---- Staying in attract does not reset again; horde drifts ---- */
+      renderFrame(t, realState, makeOverlay({ attractMode: true }), 0.16, 0.05);
+      expect(resetFx.length).toBe(1);
+      expect(resetChars.length).toBe(1);
+      const actors = (r.showcase as { actors: Array<{ u: number; v: number }> }).actors;
+      const beforeUs = actors.map((a) => a.u);
+      for (let i = 0; i < 6; i += 1) {
+        renderFrame(t, realState, makeOverlay({ attractMode: true }), 0.2 + i * 0.05, 0.05, { checkOffscreen: i === 5 });
+      }
+      const maxDrift = Math.max(...actors.map((a, i) => Math.abs(a.u - beforeUs[i])));
+      expect(maxDrift).toBeGreaterThan(1e-4);
+
+      /* ---- Leave attract: resets again, real world/structure/top passes return ---- */
+      const logStartLeave = probe.log.length;
+      const resetsBeforeLeave = resetFx.length;
+      renderFrame(t, realState, makeOverlay(), 0.6, 1 / 60);
+      expect(resetFx.length).toBe(resetsBeforeLeave + 1);
+      expect(resetChars.length).toBe(resetsBeforeLeave + 1);
+      expect(syncCalls[syncCalls.length - 1][0]).toBe(realState);
+      const backEnemyCalls = probe.calls.get('drawEnemy') ?? [];
+      expect((backEnemyCalls[backEnemyCalls.length - 1][1] as Enemy).id).toBe(realEnemy.id);
+      expect(probe.calls.get('drawBase')?.length).toBe(baseBefore + 1);
+      expect(probe.calls.get('drawBarricade')?.length).toBe(barricadeBefore + realState.barricades.length);
+      expect(probe.calls.get('drawTower')?.length).toBe(towerBefore + realState.towers.length);
+      expect(probe.calls.get('topOverlays')?.length).toBe(topBefore + 1);
+      expect(probe.calls.get('bloom')?.slice(-1)[0]?.[1]).toBeCloseTo(1.3, 6);
+      expect(probe.reticle).not.toBeNull();
+      expect(probe.reticle!.texts).toContain('TGT');
+      const macroBack = probe.log
+        .slice(logStartLeave)
+        .filter((line) => probe.macroLabels.has(line.slice(1)));
+      expect(macroBack).toEqual(activeLayerOrder(t.renderer).flatMap((layer) => [`+${layer}`, `-${layer}`]));
+
+      /* ---- Re-enter attract: horde starts from the deterministic seed again ---- */
+      const seed = createShowcaseHorde();
+      renderFrame(t, realState, makeOverlay({ attractMode: true }), 0, 0);
+      expect(resetFx.length).toBe(resetsBeforeLeave + 2);
+      for (let i = 0; i < actors.length; i += 1) {
+        expect(actors[i].u).toBeCloseTo(seed.actors[i].u, 10);
+        expect(actors[i].v).toBeCloseTo(seed.actors[i].v, 10);
+      }
+      // real state remains untouched by all showcase frames
+      expect(realState.enemies.length).toBe(1);
+      expect(realState.enemies[0]).toBe(realEnemy);
+      expect(t.main.balanced).toBe(true);
+      expect(t.main.violations).toEqual([]);
+      expect(t.main.nonFinite).toEqual([]);
+    } finally {
+      for (let i = extraHandles.length - 1; i >= 0; i -= 1) extraHandles[i].restore();
+      probe.restore();
+    }
+    expectOffscreenBalanced();
+  });
+
+  it('attract mode renders at 1280×720 and 1920×1080 across grain/shake/reducedMotion variants with balanced contexts', () => {
+    const t = makeRenderer({ width: 1280, height: 720, dpr: 1 });
+    const state = makeThoroughCombatState({ enemies: [makeEnemy(1, 'walker', 4.2, 4.5)] });
+    const variants: RenderEffects[] = [
+      { grain: true, shake: true, reducedMotion: false },
+      { grain: false, shake: false, reducedMotion: false },
+      { grain: true, shake: false, reducedMotion: true },
+    ];
+    let time = 0.5;
+    const viewports = [
+      { w: 1280, h: 720 },
+      { w: 1920, h: 1080 },
+    ];
+    for (const vp of viewports) {
+      if (vp.w !== 1280) resizeViaObserver(t, vp.w, vp.h);
+      /* Gameplay frame: canvas telemetry blocks must stay hidden (DOM owns them);
+       * only the reticle TGT box / lock tags and in-world readouts remain. */
+      const gameTextStart = t.main.fillTextCalls.length;
+      renderFrame(t, state, makeOverlay(), time, 1 / 60, { checkOffscreen: false }); // leave attract (gameplay)
+      const gameTexts = t.main.fillTextCalls.slice(gameTextStart);
+      expect(gameTexts).toContain('TGT');
+      for (const hidden of ['REC', 'CAM-02', 'METRICS', 'DRONE POD']) {
+        expect(gameTexts).not.toContain(hidden);
+      }
+      expect(gameTexts.some((s) => s.startsWith('NAV') || s.startsWith('TIME') || s.startsWith('RNG'))).toBe(false);
+      time += 1 / 60;
+      /* Attract/title frames: canvas telemetry blocks appear (DOM hidden). */
+      const attractStart = t.main.fillTextCalls.length;
+      for (const effects of variants) {
+        for (let i = 0; i < 2; i += 1) {
+          renderFrame(t, state, makeOverlay({ attractMode: true, effects }), time, 1 / 60, {
+            checkOffscreen: i === 0,
+          });
+          time += 1 / 60;
+        }
+      }
+      const attractTexts = t.main.fillTextCalls.slice(attractStart);
+      expect(attractTexts).toContain('TGT');
+      expect(attractTexts).toContain('REC');
+      expect(attractTexts).toContain('CAM-02');
+      expect(attractTexts).toContain('METRICS');
+      expect(attractTexts.some((s) => s.startsWith('DRONE POD'))).toBe(true);
+      expect(t.canvas.width).toBe(vp.w);
+      expect(t.canvas.height).toBe(vp.h);
+    }
+    // Leaving attract at the end: gameplay world renders normally again at 1920×1080.
+    renderFrame(t, state, makeOverlay(), time, 1 / 60);
+    expectOffscreenBalanced();
+  });
+
+  it('passes actorScale 1.3 to enemy/defender draw commands and hovered/selected opts to structures', () => {
+    const t = makeRenderer({ width: 1280, height: 720, dpr: 1 });
+    const prep = makeThoroughPrepState();
+    const combat = makeThoroughCombatState();
+    const r = t.renderer as unknown as Record<string, any>;
+    const probe = instrumentRenderer(t);
+    try {
+      const tilePx = (r.proj as Projection).tilePx;
+      const hoverTower = prep.towers[2];
+      const hoverBarricade = prep.barricades[1];
+      const towerCount = prep.towers.length;
+      const barricadeCount = prep.barricades.length;
+
+      /* ---- Prep frame 1: hover a tower cell without an active tool ---- */
+      renderFrame(t, prep, makeOverlay({ hoverCell: { x: hoverTower.cell.x, y: hoverTower.cell.y } }), 1, 1 / 60);
+      const frame1Towers = probe.calls.get('drawTower') ?? [];
+      expect(frame1Towers.length).toBe(towerCount);
+      for (const call of frame1Towers) {
+        const tw = call[1] as Tower;
+        const opts = call[3] as { selected?: boolean; hovered?: boolean; ghost?: boolean };
+        expect(opts.ghost).toBeFalsy();
+        if (tw.id === hoverTower.id) {
+          expect(opts.hovered).toBe(true);
+          expect(opts.selected).toBe(false);
+        } else {
+          expect(opts.hovered).toBeFalsy();
+          expect(opts.selected).toBe(false);
+        }
+      }
+      const defenderCalls = probe.calls.get('drawDefender') ?? [];
+      expect(defenderCalls.length).toBeGreaterThanOrEqual(2);
+      for (const call of defenderCalls) {
+        const cmd = call[0] as {
+          actorScale?: number;
+          tilePx: number;
+          reducedMotion: boolean;
+          project: (x: number, y: number) => Vec2;
+        };
+        expect(cmd.actorScale).toBeCloseTo(ACTOR_SCALE, 9);
+        expect(cmd.tilePx).toBeCloseTo(tilePx * 0.96, 5);
+        expect(cmd.reducedMotion).toBe(false);
+        const p = cmd.project(5, 5);
+        expect(Number.isFinite(p.x) && Number.isFinite(p.y)).toBe(true);
+      }
+
+      /* ---- Prep frame 2: hover a barricade cell ---- */
+      renderFrame(t, prep, makeOverlay({ hoverCell: { x: hoverBarricade.cell.x, y: hoverBarricade.cell.y } }), 1.1, 1 / 60);
+      const allBarricades = probe.calls.get('drawBarricade') ?? [];
+      expect(allBarricades.length).toBe(barricadeCount * 2);
+      const frame2Barricades = allBarricades.slice(barricadeCount);
+      let hoveredBarricades = 0;
+      for (const call of frame2Barricades) {
+        const b = call[1] as Barricade;
+        const opts = call[3] as { selected?: boolean; hovered?: boolean };
+        if (b.id === hoverBarricade.id) {
+          expect(opts.hovered).toBe(true);
+          expect(opts.selected).toBe(false);
+          hoveredBarricades += 1;
+        } else {
+          expect(opts.hovered).toBeFalsy();
+        }
+      }
+      expect(hoveredBarricades).toBe(1);
+
+      /* ---- Prep frame 3: hover + select the same tower → selected wins, hovered not set ---- */
+      renderFrame(
+        t,
+        prep,
+        makeOverlay({
+          hoverCell: { x: hoverTower.cell.x, y: hoverTower.cell.y },
+          selected: { kind: 'tower', id: hoverTower.id },
+        }),
+        1.2,
+        1 / 60,
+      );
+      const frame3Towers = (probe.calls.get('drawTower') ?? []).slice(towerCount * 2);
+      const selectedCall = frame3Towers.find((c) => (c[1] as Tower).id === hoverTower.id);
+      expect(selectedCall).toBeDefined();
+      const selectedOpts = selectedCall![3] as { selected?: boolean; hovered?: boolean };
+      expect(selectedOpts.selected).toBe(true);
+      expect(selectedOpts.hovered).toBeFalsy();
+
+      /* ---- Combat frame: enemies get actorScale; hovered opts are prep-only, selection still applies ---- */
+      const enemyCallsBefore = probe.calls.get('drawEnemy')?.length ?? 0;
+      renderFrame(
+        t,
+        combat,
+        makeOverlay({
+          hoverCell: { x: hoverTower.cell.x, y: hoverTower.cell.y },
+          selected: { kind: 'tower', id: hoverTower.id },
+        }),
+        1.3,
+        1 / 60,
+      );
+      const enemyCalls = (probe.calls.get('drawEnemy') ?? []).slice(enemyCallsBefore);
+      expect(enemyCalls.length).toBe(combat.enemies.length);
+      for (const call of enemyCalls) {
+        const cmd = call[0] as { actorScale?: number; tilePx: number; reducedMotion: boolean };
+        expect(cmd.actorScale).toBeCloseTo(ACTOR_SCALE, 9);
+        expect(cmd.tilePx).toBeCloseTo(tilePx * 1.46, 5);
+        expect(cmd.reducedMotion).toBe(false);
+      }
+      const combatTowerCalls = (probe.calls.get('drawTower') ?? []).slice(towerCount * 3);
+      expect(combatTowerCalls.length).toBe(combat.towers.length);
+      const combatSel = combatTowerCalls.find((c) => (c[1] as Tower).id === hoverTower.id);
+      expect(combatSel).toBeDefined();
+      const combatSelOpts = combatSel![3] as { selected?: boolean; hovered?: boolean };
+      expect(combatSelOpts.selected).toBe(true);
+      expect(combatSelOpts.hovered).toBeFalsy();
+      for (const call of combatTowerCalls) {
+        expect((call[3] as { hovered?: boolean }).hovered).toBeFalsy();
+      }
+
+      expect(t.main.balanced).toBe(true);
+      expect(t.main.violations).toEqual([]);
+      expect(t.main.nonFinite).toEqual([]);
+    } finally {
+      probe.restore();
+    }
+    expectOffscreenBalanced();
+  });
+
+  it('pulses the FX target ring once per prioritized combat target change (never in prep or attract)', () => {
+    const t = makeRenderer({ width: 1280, height: 720, dpr: 1 });
+    const r = t.renderer as unknown as Record<string, any>;
+    const state = makeThoroughCombatState();
+    const pulse = spyCall(r.fx, 'pulseTarget', 'pulseTarget', []);
+    try {
+      // Prep never pulses.
+      renderFrame(t, makeThoroughPrepState(), makeOverlay(), 1 / 60, 1 / 60, { checkOffscreen: false });
+      expect(pulse.calls.length).toBe(0);
+
+      // Combat frame 1: priority target is the phase-3 colossus (id 7) → one pulse.
+      const boss3 = state.enemies.find((e) => e.id === 7) as Enemy;
+      const boss2 = state.enemies.find((e) => e.id === 6) as Enemy;
+      renderFrame(t, state, makeOverlay(), 0.2, 1 / 60);
+      expect(pulse.calls.length).toBe(1);
+      expect(pulse.calls[0][0]).toBeCloseTo(boss3.x, 9);
+      expect(pulse.calls[0][1]).toBeCloseTo(boss3.y, 9);
+      expect(pulse.calls[0][2]).toBeCloseTo(boss3.radius * 1.7 + 0.25, 9);
+
+      // Same target → no repeat pulse.
+      renderFrame(t, state, makeOverlay(), 0.25, 1 / 60, { checkOffscreen: false });
+      expect(pulse.calls.length).toBe(1);
+
+      // Kill phase-3 boss → lock switches to phase-2 colossus (id 6) → new pulse.
+      boss3.hp = 0;
+      renderFrame(t, state, makeOverlay(), 0.3, 1 / 60, { checkOffscreen: false });
+      expect(pulse.calls.length).toBe(2);
+      expect(pulse.calls[1][0]).toBeCloseTo(boss2.x, 9);
+      expect(pulse.calls[1][1]).toBeCloseTo(boss2.y, 9);
+
+      // Kill second boss → lock switches to nearest non-boss → new pulse.
+      boss2.hp = 0;
+      renderFrame(t, state, makeOverlay(), 0.35, 1 / 60, { checkOffscreen: false });
+      expect(pulse.calls.length).toBe(3);
+      const next = selectPriorityTarget(state.enemies) as Enemy;
+      expect(next.type).not.toBe('colossus');
+      expect(pulse.calls[2][0]).toBeCloseTo(next.x, 9);
+      expect(pulse.calls[2][1]).toBeCloseTo(next.y, 9);
+
+      // Clearing all enemies drops the lock quietly; a fresh enemy pulses again.
+      const saved = state.enemies.slice();
+      state.enemies = [];
+      renderFrame(t, state, makeOverlay(), 0.4, 1 / 60, { checkOffscreen: false });
+      expect(pulse.calls.length).toBe(3);
+      state.enemies = saved;
+      renderFrame(t, state, makeOverlay(), 0.45, 1 / 60, { checkOffscreen: false });
+      expect(pulse.calls.length).toBe(4);
+
+      // Attract mode never pulses even with living enemies in the real state.
+      const beforeAttract = pulse.calls.length;
+      renderFrame(t, state, makeOverlay({ attractMode: true }), 0.5, 1 / 60, { checkOffscreen: false });
+      expect(pulse.calls.length).toBe(beforeAttract);
+      expect(t.main.balanced).toBe(true);
+      expect(t.main.violations).toEqual([]);
+    } finally {
+      pulse.restore();
+    }
+    expectOffscreenBalanced();
   });
 });

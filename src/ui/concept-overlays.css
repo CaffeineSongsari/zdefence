@@ -1,0 +1,1178 @@
+/* Concept skin — shared controls, modals, end overlay, banners, toasts (loaded after concept-base.css). */
+
+/* --------------------------------------------------------------------------
+   0. Scoped helpers (warm-neutral glass + hairline console language)
+   -------------------------------------------------------------------------- */
+.ui-shell {
+  --o-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --o-scan: repeating-linear-gradient(
+    180deg,
+    rgba(242, 240, 236, 0.035) 0,
+    rgba(242, 240, 236, 0.035) 1px,
+    rgba(242, 240, 236, 0) 1px,
+    rgba(242, 240, 236, 0) 4px
+  );
+  --o-glass: linear-gradient(180deg, rgba(18, 16, 14, 0.9) 0%, rgba(6, 6, 6, 0.94) 100%);
+  --o-glass-deep: linear-gradient(180deg, rgba(16, 15, 14, 0.95) 0%, rgba(5, 5, 5, 0.98) 100%);
+  --o-bracket: rgba(242, 240, 236, 0.76);
+  --o-ink-dark: #0a0a0a;
+  --o-ink-dark-soft: #14110f;
+  --o-white-fill: linear-gradient(180deg, #fdfcfb 0%, #d9d5cf 100%);
+  --o-white-fill-hover: linear-gradient(180deg, #ffffff 0%, #ebe7e1 100%);
+  --o-red-fill: linear-gradient(180deg, #ff6a7e 0%, #e23a52 100%);
+  --o-red-fill-hover: linear-gradient(180deg, #ff8596 0%, #ff4d65 100%);
+  --o-red-fill-active: linear-gradient(180deg, #e23a52 0%, #ff5c72 100%);
+}
+
+/* --------------------------------------------------------------------------
+   1. Generic panel surface + corner brackets
+   (subtle base for selection/base/tutorial/end cards; concept-hud.css may refine)
+   -------------------------------------------------------------------------- */
+.ui-shell .panel {
+  color: var(--ink);
+  background:
+    var(--o-scan),
+    linear-gradient(180deg, rgba(16, 15, 14, 0.9) 0%, rgba(6, 6, 6, 0.94) 100%);
+  border: 1px solid var(--hair);
+  border-radius: 0;
+  box-shadow:
+    0 16px 42px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(242, 240, 236, 0.05);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  --bracket: var(--o-bracket);
+  --bracket-size: 11px;
+}
+
+.ui-shell .panel::before {
+  border-radius: 0;
+  background:
+    linear-gradient(var(--bracket), var(--bracket)) left top / var(--bracket-size) 2px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) left top / 2px var(--bracket-size) no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) right top / var(--bracket-size) 2px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) right top / 2px var(--bracket-size) no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) left bottom / var(--bracket-size) 2px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) left bottom / 2px var(--bracket-size) no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) right bottom / var(--bracket-size) 2px no-repeat,
+    linear-gradient(var(--bracket), var(--bracket)) right bottom / 2px var(--bracket-size) no-repeat;
+}
+
+/* --------------------------------------------------------------------------
+   2. Shared controls: buttons, icon buttons, key hints
+   (title buttons `.btn--title` are owned by concept-base.css and excluded)
+   -------------------------------------------------------------------------- */
+.ui-shell .btn:not(.btn--title) {
+  position: relative;
+  border-radius: 0;
+  color: var(--ink);
+  background: var(--o-scan), var(--o-glass);
+  border: 1px solid var(--hair-strong);
+  box-shadow:
+    inset 0 1px 0 rgba(242, 240, 236, 0.07),
+    0 2px 0 rgba(0, 0, 0, 0.4);
+  font-family: var(--sans);
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  transition:
+    background-color 0.14s var(--o-ease),
+    border-color 0.14s var(--o-ease),
+    color 0.14s var(--o-ease),
+    box-shadow 0.14s var(--o-ease),
+    transform 0.1s var(--o-ease);
+}
+
+.ui-shell .btn:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--ink-strong);
+  background:
+    var(--o-scan),
+    linear-gradient(180deg, rgba(36, 33, 30, 0.92) 0%, rgba(12, 11, 10, 0.95) 100%);
+  border-color: rgba(242, 240, 236, 0.86);
+  box-shadow:
+    inset 0 1px 0 rgba(242, 240, 236, 0.12),
+    inset 0 0 0 1px rgba(242, 240, 236, 0.08),
+    0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.ui-shell .btn:not(.btn--title):not(:disabled):not([aria-disabled="true"]):active {
+  transform: translateY(1px);
+  background:
+    var(--o-scan),
+    linear-gradient(180deg, rgba(8, 8, 8, 0.95) 0%, rgba(20, 18, 16, 0.92) 100%);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.6);
+}
+
+.ui-shell .btn:not(.btn--title):disabled,
+.ui-shell .btn:not(.btn--title)[aria-disabled="true"] {
+  color: var(--faint);
+  background: rgba(242, 240, 236, 0.03);
+  border-color: var(--hair-soft);
+  border-style: dashed;
+  box-shadow: none;
+  opacity: 1;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.ui-shell .btn:not(.btn--title):focus-visible,
+.ui-shell .icon-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.ui-shell .btn:not(.btn--title) .btn__icon {
+  color: var(--dim);
+}
+
+.ui-shell .btn:not(.btn--title) .btn__label {
+  line-height: 1.2;
+}
+
+/* Primary: inverted bone-white fill with crimson keyline on the leading edge */
+.ui-shell .btn--primary:not(.btn--title) {
+  color: var(--o-ink-dark);
+  background: var(--o-white-fill);
+  border-color: var(--ink-strong);
+  box-shadow:
+    inset 3px 0 0 var(--red),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 0 0 1px rgba(0, 0, 0, 0.62);
+  font-weight: 800;
+}
+
+.ui-shell .btn--primary:not(.btn--title) .btn__icon {
+  color: var(--o-ink-dark);
+}
+
+.ui-shell .btn--primary:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--o-ink-dark);
+  background: var(--o-white-fill-hover);
+  border-color: #ffffff;
+  box-shadow:
+    inset 3px 0 0 var(--red),
+    inset 0 1px 0 #ffffff,
+    0 0 0 1px rgba(0, 0, 0, 0.62),
+    0 0 16px rgba(242, 240, 236, 0.22);
+}
+
+.ui-shell .btn--primary:not(.btn--title):not(:disabled):not([aria-disabled="true"]):active {
+  color: var(--o-ink-dark);
+  background: linear-gradient(180deg, #d9d5cf 0%, #f2efeb 100%);
+  border-color: var(--ink);
+  box-shadow:
+    inset 3px 0 0 var(--red),
+    inset 0 2px 3px rgba(0, 0, 0, 0.24);
+}
+
+.ui-shell .btn--primary:not(.btn--title):focus-visible {
+  box-shadow:
+    inset 3px 0 0 var(--red),
+    0 0 0 1px rgba(0, 0, 0, 0.85),
+    0 0 0 4px rgba(242, 240, 236, 0.16);
+}
+
+/* Ghost: transparent dark glass, strong hairline */
+.ui-shell .btn--ghost:not(.btn--title) {
+  color: var(--ink);
+  background: rgba(12, 11, 10, 0.42);
+  border-color: var(--hair-strong);
+  box-shadow: none;
+}
+
+.ui-shell .btn--ghost:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--ink-strong);
+  background: rgba(242, 240, 236, 0.09);
+  border-color: var(--ink-strong);
+  box-shadow: inset 0 0 0 1px rgba(242, 240, 236, 0.12);
+}
+
+/* Quiet: hairline rule, dim ink, brightens on hover */
+.ui-shell .btn--quiet:not(.btn--title) {
+  color: var(--dim);
+  background: rgba(242, 240, 236, 0.025);
+  border-color: var(--hair);
+  box-shadow: none;
+}
+
+.ui-shell .btn--quiet:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--ink-strong);
+  background: rgba(242, 240, 236, 0.07);
+  border-color: var(--hair-strong);
+  box-shadow: none;
+}
+
+/* Danger ghost: dashed crimson outline */
+.ui-shell .btn--danger-ghost:not(.btn--title) {
+  color: var(--red-ink);
+  background: linear-gradient(180deg, var(--red-tint) 0%, rgba(10, 8, 8, 0.72) 100%);
+  border: 1px dashed var(--red-line);
+  box-shadow: none;
+}
+
+.ui-shell .btn--danger-ghost:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--red-ink);
+  background: linear-gradient(180deg, var(--red-tint-strong) 0%, rgba(18, 9, 10, 0.86) 100%);
+  border-color: var(--red-bright);
+  box-shadow: inset 0 0 0 1px rgba(226, 58, 82, 0.18);
+}
+
+/* Toggle: angular; active/pressed = inverted bright */
+.ui-shell .btn--toggle:not(.btn--title) {
+  color: var(--dim);
+  background: var(--o-scan), var(--o-glass);
+  border-color: var(--hair-strong);
+  box-shadow: none;
+}
+
+.ui-shell .btn--toggle:not(.btn--title) .btn__icon {
+  color: var(--dim);
+}
+
+.ui-shell .btn--toggle:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--ink-strong);
+  background:
+    var(--o-scan),
+    linear-gradient(180deg, rgba(36, 33, 30, 0.92) 0%, rgba(12, 11, 10, 0.95) 100%);
+  border-color: var(--ink);
+}
+
+.ui-shell .btn--toggle:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover .btn__icon {
+  color: var(--ink-strong);
+}
+
+.ui-shell .btn--toggle.is-active:not(.btn--title),
+.ui-shell .btn--toggle[aria-pressed="true"]:not(.btn--title) {
+  color: var(--o-ink-dark);
+  background: var(--o-white-fill);
+  border-color: var(--ink-strong);
+  box-shadow:
+    inset 0 0 0 1px rgba(10, 10, 10, 0.35),
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 0 14px rgba(242, 240, 236, 0.16);
+}
+
+.ui-shell .btn--toggle.is-active:not(.btn--title) .btn__icon,
+.ui-shell .btn--toggle[aria-pressed="true"]:not(.btn--title) .btn__icon {
+  color: var(--o-ink-dark);
+}
+
+.ui-shell .btn--toggle.is-active:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover,
+.ui-shell .btn--toggle[aria-pressed="true"]:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--o-ink-dark);
+  background: var(--o-white-fill-hover);
+  border-color: #ffffff;
+  box-shadow:
+    inset 0 0 0 1px rgba(10, 10, 10, 0.35),
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 0 18px rgba(242, 240, 236, 0.24);
+}
+
+.ui-shell .btn--toggle.is-active:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover .btn__icon,
+.ui-shell .btn--toggle[aria-pressed="true"]:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover .btn__icon {
+  color: var(--o-ink-dark);
+}
+
+.ui-shell .btn--toggle.is-active:not(.btn--title):not(:disabled):not([aria-disabled="true"]):active,
+.ui-shell .btn--toggle[aria-pressed="true"]:not(.btn--title):not(:disabled):not([aria-disabled="true"]):active {
+  color: var(--o-ink-dark);
+  background: linear-gradient(180deg, #d9d5cf 0%, #f2efeb 100%);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.24);
+}
+
+/* Track upgrade button (inside base panel) */
+.ui-shell .btn--track:not(.btn--title) {
+  color: var(--ink);
+  background: rgba(242, 240, 236, 0.035);
+  border-color: var(--hair);
+  box-shadow: none;
+  letter-spacing: 0.03em;
+}
+
+.ui-shell .btn--track:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--ink-strong);
+  background: rgba(242, 240, 236, 0.08);
+  border-color: var(--hair-strong);
+  box-shadow: inset 0 0 0 1px rgba(242, 240, 236, 0.06);
+}
+
+/* Start wave: keep compact spacing from the base layout */
+.ui-shell .btn--start:not(.btn--title) {
+  letter-spacing: 0.02em;
+}
+
+/* Inline key hints */
+.ui-shell kbd {
+  border-radius: 0;
+  color: var(--ink);
+  background: rgba(242, 240, 236, 0.05);
+  border-color: var(--hair);
+  box-shadow: none;
+}
+
+.ui-shell kbd.key-hint {
+  border-radius: 0;
+  color: var(--dim);
+  background: rgba(6, 6, 6, 0.82);
+  border-color: var(--hair);
+  box-shadow: none;
+  letter-spacing: 0.02em;
+}
+
+.ui-shell kbd.key-hint--inline {
+  color: var(--dim);
+  background: rgba(242, 240, 236, 0.05);
+  border-color: var(--hair);
+  box-shadow: none;
+}
+
+.ui-shell .btn--primary:not(.btn--title) kbd.key-hint,
+.ui-shell .btn--primary:not(.btn--title) kbd.key-hint--inline {
+  color: var(--o-ink-dark-soft);
+  background: rgba(10, 10, 10, 0.07);
+  border-color: rgba(10, 10, 10, 0.34);
+  box-shadow: none;
+}
+
+.ui-shell .btn--toggle.is-active:not(.btn--title) kbd.key-hint,
+.ui-shell .btn--toggle.is-active:not(.btn--title) kbd.key-hint--inline,
+.ui-shell .btn--toggle[aria-pressed="true"]:not(.btn--title) kbd.key-hint,
+.ui-shell .btn--toggle[aria-pressed="true"]:not(.btn--title) kbd.key-hint--inline {
+  color: var(--o-ink-dark-soft);
+  background: rgba(10, 10, 10, 0.07);
+  border-color: rgba(10, 10, 10, 0.34);
+  box-shadow: none;
+}
+
+/* Icon buttons (top bar, modal close, base close) */
+.ui-shell .icon-btn {
+  border-radius: 0;
+  color: var(--ink);
+  background: var(--o-scan), var(--o-glass);
+  border: 1px solid var(--hair-strong);
+  box-shadow: none;
+  transition:
+    background-color 0.14s var(--o-ease),
+    border-color 0.14s var(--o-ease),
+    color 0.14s var(--o-ease),
+    box-shadow 0.14s var(--o-ease);
+}
+
+.ui-shell .icon-btn:not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--ink-strong);
+  background:
+    var(--o-scan),
+    linear-gradient(180deg, rgba(36, 33, 30, 0.92) 0%, rgba(12, 11, 10, 0.95) 100%);
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px rgba(242, 240, 236, 0.1);
+}
+
+.ui-shell .icon-btn:not(:disabled):not([aria-disabled="true"]):active {
+  background: rgba(242, 240, 236, 0.14);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.5);
+}
+
+.ui-shell .icon-btn:disabled,
+.ui-shell .icon-btn[aria-disabled="true"] {
+  color: var(--faint);
+  opacity: 0.5;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.ui-shell .icon-btn[aria-pressed="true"],
+.ui-shell #btn-pause[aria-pressed="true"] {
+  color: var(--o-ink-dark);
+  background: var(--o-white-fill);
+  border-color: var(--ink-strong);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.ui-shell .icon-btn[aria-pressed="true"] .icon,
+.ui-shell #btn-pause[aria-pressed="true"] .icon {
+  color: var(--o-ink-dark);
+}
+
+/* --------------------------------------------------------------------------
+   3. Settings inputs: range slider + angular switch
+   -------------------------------------------------------------------------- */
+.ui-shell .settings-list {
+  gap: 0;
+}
+
+.ui-shell .setting-row {
+  padding-left: 2px;
+  padding-right: 2px;
+  border-bottom: 1px solid var(--hair-soft);
+}
+
+.ui-shell .setting-row:last-child {
+  border-bottom: 0;
+}
+
+.ui-shell .setting-row__label {
+  color: var(--ink);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.ui-shell .setting-row__value {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--ink-strong);
+}
+
+.ui-shell .setting-row__value::after {
+  content: "%";
+  margin-left: 2px;
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  color: var(--dim);
+}
+
+.ui-shell .setting-row--toggle:hover .switch__track {
+  border-color: var(--ink);
+}
+
+.ui-shell .setting-row--toggle:hover .switch input:checked + .switch__track {
+  border-color: var(--red-bright);
+}
+
+.ui-shell input[type="range"] {
+  accent-color: var(--red-bright);
+}
+
+.ui-shell input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 0;
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(242, 240, 236, 0.5) 0,
+    rgba(242, 240, 236, 0.5) 2px,
+    rgba(242, 240, 236, 0.16) 2px,
+    rgba(242, 240, 236, 0.16) 6px
+  );
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.ui-shell input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 0;
+  background: var(--red-bright);
+  border: 2px solid var(--o-ink-dark);
+  box-shadow:
+    0 0 0 1px var(--red-ink),
+    0 0 10px var(--red-glow);
+  transform: rotate(45deg);
+  transition: transform 0.12s var(--o-ease), background-color 0.12s linear;
+}
+
+.ui-shell input[type="range"]:not(:disabled):hover::-webkit-slider-thumb {
+  transform: rotate(45deg) scale(1.12);
+  background: #ff7a8c;
+}
+
+.ui-shell input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 0;
+  background: linear-gradient(90deg, rgba(242, 240, 236, 0.55), rgba(242, 240, 236, 0.2));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+.ui-shell input[type="range"]::-moz-range-progress {
+  height: 4px;
+  border-radius: 0;
+  background: rgba(242, 240, 236, 0.72);
+}
+
+.ui-shell input[type="range"]::-moz-range-thumb {
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border-radius: 0;
+  background: var(--red-bright);
+  border: 2px solid var(--o-ink-dark);
+  box-shadow:
+    0 0 0 1px var(--red-ink),
+    0 0 10px var(--red-glow);
+  transform: rotate(45deg);
+}
+
+.ui-shell input[type="range"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 0;
+}
+
+.ui-shell .switch__track {
+  border-radius: 0;
+  background: rgba(6, 6, 6, 0.72);
+  border: 1px solid var(--hair-strong);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.5);
+  transition:
+    background-color 0.16s var(--o-ease),
+    border-color 0.16s var(--o-ease),
+    box-shadow 0.16s var(--o-ease);
+}
+
+.ui-shell .switch__thumb {
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 0;
+  background: var(--dim);
+  box-shadow: none;
+  transition: transform 0.16s var(--o-ease), background-color 0.16s var(--o-ease);
+}
+
+.ui-shell .switch input:checked + .switch__track {
+  background: linear-gradient(180deg, var(--red-tint-strong) 0%, var(--red-tint) 100%);
+  border-color: var(--red-bright);
+  box-shadow:
+    inset 0 0 0 1px rgba(226, 58, 82, 0.22),
+    0 0 12px rgba(226, 58, 82, 0.2);
+}
+
+.ui-shell .switch input:checked + .switch__track .switch__thumb {
+  transform: translateX(18px);
+  background: var(--red-bright);
+  box-shadow: 0 0 8px var(--red-glow);
+}
+
+.ui-shell .switch input:focus-visible + .switch__track {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   4. Modals: settings, help, pause, confirm
+   -------------------------------------------------------------------------- */
+.ui-shell .modal-layer {
+  color: var(--ink);
+}
+
+.ui-shell .modal-backdrop {
+  background:
+    var(--o-scan),
+    radial-gradient(ellipse at 50% 45%, rgba(4, 4, 4, 0.72) 0%, rgba(0, 0, 0, 0.93) 100%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.ui-shell .modal {
+  color: var(--ink);
+  background: var(--o-scan), var(--o-glass-deep);
+  border: 1px solid var(--hair-strong);
+  border-radius: 0;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.9),
+    0 0 0 2px rgba(242, 240, 236, 0.08),
+    0 26px 64px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(242, 240, 236, 0.06);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  --bracket: var(--o-bracket);
+  --bracket-size: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(242, 240, 236, 0.28) transparent;
+}
+
+.ui-shell .modal::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ui-shell .modal::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ui-shell .modal::-webkit-scrollbar-thumb {
+  background: rgba(242, 240, 236, 0.26);
+  border-radius: 0;
+}
+
+.ui-shell .modal::-webkit-scrollbar-thumb:hover {
+  background: rgba(242, 240, 236, 0.42);
+}
+
+.ui-shell .modal__head {
+  border-bottom: 1px solid var(--hair);
+}
+
+.ui-shell .modal__head .micro-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  color: var(--dim);
+}
+
+.ui-shell .modal__head .micro-label::before {
+  content: "";
+  width: 14px;
+  height: 1px;
+  flex-shrink: 0;
+  background: var(--red-bright);
+}
+
+.ui-shell .modal__title {
+  color: var(--ink-strong);
+  font-weight: 800;
+  letter-spacing: -0.015em;
+}
+
+.ui-shell .modal__body {
+  color: var(--dim);
+}
+
+.ui-shell .modal__text {
+  color: var(--ink);
+}
+
+.ui-shell .modal__foot {
+  border-top: 1px solid var(--hair);
+}
+
+.ui-shell .modal__foot > .micro-label {
+  letter-spacing: 0.18em;
+  color: var(--faint);
+}
+
+/* Help table + tips */
+.ui-shell .help-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ui-shell .help-table th,
+.ui-shell .help-table td {
+  border-bottom: 1px solid var(--hair-soft);
+}
+
+.ui-shell .help-table tr:last-child th,
+.ui-shell .help-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.ui-shell .help-table th {
+  padding-right: 12px;
+  font-weight: 600;
+  color: var(--ink);
+  border-right: 1px solid var(--hair-soft);
+}
+
+.ui-shell .help-table td {
+  padding-left: 12px;
+  color: var(--dim);
+}
+
+.ui-shell .help-table tbody tr:hover {
+  background: rgba(242, 240, 236, 0.03);
+}
+
+.ui-shell .help-tips {
+  background: rgba(242, 240, 236, 0.025);
+  border: 1px solid var(--hair);
+  border-left: 2px solid var(--hair-strong);
+  border-radius: 0;
+  color: var(--dim);
+}
+
+.ui-shell .help-tips li::before {
+  width: 5px;
+  height: 1px;
+  background: var(--red-bright);
+}
+
+/* Confirm dialogs: crimson keyline beside the consequence copy */
+.ui-shell .modal--confirm .modal__text {
+  padding-left: 12px;
+  border-left: 2px solid var(--red-bright);
+  color: var(--ink);
+}
+
+/* --------------------------------------------------------------------------
+   5. End overlay: after-action report
+   -------------------------------------------------------------------------- */
+.ui-shell .end-overlay {
+  background:
+    var(--o-scan),
+    radial-gradient(ellipse at 50% 45%, rgba(4, 4, 4, 0.74) 0%, rgba(0, 0, 0, 0.93) 100%);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.ui-shell .end-card {
+  color: var(--ink);
+  background: var(--o-scan), var(--o-glass-deep);
+  border: 1px solid var(--hair-strong);
+  border-radius: 0;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.88),
+    0 0 0 2px rgba(242, 240, 236, 0.08),
+    0 28px 70px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(242, 240, 236, 0.07);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  --bracket: var(--o-bracket);
+  --bracket-size: 18px;
+}
+
+.ui-shell .end-overlay[data-result="victory"] .end-card,
+.ui-shell .end-overlay.is-victory .end-card {
+  border-color: var(--hair-strong);
+  --bracket: var(--ink-strong);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.88),
+    0 0 0 2px rgba(242, 240, 236, 0.1),
+    0 28px 70px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(242, 240, 236, 0.08);
+}
+
+.ui-shell .end-overlay[data-result="defeat"] .end-card,
+.ui-shell .end-overlay.is-defeat .end-card {
+  border-color: var(--red-line);
+  border-style: dashed;
+  --bracket: var(--red-bright);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.9),
+    0 0 0 2px rgba(226, 58, 82, 0.16),
+    0 28px 70px rgba(0, 0, 0, 0.74),
+    0 0 36px rgba(226, 58, 82, 0.16),
+    inset 0 1px 0 rgba(255, 215, 221, 0.08);
+}
+
+.ui-shell #end-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  color: var(--ink);
+  white-space: normal;
+}
+
+.ui-shell #end-eyebrow::before {
+  content: "";
+  width: 18px;
+  height: 1px;
+  flex-shrink: 0;
+  background: var(--ink-strong);
+}
+
+.ui-shell .end-overlay[data-result="defeat"] #end-eyebrow,
+.ui-shell .end-overlay.is-defeat #end-eyebrow {
+  color: var(--red-ink);
+}
+
+.ui-shell .end-overlay[data-result="defeat"] #end-eyebrow::before,
+.ui-shell .end-overlay.is-defeat #end-eyebrow::before {
+  background: var(--red-bright);
+}
+
+.ui-shell .end-card__title {
+  color: var(--ink-strong);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
+}
+
+.ui-shell .end-overlay[data-result="defeat"] .end-card__title,
+.ui-shell .end-overlay.is-defeat .end-card__title {
+  color: var(--red-ink);
+  text-shadow:
+    0 0 22px var(--red-glow),
+    0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.ui-shell .end-card__subtitle {
+  color: var(--dim);
+}
+
+.ui-shell .end-stats {
+  border: 1px solid var(--hair);
+  border-radius: 0;
+  background: var(--o-scan), rgba(242, 240, 236, 0.02);
+}
+
+.ui-shell .end-overlay[data-result="victory"] .end-stats,
+.ui-shell .end-overlay.is-victory .end-stats {
+  border-color: var(--hair-strong);
+}
+
+.ui-shell .end-overlay[data-result="defeat"] .end-stats,
+.ui-shell .end-overlay.is-defeat .end-stats {
+  border-color: var(--red-line);
+  background:
+    var(--o-scan),
+    linear-gradient(180deg, rgba(226, 58, 82, 0.07) 0%, rgba(242, 240, 236, 0.015) 100%);
+}
+
+.ui-shell .end-stats__item {
+  background: linear-gradient(180deg, rgba(242, 240, 236, 0.035) 0%, rgba(242, 240, 236, 0.008) 100%);
+  border-right-color: var(--hair);
+  border-bottom-color: var(--hair);
+}
+
+.ui-shell .end-stats__item dt {
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--dim);
+  text-transform: uppercase;
+}
+
+.ui-shell .end-stats__item dd {
+  font-family: var(--mono);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink-strong);
+}
+
+.ui-shell .end-overlay[data-result="defeat"] .end-stats__item:nth-child(6) dd,
+.ui-shell .end-overlay.is-defeat .end-stats__item:nth-child(6) dd {
+  color: var(--red-bright);
+  text-decoration-color: var(--red-line);
+}
+
+/* Defeat primary action: crimson fill with dark ink (AA contrast) */
+.ui-shell .end-overlay[data-result="defeat"] .end-actions .btn--primary:not(.btn--title),
+.ui-shell .end-overlay.is-defeat .end-actions .btn--primary:not(.btn--title) {
+  color: var(--o-ink-dark);
+  background: var(--o-red-fill);
+  border-color: #ffb3bd;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 0 0 1px rgba(0, 0, 0, 0.62),
+    0 0 18px rgba(226, 58, 82, 0.24);
+  font-weight: 800;
+}
+
+.ui-shell .end-overlay[data-result="defeat"] .end-actions .btn--primary:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover,
+.ui-shell .end-overlay.is-defeat .end-actions .btn--primary:not(.btn--title):not(:disabled):not([aria-disabled="true"]):hover {
+  color: var(--o-ink-dark);
+  background: var(--o-red-fill-hover);
+  border-color: #ffd0d6;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 0 0 1px rgba(0, 0, 0, 0.62),
+    0 0 24px rgba(226, 58, 82, 0.34);
+}
+
+.ui-shell .end-overlay[data-result="defeat"] .end-actions .btn--primary:not(.btn--title):not(:disabled):not([aria-disabled="true"]):active,
+.ui-shell .end-overlay.is-defeat .end-actions .btn--primary:not(.btn--title):not(:disabled):not([aria-disabled="true"]):active {
+  color: var(--o-ink-dark);
+  background: var(--o-red-fill-active);
+  border-color: #ffd0d6;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.28);
+}
+
+.ui-shell .end-card__note {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.03em;
+  line-height: 1.55;
+  color: var(--faint);
+}
+
+/* --------------------------------------------------------------------------
+   6. Wave banner + alert banner (top-center console strips)
+   Positioning, visibility/opacity transitions and the active-wave stacking
+   offset (top: 168px) come from the base stylesheet and are left intact.
+   -------------------------------------------------------------------------- */
+.ui-shell .wave-banner {
+  padding: 8px 34px 9px;
+  color: var(--ink);
+  background: var(--o-scan), var(--o-glass);
+  border-top: 1px solid var(--hair-strong);
+  border-bottom: 1px solid var(--hair-strong);
+  border-left: 1px solid var(--hair-soft);
+  border-right: 1px solid var(--hair-soft);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(242, 240, 236, 0.06);
+  --bracket: var(--o-bracket);
+  --bracket-size: 12px;
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+}
+
+.ui-shell .wave-banner__kicker {
+  font-family: var(--mono);
+  font-weight: 600;
+  letter-spacing: 0.3em;
+  color: var(--dim);
+}
+
+.ui-shell .wave-banner__title {
+  color: var(--ink-strong);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.ui-shell .wave-banner__sub {
+  color: var(--dim);
+  letter-spacing: 0.02em;
+}
+
+.ui-shell .wave-banner[data-tone="danger"] {
+  border-color: var(--red-line);
+  border-top-width: 2px;
+  border-bottom-width: 2px;
+  background:
+    var(--o-scan),
+    radial-gradient(ellipse at 50% 0%, var(--red-tint) 0%, rgba(226, 58, 82, 0) 68%),
+    linear-gradient(180deg, rgba(12, 11, 11, 0.93) 0%, rgba(6, 5, 5, 0.95) 100%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.6),
+    0 0 26px rgba(226, 58, 82, 0.2),
+    inset 0 1px 0 rgba(255, 215, 221, 0.1);
+  --bracket: var(--red-bright);
+}
+
+.ui-shell .wave-banner[data-tone="danger"] .wave-banner__kicker {
+  color: var(--red-ink);
+}
+
+.ui-shell .wave-banner[data-tone="danger"] .wave-banner__kicker::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 7px;
+  background: var(--red-bright);
+  transform: rotate(45deg) translateY(-1px);
+  box-shadow: 0 0 8px var(--red-glow);
+}
+
+.ui-shell .wave-banner[data-tone="danger"] .wave-banner__title {
+  color: var(--ink-strong);
+  text-shadow:
+    0 0 18px var(--red-glow),
+    0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.ui-shell .wave-banner[data-tone="danger"] .wave-banner__sub {
+  color: var(--red-ink);
+}
+
+.ui-shell .wave-banner[data-tone="success"] {
+  border-color: var(--hair-strong);
+  background:
+    var(--o-scan),
+    linear-gradient(180deg, rgba(20, 18, 16, 0.92) 0%, rgba(6, 6, 6, 0.95) 100%);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.56),
+    0 0 24px rgba(242, 240, 236, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --bracket: var(--ink-strong);
+}
+
+.ui-shell .wave-banner[data-tone="success"] .wave-banner__kicker {
+  color: var(--ink-strong);
+}
+
+.ui-shell .wave-banner[data-tone="success"] .wave-banner__title {
+  color: #ffffff;
+}
+
+.ui-shell .alert-banner {
+  color: var(--ink-strong);
+  background: var(--o-scan), var(--o-glass);
+  border: 1px solid var(--hair-strong);
+  border-radius: 0;
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(242, 240, 236, 0.06);
+  font-family: var(--sans);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  backdrop-filter: blur(9px);
+  -webkit-backdrop-filter: blur(9px);
+}
+
+.ui-shell .alert-banner__mark {
+  border-radius: 0;
+  font-family: var(--mono);
+  font-weight: 900;
+  color: var(--o-ink-dark);
+  background: var(--dim);
+}
+
+.ui-shell .alert-banner[data-tone="danger"] {
+  border-color: var(--red-line);
+  background:
+    var(--o-scan),
+    radial-gradient(ellipse at 0% 50%, var(--red-tint) 0%, rgba(226, 58, 82, 0) 60%),
+    linear-gradient(180deg, rgba(12, 11, 11, 0.93) 0%, rgba(5, 5, 5, 0.96) 100%);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.58),
+    0 0 24px rgba(226, 58, 82, 0.2),
+    inset 0 1px 0 rgba(255, 215, 221, 0.08);
+}
+
+.ui-shell .alert-banner[data-tone="danger"] .alert-banner__mark {
+  color: var(--o-ink-dark);
+  background: var(--red-bright);
+}
+
+.ui-shell .alert-banner[data-tone="warning"] {
+  border-color: var(--hair-strong);
+  border-style: dashed;
+  background: var(--o-scan), var(--o-glass);
+}
+
+.ui-shell .alert-banner[data-tone="warning"] .alert-banner__mark {
+  color: var(--o-ink-dark);
+  background: var(--dim);
+}
+
+/* --------------------------------------------------------------------------
+   7. Toasts: top-left column (below the 64px top bar)
+   -------------------------------------------------------------------------- */
+.ui-shell #toast-stack {
+  top: 76px;
+  left: var(--edge);
+  gap: 6px;
+  width: min(320px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.ui-shell .toast {
+  color: var(--ink);
+  background: var(--o-scan), var(--o-glass);
+  border: 1px solid var(--hair);
+  border-left: 2px solid var(--dim);
+  border-radius: 0;
+  box-shadow:
+    0 10px 26px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(242, 240, 236, 0.05);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  animation: toast-in 0.18s ease-out both;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.ui-shell .toast__mark {
+  background: var(--dim);
+  box-shadow: 0 0 8px rgba(242, 240, 236, 0.25);
+}
+
+.ui-shell .toast--info,
+.ui-shell .toast[data-tone="info"] {
+  border-left-color: var(--dim);
+}
+
+.ui-shell .toast--info .toast__mark,
+.ui-shell .toast[data-tone="info"] .toast__mark {
+  background: var(--dim);
+  box-shadow: 0 0 8px rgba(242, 240, 236, 0.22);
+}
+
+.ui-shell .toast--success,
+.ui-shell .toast[data-tone="success"] {
+  border-color: var(--hair);
+  border-left-color: var(--ink-strong);
+  color: var(--ink-strong);
+  background:
+    var(--o-scan),
+    radial-gradient(ellipse at 0% 50%, rgba(242, 240, 236, 0.08) 0%, rgba(242, 240, 236, 0) 60%),
+    linear-gradient(180deg, rgba(18, 16, 14, 0.92) 0%, rgba(6, 6, 6, 0.95) 100%);
+}
+
+.ui-shell .toast--success .toast__mark,
+.ui-shell .toast[data-tone="success"] .toast__mark {
+  background: var(--ink-strong);
+  box-shadow: 0 0 9px rgba(242, 240, 236, 0.65);
+}
+
+.ui-shell .toast--error,
+.ui-shell .toast[data-tone="error"] {
+  border-color: var(--hair);
+  border-left: 3px double var(--red-bright);
+  color: var(--ink-strong);
+  background:
+    var(--o-scan),
+    radial-gradient(ellipse at 0% 50%, var(--red-tint) 0%, rgba(226, 58, 82, 0) 65%),
+    linear-gradient(180deg, rgba(12, 11, 11, 0.93) 0%, rgba(5, 5, 5, 0.96) 100%);
+}
+
+.ui-shell .toast--error .toast__mark,
+.ui-shell .toast[data-tone="error"] .toast__mark {
+  background: var(--red-bright);
+  box-shadow: 0 0 9px var(--red-glow);
+}
+
+.ui-shell .toast.is-leaving {
+  opacity: 0;
+  transform: translateX(10px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+/* Slightly narrower column on compact widths, clear of right-side panels */
+@media (max-width: 840px) {
+  .ui-shell #toast-stack {
+    width: min(280px, calc(100vw - 32px));
+  }
+}
+
+@media (max-width: 700px) {
+  .ui-shell #toast-stack {
+    width: min(260px, calc(100vw - 32px));
+  }
+
+  /* 640×480 with a management panel open: dedicated single-line band BELOW the
+     top bar (0–64px) and ABOVE the compact panel. Two-column grid, 2 rows max for
+     four toasts, no slide animation so layout rects are deterministic. */
+  .ui-shell[data-panel="base"] #toast-stack,
+  .ui-shell[data-panel="selection"] #toast-stack {
+    top: 67px;
+    left: 8px;
+    right: 8px;
+    width: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: 3px 4px;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .ui-shell[data-panel="base"] #toast-stack .toast,
+  .ui-shell[data-panel="selection"] #toast-stack .toast {
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 4px 6px;
+    font-size: 11.5px;
+    line-height: 1.25;
+    animation: none;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .ui-shell[data-panel="base"] #toast-stack .toast__mark,
+  .ui-shell[data-panel="selection"] #toast-stack .toast__mark {
+    margin-top: 0;
+  }
+
+  .ui-shell[data-panel="base"] #toast-stack .toast__text,
+  .ui-shell[data-panel="selection"] #toast-stack .toast__text {
+    white-space: nowrap;
+    overflow: visible;
+    text-overflow: clip;
+    word-break: normal;
+    overflow-wrap: normal;
+  }
+}

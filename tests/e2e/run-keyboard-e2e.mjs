@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * AFTERHEAT — keyboard/focus/overlay regression E2E (FB-20..23 / R3-02..05).
+ * AFTERHEAT — keyboard/focus/overlay regression E2E (FB-20..23 / R3-02..05)
+ * plus concept-redesign integration checks (attractMode gate, decorative
+ * telemetry/feed overlays, title/prep Tab traversal).
  *
  * Uses real CDP key events WITHOUT blurring the focused element to verify that
  * focused buttons activate natively with Enter/Space, background actions are
@@ -176,9 +178,12 @@ const activeInfo = (p) =>
       action: attr('data-action'),
       tool: attr('data-tool'),
       ability: attr('data-ability'),
+      cls: typeof el.className === 'string' ? el.className : '',
       text: ((el.textContent || '').trim().replace(/\\s+/g, ' ')).slice(0, 70),
       inModal: !!(el.closest && el.closest('#modal-layer')),
       inEnd: !!(el.closest && el.closest('#end-overlay')),
+      inTitle: !!(el.closest && el.closest('#title-screen')),
+      inDeco: !!(el.closest && el.closest('.telemetry, .feed-frame, .feed-fx')),
     };
   })()`);
 
@@ -210,6 +215,115 @@ async function focusByTab(p, selector, { reset = true, max = 90, shift = false }
 const uiOf = (p) => p.evaluate(`(() => { const u = ${D}.getUi(); return { screen: u.screen, paused: u.paused, speed: u.speed, activeTool: u.activeTool, activeAbility: u.activeAbility, selected: u.selected, basePanelOpen: u.basePanelOpen, modal: u.modal, hasSave: u.hasSave, meta: u.meta, tutorialVisible: u.tutorialVisible }; })()`);
 const stateOf = (p) => p.evaluate(`${D}.getState()`);
 const toastTexts = (p) => p.evaluate(`Array.from(document.querySelectorAll('#toast-stack .toast')).map((el) => (el.querySelector('.toast__text') || el).textContent.trim())`);
+const overlayOf = (p) => p.evaluate(`${D}.getOverlay()`);
+
+/** Attract/title overlay must be true with no gameplay overlay fields; playing must be false. */
+function overlayMatches(ov, attract) {
+  if (!ov || ov.attractMode !== attract) return false;
+  const fx = ov.effects;
+  if (!fx || typeof fx.grain !== 'boolean' || typeof fx.shake !== 'boolean' || typeof fx.reducedMotion !== 'boolean') {
+    return false;
+  }
+  if (!attract) return true;
+  return (
+    ov.activeTool === null &&
+    ov.activeAbility === null &&
+    ov.hoverCell === null &&
+    ov.pointerWorld === null &&
+    ov.selected === null &&
+    Array.isArray(ov.validCells) &&
+    ov.validCells.length === 0 &&
+    ov.pathPreview === null &&
+    ov.showPathPreview === false
+  );
+}
+
+/**
+ * Tab from body for `steps` presses, collecting the active element each time.
+ * Verifies decorative telemetry/feed layers do not appear in the tab order.
+ */
+async function tabWalk(p, steps) {
+  await blurActive(p);
+  const stops = [];
+  for (let i = 0; i < steps; i += 1) {
+    await p.pressKeyFocused('Tab', 'Tab', 9, 0);
+    stops.push(await activeInfo(p));
+  }
+  return stops;
+}
+
+/** Audit the decorative pod-feed layers (.telemetry, .feed-frame, .feed-fx). */
+const decoAudit = (p) =>
+  p.evaluate(`(() => {
+    const canvas = document.querySelector('#game-canvas');
+    const root = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return { exists: false };
+      const cs = getComputedStyle(el);
+      const all = [el, ...Array.from(el.querySelectorAll('*'))];
+      const badPe = all.filter((node) => getComputedStyle(node).pointerEvents !== 'none').length;
+      const focusables = el.querySelectorAll('button, a[href], input, select, textarea, [tabindex], [contenteditable="true"]').length;
+      const before = document.activeElement;
+      if (typeof el.focus === 'function') el.focus();
+      const tookFocus = document.activeElement === el;
+      if (tookFocus && typeof el.blur === 'function') el.blur();
+      else if (before !== document.activeElement && typeof before.focus === 'function') before.focus();
+      return {
+        exists: true,
+        ariaHidden: el.getAttribute('aria-hidden'),
+        display: cs.display,
+        visibility: cs.visibility,
+        pointerNoneAll: badPe === 0,
+        badPe,
+        elements: all.length,
+        focusables,
+        tabIndex: el.tabIndex,
+        tookFocus,
+      };
+    };
+    const out = {
+      telemetry: root('.telemetry'),
+      'feed-frame': root('.feed-frame'),
+      'feed-fx': root('.feed-fx'),
+    };
+    const telemetry = document.querySelector('.telemetry');
+    out.values = {};
+    out.points = [];
+    if (telemetry) {
+      const val = (sel) => {
+        const el = telemetry.querySelector(sel);
+        return el ? (el.textContent || '').trim() : null;
+      };
+      out.values = {
+        nav: val('#tm-nav'),
+        pt: val('#tm-pt'),
+        ctrl: val('#tm-ctrl'),
+        cam: val('#tm-cam'),
+        lon: val('#tm-lon'),
+        dp: val('#tm-dp'),
+        alt: val('#tm-alt'),
+        time: val('#tm-time'),
+        rng: val('#tm-rng'),
+      };
+      out.points = Array.from(telemetry.querySelectorAll('.telemetry__block')).map((block) => {
+        const r = block.getBoundingClientRect();
+        const x = Math.round(r.left + r.width / 2);
+        const y = Math.round(r.top + r.height / 2);
+        const hit = document.elementFromPoint(x, y);
+        const m = /telemetry__block--([a-z]+)/.exec(block.className);
+        return {
+          block: m ? m[1] : '?',
+          pt: { x, y },
+          rect: { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) },
+          insideViewport: r.width > 0 && r.height > 0 && x > 0 && y > 0 && x < window.innerWidth && y < window.innerHeight,
+          hitId: hit ? hit.id || null : null,
+          hitTag: hit ? hit.tagName || null : null,
+          hitCanvas: hit === canvas,
+        };
+      });
+    }
+    return out;
+  })()`);
 
 /* ------------------------------------------------------------------ */
 /* Scenario                                                            */
@@ -217,13 +331,39 @@ const toastTexts = (p) => p.evaluate(`Array.from(document.querySelectorAll('#toa
 
 async function runScenario(p) {
   /* ---------------------------- boot ---------------------------- */
-  section('K0. Boot (E2E-mode bundle)');
+  section('K0. Boot (E2E-mode bundle) + title attract overlay');
   await p.waitFor(`!!${D} && ${D}.getScreen() === 'title'`, 10000, 'debug API + title');
   await p.waitVisible('#title-screen', 6000);
   await p.nextFrames(3);
 
+  // Concept redesign: title renders the attract/showcase overlay, not gameplay overlays.
+  const titleOverlay = await overlayOf(p);
+  check('title: debug getOverlay() has attractMode === true and empty gameplay overlay fields', overlayMatches(titleOverlay, true), titleOverlay);
+
+  const titleDeco = await decoAudit(p);
+  const decoKeys = ['telemetry', 'feed-frame', 'feed-fx'];
+  check(
+    'title: decorative .telemetry/.feed-frame/.feed-fx exist with aria-hidden="true" and pointer-events:none on root + descendants',
+    decoKeys.every((k) => titleDeco[k].exists && titleDeco[k].ariaHidden === 'true' && titleDeco[k].pointerNoneAll),
+    titleDeco,
+  );
+  check(
+    'title: decorative overlays have no focusable/tabindex descendants, .focus() is a no-op, and .telemetry is CSS-hidden on title',
+    decoKeys.every((k) => titleDeco[k].focusables === 0 && titleDeco[k].tabIndex < 0 && titleDeco[k].tookFocus === false) &&
+      titleDeco.telemetry.display === 'none',
+    { telemetry: titleDeco.telemetry, feedFrame: titleDeco['feed-frame'], feedFx: titleDeco['feed-fx'] },
+  );
+
   /* ---------------------- FB-20 + FB-21 title ---------------------- */
   section('K1. Title: focused button activation (Enter/Space) + modal background guard');
+  const titleTabs = await tabWalk(p, 3);
+  check(
+    'title: Tab order reaches new/settings/help buttons only (never decorative telemetry/feed elements)',
+    titleTabs.length === 3 &&
+      titleTabs.every((s) => s.tag === 'BUTTON' && s.inTitle && !s.inDeco) &&
+      ['btn-title-new', 'btn-title-settings', 'btn-title-help'].every((id) => titleTabs.some((s) => s.id === id)),
+    titleTabs,
+  );
   let f = await focusByTab(p, '#btn-title-settings');
   check('Tab reaches title settings button', f.ok && f.viaTab, f);
   await press(p, 'Enter');
@@ -294,6 +434,9 @@ async function runScenario(p) {
   check('Tab reaches title new-game button', f.ok && f.viaTab, f);
   await press(p, 'Enter');
   check('Enter on focused new-game button starts prep wave 1 (no accidental wave start)', await p.waitFor(`(() => { const d = ${D}; const st = d.getState(); const ui = d.getUi(); return d.getScreen() === 'playing' && ui.screen === 'playing' && st.phase === 'prep' && st.wave === 1 && ui.paused === false; })()`, 5000, 'playing prep wave 1').then(() => true, () => false));
+  await p.nextFrames(2);
+  const ovAfterStart = await overlayOf(p);
+  check('overlay.attractMode becomes false after starting a run (playing prep)', overlayMatches(ovAfterStart, false), ovAfterStart);
   let u = await uiOf(p);
   check('tutorial visible on first play', u.tutorialVisible === true);
 
@@ -303,6 +446,93 @@ async function runScenario(p) {
   check('Space on focused tutorial button dismisses tutorial natively (not pause)', await p.waitFor(`(() => { const ui = ${D}.getUi(); return ui.tutorialVisible === false && ui.meta.tutorialSeen === true && ui.paused === false; })()`, 2500, 'tutorial dismissed').then(() => true, () => false));
   u = await uiOf(p);
   check('dismissed tutorial stores tutorialSeen and keeps prep wave 1 unpaused', u.meta.tutorialSeen === true && u.paused === false && (await stateOf(p)).phase === 'prep', u);
+
+  /* ---------------------- concept feed decorative overlays ---------------------- */
+  section('K2b. Concept feed: decorative overlays, telemetry pass-through, prep Tab traversal');
+  const prepDeco = await decoAudit(p);
+  check(
+    'playing prep: .telemetry/.feed-frame/.feed-fx keep aria-hidden, pointer-events:none (all descendants), and no focusable/tabindex descendants',
+    decoKeys.every((k) => prepDeco[k].exists && prepDeco[k].ariaHidden === 'true' && prepDeco[k].pointerNoneAll && prepDeco[k].focusables === 0 && prepDeco[k].tabIndex < 0 && prepDeco[k].tookFocus === false),
+    { telemetry: prepDeco.telemetry, feedFrame: prepDeco['feed-frame'], feedFx: prepDeco['feed-fx'] },
+  );
+  check(
+    'playing prep: .telemetry is visible and shows live state readouts (PT WG-01, CTRL PREP, CAM 02 // STBY, ALT 220, DP 100/100, time hh:mm:ss)',
+    prepDeco.telemetry.display !== 'none' &&
+      prepDeco.telemetry.visibility === 'visible' &&
+      prepDeco.values.pt === 'WG-01' &&
+      prepDeco.values.ctrl === 'PREP' &&
+      prepDeco.values.cam === '02 // STBY' &&
+      prepDeco.values.alt === '220' &&
+      prepDeco.values.dp === '100/100' &&
+      prepDeco.values.lon === '0/0' &&
+      /^\d\d:\d\d:\d\d$/.test(prepDeco.values.time || ''),
+    prepDeco.values,
+  );
+  check(
+    'telemetry blocks do not intercept hit-testing: elementFromPoint over all 6 blocks hits #game-canvas',
+    prepDeco.points.length === 6 && prepDeco.points.every((pt) => pt.insideViewport && pt.hitCanvas),
+    prepDeco.points,
+  );
+
+  const corner = prepDeco.points.find((pt) => pt.block === 'tl') || null;
+  if (corner) {
+    await p.evaluate(`(() => {
+      window.__kbDecoHits = [];
+      window.__kbDecoHandler = (ev) => {
+        const t = ev.target;
+        window.__kbDecoHits.push({
+          type: ev.type,
+          id: t && t.id ? t.id : null,
+          tag: t && t.tagName ? t.tagName : null,
+          inDeco: !!(t && t.closest && t.closest('.telemetry, .feed-frame, .feed-fx')),
+        });
+      };
+      for (const type of ['pointerdown', 'mousedown', 'click']) window.addEventListener(type, window.__kbDecoHandler, true);
+      return true;
+    })()`);
+    const prepClickSnap = `({ scrap: ${D}.getState().scrap, phase: ${D}.getState().phase, wave: ${D}.getState().wave, barricades: ${D}.getState().barricades.length, towers: ${D}.getState().towers.length, activeTool: ${D}.getUi().activeTool, basePanelOpen: ${D}.getUi().basePanelOpen, selected: ${D}.getUi().selected, paused: ${D}.getUi().paused })`;
+    const prepBeforeClick = await p.evaluate(prepClickSnap);
+    await p.clickPoint(corner.pt.x, corner.pt.y);
+    const clickProbe = await p.evaluate(`(() => {
+      for (const type of ['pointerdown', 'mousedown', 'click']) window.removeEventListener(type, window.__kbDecoHandler, true);
+      const hits = window.__kbDecoHits || [];
+      delete window.__kbDecoHandler;
+      delete window.__kbDecoHits;
+      const el = document.activeElement;
+      return {
+        hits,
+        activeInDeco: !!(el && el.closest && el.closest('.telemetry, .feed-frame, .feed-fx')),
+      };
+    })()`);
+    const prepAfterClick = await p.evaluate(prepClickSnap);
+    check(
+      'real click on the telemetry corner reaches #game-canvas (pointerdown/mousedown/click), never focuses decoration, and changes no prep state',
+      clickProbe.hits.some((h) => h.type === 'pointerdown') &&
+        clickProbe.hits.some((h) => h.type === 'click') &&
+        clickProbe.hits.every((h) => h.id === 'game-canvas' && h.tag === 'CANVAS' && h.inDeco === false) &&
+        clickProbe.activeInDeco === false &&
+        JSON.stringify(prepBeforeClick) === JSON.stringify(prepAfterClick),
+      { corner, hits: clickProbe.hits, activeInDeco: clickProbe.activeInDeco, before: prepBeforeClick, after: prepAfterClick },
+    );
+  } else {
+    check(
+      'real click on the telemetry corner reaches #game-canvas (pointerdown/mousedown/click), never focuses decoration, and changes no prep state',
+      false,
+      'no telemetry corner point found',
+    );
+  }
+
+  const prepTabs = await tabWalk(p, 8);
+  check(
+    'prep: Tab traversal stops only on intended controls (pause/settings -> 5 tool cards -> start wave), never telemetry/feed elements',
+    prepTabs.length === 8 &&
+      prepTabs.every((s) => s.tag === 'BUTTON' && !s.inDeco) &&
+      ['btn-pause', 'btn-settings', 'btn-start-wave'].every((id) => prepTabs.some((s) => s.id === id)) &&
+      ['barricade', 'pistol', 'mg', 'grenade'].every((tool) => prepTabs.some((s) => s.tool === tool)) &&
+      prepTabs.some((s) => s.action === 'base'),
+    prepTabs,
+  );
+  await blurActive(p);
 
   /* ---------------------- FB-20 prep tools 5 + base ---------------------- */
   section('K3. Prep: tool cards (5) + base panel + start wave via focused Enter/Space');
@@ -466,6 +696,9 @@ async function runScenario(p) {
   await press(p, 'Space');
   check('Space on focused pause button opens pause modal', await p.waitFor(`${D}.getUi().modal === 'pause' && ${D}.getUi().paused === true`, 2500, 'pause modal').then(() => true, () => false));
   check('pause modal visible with focus inside it', await p.evaluate(`(() => { const el = document.activeElement; const m = document.querySelector('#modal-pause'); return !!m && !m.hidden && !!el && !!el.closest('#modal-pause'); })()`));
+  await p.nextFrames(2);
+  const ovPaused = await overlayOf(p);
+  check('overlay.attractMode stays false while pause modal is open', overlayMatches(ovPaused, false), ovPaused);
   f = await focusByTab(p, '#modal-pause [data-action="settings"]', { reset: false, max: 25 });
   check('Tab reaches pause modal settings button', f.ok, f);
   await press(p, 'Enter');
@@ -476,6 +709,9 @@ async function runScenario(p) {
   check('Tab reaches pause modal continue button', f.ok, f);
   await press(p, 'Enter');
   check('Enter on focused continue button closes pause modal and resumes', await p.waitFor(`${D}.getUi().modal === null && ${D}.getUi().paused === false`, 2500, 'resumed').then(() => true, () => false));
+  await p.nextFrames(2);
+  const ovResumed = await overlayOf(p);
+  check('overlay.attractMode stays false after pause/resume (still playing)', overlayMatches(ovResumed, false), ovResumed);
 
   // Regression FB-07: Space pause on body still freezes and ignores E/Q/F, Space resumes.
   await blurActive(p);
@@ -564,6 +800,25 @@ async function runScenario(p) {
   await press(p, 'Enter');
   check('Enter on focused continue-endless starts prep wave 13 endless', await p.waitFor(`(() => { const st = ${D}.getState(); const ui = ${D}.getUi(); return ui.screen === 'playing' && st.phase === 'prep' && st.wave === 13 && st.endless === true && ui.paused === false && ui.modal === null; })()`, 3000, 'endless prep').then(() => true, () => false));
   check('endless run autosaved (wave 13 endless) and overlay hidden', (await p.evaluate(`(() => { const sv = ${D}.getSave(); const el = document.querySelector('#end-overlay'); return !!sv && sv.wave === 13 && sv.endless === true && !!el && el.hidden; })()`)) === true);
+
+  /* ---------------------- confirm-quit -> title (attractMode restored) ---------------------- */
+  await blurActive(p);
+  await p.clickSelector('#btn-pause');
+  check('pause modal opens in endless prep', await p.waitFor(`${D}.getUi().modal === 'pause'`, 2000, 'endless pause modal').then(() => true, () => false));
+  f = await focusByTab(p, '#modal-pause [data-action="open-confirm-quit"]');
+  check('Tab reaches pause modal quit-to-title button', f.ok && f.viaTab, f);
+  await press(p, 'Enter');
+  check('Enter on focused quit-to-title opens confirm-quit modal (still paused)', await p.waitFor(`${D}.getUi().modal === 'confirmQuit' && ${D}.getUi().paused === true`, 2000, 'confirm quit modal').then(() => true, () => false));
+  f = await focusByTab(p, '#modal-confirm-quit .modal__foot [data-action="to-title"]');
+  check('Tab reaches confirm-quit to-title button', f.ok && f.viaTab, f);
+  await press(p, 'Enter');
+  check('Enter on focused confirm-to-title returns to title with endless save retained', await p.waitFor(`(() => { const d = ${D}; const sv = d.getSave(); const ui = d.getUi(); return d.getScreen() === 'title' && ui.screen === 'title' && ui.modal === null && ui.paused === false && ui.hasSave === true && !!sv && sv.wave === 13 && sv.endless === true; })()`, 3000, 'title via confirm quit').then(() => true, () => false));
+  await p.waitVisible('#title-screen', 2500);
+  await p.nextFrames(3);
+  const restoredFocus = await activeInfo(p);
+  check('confirm-quit returns focus to title continue button', restoredFocus.id === 'btn-title-continue', restoredFocus);
+  const ovBackTitle = await overlayOf(p);
+  check('overlay.attractMode returns to true with empty gameplay overlay fields on title after confirm-quit', overlayMatches(ovBackTitle, true), ovBackTitle);
 
   section('K7. Console health');
   check('zero console errors / exceptions / browser error logs collected', p.errors.length === 0, p.errors.slice(0, 6));

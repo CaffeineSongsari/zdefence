@@ -9,7 +9,10 @@ import { RigAnimator, decideRigPlan } from './rig';
 import type { RigPlan } from './rigTypes';
 
 /** Contracted draw context for CharacterRenderer. */
-export interface CharacterDrawContext extends BaseCharacterDrawContext {}
+export interface CharacterDrawContext extends BaseCharacterDrawContext {
+  /** Optional global character scale multiplier (default 1; world passes ~1.3). */
+  actorScale?: number;
+}
 
 const DEFENDER_SLOTS = 16;
 const MAX_PENDING = 96;

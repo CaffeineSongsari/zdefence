@@ -113,11 +113,15 @@ describe('R1 campaign headless balance', () => {
         expect(r.cleared, `seed ${seed} wave ${r.wave}`).toBe(true);
         expect(r.endedPhase).toBe(i === 11 ? 'victory' : 'prep');
         expect(r.time).toBeGreaterThan(0);
-        expect(r.time).toBeLessThan(120);
+        expect(r.time).toBeLessThan(60);
         expect(r.baseHp).toBeGreaterThan(0);
         expect(r.baseMaxHp).toBeGreaterThanOrEqual(100);
         expect(r.kills).toBeGreaterThan(0);
         expect(r.towers).toBeGreaterThan(0);
+        // every scheduled enemy in the denser wave is resolved (killed or breached)
+        expect(r.kills + r.breaches, `seed ${seed} wave ${r.wave} resolved/total`).toBe(
+          getWavePreview(r.wave, false).total,
+        );
         expect(r.bossPhases, `seed ${seed} wave ${r.wave} boss phases`).toBe(
           [4, 8, 12].includes(r.wave) ? 2 : 0,
         );
@@ -127,9 +131,28 @@ describe('R1 campaign headless balance', () => {
       expect(s.stats.kills).toBe(run.records.reduce((sum, r) => sum + r.kills, 0));
       expect(s.stats.enemiesBreached).toBeGreaterThan(0);
       expect(Number.isFinite(s.scrap) && s.scrap >= 0).toBe(true);
+      expect(run.records.reduce((sum, r) => sum + r.time, 0)).toBeLessThan(700);
 
-      const starts = eventsOfType(run.events, 'waveStart').map((e) => e.wave);
+      // high density produces real late pressure on barricades and core
+      const hits = eventsOfType(run.events, 'barricadeHit');
+      expect(hits.length).toBeGreaterThan(0);
+      expect(eventsOfType(run.events, 'barricadeBroken').length).toBeGreaterThan(0);
+      let curWave = 0;
+      let lateHits = 0;
+      for (const e of run.events) {
+        if (e.type === 'waveStart') curWave = e.wave;
+        if (e.type === 'barricadeHit' && curWave >= 8) lateHits += 1;
+      }
+      expect(lateHits).toBeGreaterThan(0);
+
+      const startsEvents = eventsOfType(run.events, 'waveStart');
+      const starts = startsEvents.map((e) => e.wave);
       expect(starts).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+      for (const st of startsEvents) {
+        expect(st.total, `seed ${seed} wave ${st.wave} waveStart.total`).toBe(
+          getWavePreview(st.wave, false).total,
+        );
+      }
       const clears = eventsOfType(run.events, 'waveClear');
       expect(clears.map((e) => e.wave)).toEqual(starts);
       clears.forEach((c, i) => {
@@ -235,7 +258,7 @@ describe('R1 campaign headless balance', () => {
     }
   }, 120000);
 
-  it('endless mode scales count/HP/speed/reward gradually, caps growth, and spawns bosses every 4 waves from 16', () => {
+  it('endless mode scales from 60 entries / 3.25 HP / 5.8 boss, caps at 70, and spawns bosses every 4 waves from 16', () => {
     expect(ENDLESS_START_WAVE).toBe(13);
     expect(ENDLESS_BOSS_START).toBe(16);
     expect(ENDLESS_BOSS_PERIOD).toBe(4);
@@ -244,6 +267,8 @@ describe('R1 campaign headless balance', () => {
     expect(buildWave(Number.NaN, true).wave).toBe(13);
     expect(buildWave(13, false).wave).toBe(12);
 
+    const expectedTotals: Record<number, number> = { 13: 60, 14: 63, 15: 66, 16: 69, 17: 70, 18: 70, 20: 70, 24: 70 };
+    expect(expectedTotals[13]).toBe(60);
     let prevTotal = 0;
     let prevHp = 0;
     let prevSpeed = 0;
@@ -257,8 +282,11 @@ describe('R1 campaign headless balance', () => {
       expect(preview.name).toBe(`잔존 ${wave}`);
       const total = def.entries.length;
       expect(total).toBeGreaterThanOrEqual(prevTotal);
-      expect(total).toBeLessThanOrEqual(60);
-      expect(total).toBeGreaterThanOrEqual(34);
+      expect(total).toBeLessThanOrEqual(70);
+      expect(total).toBeGreaterThanOrEqual(60);
+      if (expectedTotals[wave] !== undefined) {
+        expect(total, `endless wave ${wave} total`).toBe(expectedTotals[wave]);
+      }
       const expectedBoss = wave >= 16 && (wave - 16) % 4 === 0;
       expect(def.isBoss, `wave ${wave} boss`).toBe(expectedBoss);
       expect(isBossWave(wave, true)).toBe(expectedBoss);
@@ -274,15 +302,32 @@ describe('R1 campaign headless balance', () => {
       expect(speed).toBeLessThanOrEqual(1.5);
       expect(reward).toBeGreaterThanOrEqual(prevReward);
       expect(reward).toBeLessThanOrEqual(2.5);
-      expect(hp).toBeCloseTo(Math.round((2.55 + 0.1 * (wave - 13)) * 1e4) / 1e4, 6);
-      expect(def.entries.some((e) => e.variant === 'maimed')).toBe(true);
+      expect(hp).toBeCloseTo(Math.round((3.25 + 0.1 * (wave - 13)) * 1e4) / 1e4, 6);
+      const maimedCount = def.entries.filter((e) => e.variant === 'maimed').length;
+      expect(maimedCount).toBeGreaterThan(0);
+      expect(maimedCount / total).toBeGreaterThanOrEqual(0.24);
+      expect(maimedCount / total).toBeLessThanOrEqual(0.31);
       for (const type of ['walker', 'runner', 'brute', 'screamer'] as const) {
         expect(def.entries.some((e) => e.type === type && e.variant === 'normal'), `${wave} ${type}`).toBe(true);
       }
+      const timestamps = def.entries.map((e) => e.at);
+      for (let i = 1; i < timestamps.length; i += 1) {
+        expect(timestamps[i]).toBeGreaterThan(timestamps[i - 1]);
+      }
+      const avg = (timestamps[timestamps.length - 1] - timestamps[0]) / (timestamps.length - 1);
+      expect(avg).toBeGreaterThanOrEqual(0.15);
+      expect(avg).toBeLessThanOrEqual(0.19);
       if (expectedBoss) {
         const bossHp = bossEntries[0].hpMultiplier;
         expect(bossHp).toBeGreaterThan(prevBossHp);
-        expect(bossHp).toBeCloseTo(4.6 + 0.25 * (wave - 16), 6);
+        expect(bossHp).toBeCloseTo(5.8 + 0.25 * (wave - 16), 6);
+        // boss is embedded inside a mid-wave squad, included in the total budget
+        const bossAt = bossEntries[0].at;
+        expect(bossAt).toBeGreaterThan(2);
+        expect(bossAt).toBeLessThan(timestamps[timestamps.length - 1] - 1);
+        const nearSquad = def.entries.filter((e) => Math.abs(e.at - bossAt) <= 0.08 + 1e-9);
+        expect(nearSquad.length).toBeGreaterThanOrEqual(2);
+        expect(total - 1).toBeGreaterThanOrEqual(60);
         prevBossHp = bossHp;
       }
       if (wave >= 13 && wave <= 15) expect(bossEntries).toHaveLength(0);
@@ -291,13 +336,20 @@ describe('R1 campaign headless balance', () => {
       prevSpeed = speed;
       prevReward = reward;
     }
-    expect(buildWave(13, true).entries.length).toBe(34);
-    expect(buildWave(24, true).entries.length).toBe(60);
-    expect(buildWave(28, true).entries[0].speedMultiplier).toBeLessThanOrEqual(1.5);
-    expect(buildWave(44, true).entries[0].rewardMultiplier).toBeLessThanOrEqual(2.5);
+    const w13 = buildWave(13, true);
+    const w16 = buildWave(16, true);
+    const w17 = buildWave(17, true);
+    expect(w13.entries.length).toBe(60);
+    expect(w16.entries.length).toBe(69);
+    expect(w17.entries.length).toBe(70);
+    expect(w16.entries.find((e) => e.type === 'colossus')?.hpMultiplier).toBeCloseTo(5.8, 6);
+    expect(buildWave(20, true).entries.find((e) => e.type === 'colossus')?.hpMultiplier).toBeCloseTo(6.8, 6);
+    expect(buildWave(44, true).entries[0].speedMultiplier).toBe(1.5);
+    expect(buildWave(44, true).entries[0].rewardMultiplier).toBe(2.5);
+    expect(buildWave(100, true).entries.length).toBe(70);
   });
 
-  it('continues the campaign into endless waves 13..16 with the standard bot and saves wave 13+', () => {
+  it('continues the campaign into endless waves 13..16 with the standard bot and saves/restores wave 17', () => {
     const run = runPlanBot({ seed: 1, plan: STANDARD_PLAN, dt: 1 / 30, endlessWaves: 4 });
     expect(run.victory).toBe(true);
     expect(run.records).toHaveLength(16);
@@ -307,7 +359,8 @@ describe('R1 campaign headless balance', () => {
       expect(r.cleared, `endless wave ${r.wave}`).toBe(true);
       expect(r.endedPhase).toBe('prep');
       expect(r.baseHp).toBeGreaterThan(0);
-      expect(r.time).toBeLessThan(180);
+      expect(r.time).toBeLessThan(60);
+      expect(r.kills + r.breaches).toBe(getWavePreview(r.wave, true).total);
     }
     expect(run.records[12].wave).toBe(13);
     expect(run.records[12].bossPhases).toBe(0);
@@ -319,15 +372,55 @@ describe('R1 campaign headless balance', () => {
     expect(s.wave).toBe(17);
     const starts = eventsOfType(run.events, 'waveStart');
     expect(starts.find((e) => e.wave === 16)?.isBoss).toBe(true);
+    expect(starts.find((e) => e.wave === 16)?.total).toBe(69);
     const clears13to16 = eventsOfType(run.events, 'waveClear').filter((e) => e.wave >= 13);
     expect(clears13to16.map((e) => e.reward)).toEqual([170, 180, 190, 200]);
     expect(clears13to16.map((e) => e.nextWave)).toEqual([14, 15, 16, 17]);
     const save = run.game.toSave();
     expect(save).not.toBeNull();
-    expect(save).toMatchObject({ endless: true, wave: 17 });
+    expect(save).toMatchObject({ version: 1, endless: true, wave: 17 });
+    const restored = Game.fromSave(save!);
+    expect(restored.state.phase).toBe('prep');
+    expect(restored.state.wave).toBe(17);
+    expect(restored.state.endless).toBe(true);
+    expect(restored.state.scrap).toBe(s.scrap);
+    expect(restored.state.barricades).toEqual(s.barricades);
+    expect(restored.startWave().ok).toBe(true);
+    expect(restored.toSave()).toBeNull();
   }, 120000);
 
-  it('wave 9 balance tuning is modest, monotonic with neighbours, and campaign pressure/clear remains', () => {
+  it('clears endless waves 17..20 without collapse and keeps prep save at wave 21', () => {
+    const run = runPlanBot({ seed: 1, plan: STANDARD_PLAN, dt: 1 / 30, endlessWaves: 8 });
+    expect(run.victory).toBe(true);
+    expect(run.records).toHaveLength(20);
+    const late = run.records.slice(16);
+    expect(late.map((r) => r.wave)).toEqual([17, 18, 19, 20]);
+    for (const r of late) {
+      expect(r.cleared, `endless wave ${r.wave}`).toBe(true);
+      expect(r.endedPhase).toBe('prep');
+      expect(r.time).toBeGreaterThan(0);
+      expect(r.time).toBeLessThan(90);
+      expect(r.baseHp).toBeGreaterThan(0);
+      expect(r.kills + r.breaches).toBe(getWavePreview(r.wave, true).total);
+    }
+    expect(late[3].bossPhases).toBe(2);
+    for (const r of late.slice(0, 3)) expect(r.bossPhases).toBe(0);
+    const s = run.game.state;
+    expect(s.phase).toBe('prep');
+    expect(s.endless).toBe(true);
+    expect(s.wave).toBe(21);
+    const clears = eventsOfType(run.events, 'waveClear').filter((e) => e.wave >= 17);
+    expect(clears.map((e) => e.wave)).toEqual([17, 18, 19, 20]);
+    expect(clears.map((e) => e.reward)).toEqual([210, 220, 230, 240]);
+    expect(clears.map((e) => e.nextWave)).toEqual([18, 19, 20, 21]);
+    const save = run.game.toSave();
+    expect(save).toMatchObject({ version: 1, endless: true, wave: 21 });
+    const restored = Game.fromSave(save!);
+    expect(restored.state.wave).toBe(21);
+    expect(restored.state.endless).toBe(true);
+  }, 120000);
+
+  it('late campaign wave multipliers (incl. wave 9 2.5/1.16) scale monotonically within redesign bounds', () => {
     const normalMult = (wave: number): { hp: number; speed: number } => {
       const entry = buildWave(wave, false).entries.find(
         (e) => e.type === 'walker' && e.variant === 'normal',
@@ -338,16 +431,30 @@ describe('R1 campaign headless balance', () => {
     const w8 = normalMult(8);
     const w9 = normalMult(9);
     const w10 = normalMult(10);
-    expect(w9.hp).toBeGreaterThanOrEqual(1.9);
-    expect(w9.hp).toBeLessThanOrEqual(2.1);
+    const w11 = normalMult(11);
+    const w12 = normalMult(12);
+    const e13 = buildWave(13, true).entries.find(
+      (e) => e.type === 'walker' && e.variant === 'normal',
+    )!;
+    const w13 = { hp: e13.hpMultiplier, speed: e13.speedMultiplier };
+    expect(w9.hp).toBeGreaterThanOrEqual(2.3);
+    expect(w9.hp).toBeLessThanOrEqual(2.7);
     expect(w9.speed).toBeGreaterThanOrEqual(1.15);
     expect(w9.speed).toBeLessThanOrEqual(1.2);
     expect(w8.hp).toBeLessThan(w9.hp);
     expect(w9.hp).toBeLessThan(w10.hp);
+    expect(w10.hp).toBeLessThanOrEqual(w11.hp);
+    expect(w11.hp).toBeLessThanOrEqual(w12.hp);
     expect(w8.speed).toBeLessThanOrEqual(w9.speed);
     expect(w9.speed).toBeLessThanOrEqual(w10.speed);
-    expect(w9.hp).toBeLessThanOrEqual(2.6);
-    expect(w9.speed).toBeLessThanOrEqual(1.2);
+    expect(w10.speed).toBeLessThanOrEqual(w11.speed);
+    expect(w11.speed).toBeLessThanOrEqual(w12.speed);
+    expect(w12.hp).toBeGreaterThanOrEqual(3.0);
+    expect(w12.hp).toBeLessThanOrEqual(3.4);
+    expect(w12.speed).toBeLessThanOrEqual(1.2);
+    // continuity into endless wave 13
+    expect(w13.hp).toBeGreaterThan(w12.hp);
+    expect(w13.speed).toBeGreaterThanOrEqual(w12.speed);
 
     const run = runPlanBot({ seed: 1, plan: STANDARD_PLAN, dt: 1 / 30 });
     expect(run.victory).toBe(true);
@@ -355,7 +462,7 @@ describe('R1 campaign headless balance', () => {
     expect(r9.wave).toBe(9);
     expect(r9.cleared).toBe(true);
     expect(r9.time).toBeGreaterThan(0);
-    expect(r9.time).toBeLessThan(120);
+    expect(r9.time).toBeLessThan(60);
     expect(r9.kills).toBeGreaterThan(0);
     expect(r9.baseHp).toBeGreaterThan(0);
     const s = run.game.state;

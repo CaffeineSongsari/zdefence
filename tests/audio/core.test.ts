@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { AudioCore, COMPRESSOR_POLICY, MAX_VOICES } from '../../src/audio/core';
+import { AMBIENCE_LAYER_NAMES, AudioCore, COMPRESSOR_POLICY, MAX_VOICES, SWARM_LAYER_MAX } from '../../src/audio/core';
 import type { GamePhase } from '../../src/game/types';
 import {
   FakeAudioContext,
@@ -25,7 +25,7 @@ afterEach(() => {
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
-const LAYER_NAMES = ['drone', 'wind', 'hum', 'boss', 'heartbeat', 'tinnitus', 'alarm'] as const;
+const LAYER_NAMES = AMBIENCE_LAYER_NAMES;
 type LayerName = (typeof LAYER_NAMES)[number];
 
 /** Last value explicitly driven on a param, or null when never scheduled. */
@@ -336,7 +336,23 @@ describe('AudioCore signal graph', () => {
     expect(g.sfx.gain.value).toBe(1);
     expect(g.ambience.gain.value).toBe(1);
 
-    // Seven persistent ambience layers, each feeding the ambience bus directly.
+    // Twelve persistent ambience layers in fixed order, each feeding the ambience bus directly.
+    expect(LAYER_NAMES).toEqual([
+      'drone',
+      'wind',
+      'hum',
+      'boss',
+      'heartbeat',
+      'tinnitus',
+      'alarm',
+      'buzz',
+      'static',
+      'motor',
+      'sweep',
+      'swarm',
+    ]);
+    expect(SWARM_LAYER_MAX).toBe(0.075);
+    expect(g.ambience.inputs).toHaveLength(LAYER_NAMES.length);
     expect(g.layerList).toHaveLength(LAYER_NAMES.length);
     for (const name of LAYER_NAMES) {
       const layer = g.layers[name];
@@ -350,9 +366,9 @@ describe('AudioCore signal graph', () => {
     const windSource = g.windFilter.inputs.find((n) => n.kind === 'bufferSource');
     expect(windSource).toBeDefined();
 
-    // All persistent sources are started and running.
+    // All persistent sources are started and running (16 oscillators/noise loops).
     const started = g.ctx.startedSources();
-    expect(started.length).toBeGreaterThanOrEqual(8);
+    expect(started.length).toBe(16);
     expect(started.every((s) => !s.stopped)).toBe(true);
   });
 });
@@ -672,6 +688,11 @@ describe('AudioCore.updateAmbience', () => {
       heartbeat: 0,
       tinnitus: 0,
       alarm: 0,
+      buzz: 0.016,
+      static: 0.024,
+      motor: 0.018,
+      sweep: 0.8,
+      swarm: 0,
     });
     expect(g.droneFilter.frequency.value).toBe(340);
     expect(g.windFilter.frequency.value).toBe(480);
@@ -810,7 +831,7 @@ describe('AudioCore.updateAmbience', () => {
       expect(targets[name]).toBe(0);
     }
     // Ramps to 0 are scheduled for the layers that were audible.
-    for (const name of ['drone', 'wind', 'hum', 'boss', 'heartbeat', 'tinnitus', 'alarm'] as const) {
+    for (const name of LAYER_NAMES) {
       expect(g.layers[name].gain.value).toBe(0);
     }
     expectSmoothRamp(g.layers.drone.gain, 0);
@@ -818,6 +839,10 @@ describe('AudioCore.updateAmbience', () => {
     expectSmoothRamp(g.layers.heartbeat.gain, 0);
     expectSmoothRamp(g.layers.tinnitus.gain, 0);
     expectSmoothRamp(g.layers.alarm.gain, 0);
+    expectSmoothRamp(g.layers.buzz.gain, 0);
+    expectSmoothRamp(g.layers.static.gain, 0);
+    expectSmoothRamp(g.layers.motor.gain, 0);
+    expectSmoothRamp(g.layers.sweep.gain, 0);
 
     // No heartbeat thumps or other nodes are created while silent.
     for (let i = 0; i < 10; i++) core.updateAmbience('victory', 0.05, true, 0.25);
@@ -830,6 +855,11 @@ describe('AudioCore.updateAmbience', () => {
       heartbeat: 0,
       tinnitus: 0,
       alarm: 0,
+      buzz: 0,
+      static: 0,
+      motor: 0,
+      sweep: 0,
+      swarm: 0,
     });
 
     // Recover from victory back to play: mixes return.
@@ -915,26 +945,33 @@ describe('AudioCore.updateAmbience', () => {
     installFakeAudio();
     const core = await unlockedCore();
     const g = inspect(core);
-    const persistentSources = g.ctx.sources().length;
-    const persistentNodes = g.ctx.nodes.length;
+    // Heartbeat thumps are the envelopes routed directly into the heartbeat layer.
+    const heartbeatEnvelopes = (): FakeGainNode[] =>
+      g.ctx.nodes.filter(
+        (n): n is FakeGainNode => n instanceof FakeGainNode && n.outputs.includes(g.layers.heartbeat),
+      );
 
-    // Healthy core: no heartbeat even after many updates.
+    // Healthy core: no heartbeat even after many updates (feed soundscape timers may fire,
+    // but nothing routes into the heartbeat layer at intensity 0).
     for (let i = 0; i < 12; i++) core.updateAmbience('combat', 1, false, 0.25);
-    expect(g.ctx.sources().length).toBe(persistentSources);
-    expect(g.ctx.nodes.length).toBe(persistentNodes);
+    expect(heartbeatEnvelopes()).toHaveLength(0);
 
     // coreRatio 0 -> intensity 1 -> interval 0.55s; dt is clamped to 0.25s.
     core.updateAmbience('combat', 0, false, 0.25);
     core.updateAmbience('combat', 0, false, 0.25);
-    expect(g.ctx.sources().length).toBe(persistentSources); // 0.50s elapsed, no beat yet
+    expect(heartbeatEnvelopes()).toHaveLength(0); // 0.50s elapsed, no beat yet
     core.updateAmbience('combat', 0, false, 0.25); // 0.75s -> beat fires
-    const thumps = g.ctx.sources().slice(persistentSources);
-    expect(thumps).toHaveLength(2);
+    const envelopes = heartbeatEnvelopes();
+    expect(envelopes).toHaveLength(2);
     expect(core.activeVoiceCount()).toBe(0);
 
-    const [lub, dub] = thumps as FakeOscillatorNode[];
-    expect(lub).toBeInstanceOf(FakeOscillatorNode);
-    expect(dub).toBeInstanceOf(FakeOscillatorNode);
+    const thumps = envelopes.map((env) => env.inputs[0]);
+    for (const thump of thumps) expect(thump).toBeInstanceOf(FakeOscillatorNode);
+    const sorted = (thumps as FakeOscillatorNode[]).slice().sort((a, b) => (a.startTime ?? 0) - (b.startTime ?? 0));
+    const [lub, dub] = sorted;
+    expect(dub.startTime).toBeCloseTo(0.16, 6);
+    expect(dub.startTime).toBeGreaterThan(lub.startTime ?? 0);
+
     for (const thump of [lub, dub]) {
       expect(thump.type).toBe('sine');
       expect(thump.started).toBe(true);
@@ -947,16 +984,10 @@ describe('AudioCore.updateAmbience', () => {
       expect(thump.frequency.events[1].value).toBeGreaterThan(0);
       expect(thump.frequency.events[1].time).toBeGreaterThan(thump.frequency.events[0].time);
     }
-    expect(dub.startTime).toBeCloseTo(0.16, 6);
-    expect(dub.startTime).toBeGreaterThan(lub.startTime ?? 0);
     expect(lub.outputs).toHaveLength(1);
     expect(dub.outputs).toHaveLength(1);
 
     // Two auto-disconnecting envelopes connected to the heartbeat layer.
-    const envelopes = g.ctx.nodes.filter(
-      (n): n is FakeGainNode => n instanceof FakeGainNode && n.outputs.includes(g.layers.heartbeat),
-    );
-    expect(envelopes).toHaveLength(2);
     const fedSources: FakeAudioNode[] = [];
     for (const env of envelopes) {
       expect(env.outputs).toEqual([g.layers.heartbeat]);
@@ -987,24 +1018,30 @@ describe('AudioCore.updateAmbience', () => {
     installFakeAudio();
     const core = await unlockedCore();
     const g = inspect(core);
-    const persistentSources = g.ctx.sources().length;
+    const heartbeatEnvelopes = (): FakeGainNode[] =>
+      g.ctx.nodes.filter(
+        (n): n is FakeGainNode => n instanceof FakeGainNode && n.outputs.includes(g.layers.heartbeat),
+      );
 
     // coreRatio 0.34 -> intensity ~0.0286 -> interval ~1.084s.
     for (let i = 0; i < 4; i++) core.updateAmbience('combat', 0.34, false, 0.25); // 1.0s
-    expect(g.ctx.sources().length).toBe(persistentSources);
+    expect(heartbeatEnvelopes()).toHaveLength(0);
     core.updateAmbience('combat', 0.34, false, 0.25); // 1.25s -> beat
-    expect(g.ctx.sources().length).toBe(persistentSources + 2);
+    expect(heartbeatEnvelopes()).toHaveLength(2);
 
-    // Entering victory stops scheduling even with a critical core.
+    // Entering victory stops scheduling even with a critical core (no new nodes at all).
     core.updateAmbience('victory', 0.02, false, 0.25);
     const afterVictory = g.ctx.nodes.length;
     for (let i = 0; i < 12; i++) core.updateAmbience('victory', 0.02, false, 0.25);
     expect(g.ctx.nodes.length).toBe(afterVictory);
+    expect(heartbeatEnvelopes()).toHaveLength(2);
 
     // Returning to combat with a critical core resumes scheduling.
     core.updateAmbience('combat', 0.02, false, 0.25);
     core.updateAmbience('combat', 0.02, false, 0.25);
+    expect(heartbeatEnvelopes()).toHaveLength(2); // 0.5s elapsed, new 0.58s interval not reached
     core.updateAmbience('combat', 0.02, false, 0.25);
+    expect(heartbeatEnvelopes()).toHaveLength(4);
     expect(g.ctx.nodes.length).toBeGreaterThan(afterVictory);
   });
 
@@ -1095,7 +1132,9 @@ describe('AudioCore.dispose', () => {
       core.releaseVoice(1);
       core.setVolume(0.3, false);
       core.updateAmbience('combat', 0.05, true, 0.25);
+      core.boostSwarm(0.2);
     }).not.toThrow();
+    expect(core.swarmLevel()).toBe(0);
     await expect(core.unlock()).resolves.toBeUndefined();
     expect(() => core.dispose()).not.toThrow();
     expect(() => g.ctx.flushEnded()).not.toThrow();

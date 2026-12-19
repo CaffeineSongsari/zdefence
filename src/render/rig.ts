@@ -182,66 +182,70 @@ export function decideRigPlan(enemy: RigEnemyInput, screamActive = false): RigPl
 /* 2. Proportions & figure height                                      */
 /* ------------------------------------------------------------------ */
 
+// Human-proportioned infected: thicker torsos/limbs, small heads, limbs near
+// human ratios (forearm <= 1.25x upper arm) so quadruped poses read as people
+// on all fours, not insects.
 const RIG_PROPORTIONS_TABLE: Record<EnemyType, RigProportions> = {
-  // Hunched baseline: left shoulder dislocated & drooping, crooked frame.
+  // Gaunt hunched human: dislocated drooping left shoulder, small sunken head.
   walker: {
     torsoLength: 0.3,
-    neckLength: 0.095,
-    headSize: 0.175,
-    shoulderWidth: 0.055,
-    hipWidth: 0.12,
-    upperArmL: 0.195,
-    foreArmL: 0.18,
-    upperArmR: 0.205,
-    foreArmR: 0.19,
-    thighL: 0.21,
-    shinL: 0.205,
-    thighR: 0.21,
-    shinR: 0.205,
-    armWidthL: 0.058,
-    armWidthR: 0.062,
-    legWidthL: 0.075,
-    legWidthR: 0.075,
-    torsoWidth: 0.21,
-    headWidth: 0.155,
+    neckLength: 0.09,
+    headSize: 0.125,
+    shoulderWidth: 0.068,
+    hipWidth: 0.13,
+    upperArmL: 0.2,
+    foreArmL: 0.185,
+    upperArmR: 0.21,
+    foreArmR: 0.195,
+    thighL: 0.215,
+    shinL: 0.21,
+    thighR: 0.215,
+    shinR: 0.21,
+    armWidthL: 0.072,
+    armWidthR: 0.076,
+    legWidthL: 0.092,
+    legWidthR: 0.092,
+    torsoWidth: 0.25,
+    headWidth: 0.1,
     pelvisY: 0.42,
     shoulderLiftL: -0.08,
     shoulderLiftR: 0.012,
-    nominalHeight: 0.42 + 0.3 + 0.095 + 0.175,
+    nominalHeight: 0.42 + 0.3 + 0.09 + 0.125,
   },
-  // Small torso/head, long spidery forearms (hands hang below the knees), springy legs.
+  // Small wiry human: short torso, long human-ish arms (hands hang just below the
+  // knees), thick forearms, narrow head.
   runner: {
-    torsoLength: 0.25,
+    torsoLength: 0.26,
     neckLength: 0.08,
-    headSize: 0.145,
-    shoulderWidth: 0.05,
-    hipWidth: 0.095,
-    upperArmL: 0.2,
-    foreArmL: 0.325,
-    upperArmR: 0.2,
-    foreArmR: 0.325,
-    thighL: 0.225,
-    shinL: 0.225,
-    thighR: 0.225,
-    shinR: 0.225,
-    armWidthL: 0.05,
-    armWidthR: 0.05,
-    legWidthL: 0.062,
-    legWidthR: 0.062,
-    torsoWidth: 0.155,
-    headWidth: 0.12,
-    pelvisY: 0.4,
+    headSize: 0.1,
+    shoulderWidth: 0.058,
+    hipWidth: 0.115,
+    upperArmL: 0.225,
+    foreArmL: 0.26,
+    upperArmR: 0.225,
+    foreArmR: 0.26,
+    thighL: 0.215,
+    shinL: 0.22,
+    thighR: 0.215,
+    shinR: 0.22,
+    armWidthL: 0.075,
+    armWidthR: 0.075,
+    legWidthL: 0.085,
+    legWidthR: 0.085,
+    torsoWidth: 0.21,
+    headWidth: 0.085,
+    pelvisY: 0.41,
     shoulderLiftL: 0.008,
     shoulderLiftR: -0.006,
-    nominalHeight: 0.4 + 0.25 + 0.08 + 0.145,
+    nominalHeight: 0.41 + 0.26 + 0.08 + 0.1,
   },
-  // Asymmetric hulk: swollen right arm & shoulder, huge chest, heavy legs.
+  // Asymmetric hulk: swollen right arm & shoulder, huge chest, heavy thick legs, tiny head.
   brute: {
     torsoLength: 0.46,
-    neckLength: 0.075,
-    headSize: 0.175,
-    shoulderWidth: 0.085,
-    hipWidth: 0.15,
+    neckLength: 0.07,
+    headSize: 0.125,
+    shoulderWidth: 0.095,
+    hipWidth: 0.165,
     upperArmL: 0.215,
     foreArmL: 0.2,
     upperArmR: 0.36,
@@ -250,50 +254,50 @@ const RIG_PROPORTIONS_TABLE: Record<EnemyType, RigProportions> = {
     shinL: 0.25,
     thighR: 0.28,
     shinR: 0.26,
-    armWidthL: 0.07,
-    armWidthR: 0.125,
-    legWidthL: 0.11,
-    legWidthR: 0.125,
-    torsoWidth: 0.36,
-    headWidth: 0.15,
+    armWidthL: 0.08,
+    armWidthR: 0.14,
+    legWidthL: 0.12,
+    legWidthR: 0.135,
+    torsoWidth: 0.42,
+    headWidth: 0.105,
     pelvisY: 0.54,
     shoulderLiftL: -0.025,
     shoulderLiftR: 0.065,
-    nominalHeight: 0.54 + 0.46 + 0.075 + 0.175,
+    nominalHeight: 0.54 + 0.46 + 0.07 + 0.125,
   },
-  // Long neck, thin torso, oversized jaw-heavy head, raised tense shoulders.
+  // Long thin neck, narrow torso, jaw-heavy head (largest non-boss head), fleshy arms.
   screamer: {
     torsoLength: 0.27,
-    neckLength: 0.22,
-    headSize: 0.21,
-    shoulderWidth: 0.05,
-    hipWidth: 0.105,
-    upperArmL: 0.19,
-    foreArmL: 0.185,
-    upperArmR: 0.19,
-    foreArmR: 0.185,
+    neckLength: 0.23,
+    headSize: 0.15,
+    shoulderWidth: 0.064,
+    hipWidth: 0.115,
+    upperArmL: 0.195,
+    foreArmL: 0.19,
+    upperArmR: 0.195,
+    foreArmR: 0.19,
     thighL: 0.21,
     shinL: 0.21,
     thighR: 0.21,
     shinR: 0.21,
-    armWidthL: 0.048,
-    armWidthR: 0.048,
-    legWidthL: 0.06,
-    legWidthR: 0.06,
-    torsoWidth: 0.145,
-    headWidth: 0.19,
+    armWidthL: 0.062,
+    armWidthR: 0.062,
+    legWidthL: 0.075,
+    legWidthR: 0.075,
+    torsoWidth: 0.18,
+    headWidth: 0.135,
     pelvisY: 0.42,
     shoulderLiftL: 0.022,
     shoulderLiftR: 0.028,
-    nominalHeight: 0.42 + 0.27 + 0.22 + 0.21,
+    nominalHeight: 0.42 + 0.27 + 0.23 + 0.15,
   },
-  // Fused colossus: massive torso/arms/legs, slightly larger head & neck.
+  // Fused colossus: massive layered torso/arms/legs, still a comparatively small head.
   colossus: {
     torsoLength: 0.58,
-    neckLength: 0.13,
-    headSize: 0.23,
-    shoulderWidth: 0.1,
-    hipWidth: 0.2,
+    neckLength: 0.135,
+    headSize: 0.16,
+    shoulderWidth: 0.105,
+    hipWidth: 0.21,
     upperArmL: 0.35,
     foreArmL: 0.35,
     upperArmR: 0.37,
@@ -302,16 +306,16 @@ const RIG_PROPORTIONS_TABLE: Record<EnemyType, RigProportions> = {
     shinL: 0.31,
     thighR: 0.34,
     shinR: 0.31,
-    armWidthL: 0.145,
-    armWidthR: 0.16,
-    legWidthL: 0.17,
-    legWidthR: 0.18,
-    torsoWidth: 0.52,
-    headWidth: 0.2,
+    armWidthL: 0.16,
+    armWidthR: 0.175,
+    legWidthL: 0.185,
+    legWidthR: 0.195,
+    torsoWidth: 0.62,
+    headWidth: 0.14,
     pelvisY: 0.64,
     shoulderLiftL: 0.03,
     shoulderLiftR: 0.04,
-    nominalHeight: 0.64 + 0.58 + 0.13 + 0.23,
+    nominalHeight: 0.64 + 0.58 + 0.135 + 0.16,
   },
 };
 
@@ -390,7 +394,8 @@ export function blendPose(out: RigPose, a: RigPose, b: RigPose, t: number): RigP
 function clampPoseInPlace(p: RigPose, proportions: RigProportions): void {
   p.rootX = clampFinite(p.rootX, -0.45, 0.45, 0);
   p.rootY = clampFinite(p.rootY, 0.08, proportions.pelvisY + 0.4, proportions.pelvisY);
-  p.torso = clampFinite(p.torso, -0.8, 1.62, 0);
+  // Torso may pitch steeply forward/down (torsoAngle negative) for human all-fours poses.
+  p.torso = clampFinite(p.torso, -0.85, 2.3, 0);
   p.neck = clampFinite(p.neck, -1.5, 1.65, 0);
   p.headTilt = clampFinite(p.headTilt, -0.9, 1.1, 0);
   p.jaw = clampFinite(p.jaw, 0, 1, 0);
@@ -711,32 +716,32 @@ const SPRING_C: readonly number[] = RIG_POSE_KEYS.map((k) => {
 });
 
 const BIPED_CADENCE: Record<EnemyType, number> = {
-  walker: 4.9,
-  runner: 9.5,
-  brute: 3.1,
-  screamer: 4.4,
-  colossus: 2.35,
+  walker: 5.1,
+  runner: 10.2,
+  brute: 3.3,
+  screamer: 4.5,
+  colossus: 2.3,
 };
 const QUAD_CADENCE: Record<EnemyType, number> = {
-  walker: 9.8,
-  runner: 12.5,
-  brute: 6.2,
-  screamer: 9.0,
-  colossus: 4.1,
+  walker: 10.2,
+  runner: 13.0,
+  brute: 6.6,
+  screamer: 10.0,
+  colossus: 4.3,
 };
 const DRAG_CADENCE: Record<EnemyType, number> = {
-  walker: 5.2,
-  runner: 7.5,
-  brute: 3.8,
-  screamer: 5.0,
-  colossus: 2.8,
+  walker: 5.6,
+  runner: 7.8,
+  brute: 4.0,
+  screamer: 5.2,
+  colossus: 2.9,
 };
 const CRAWL_CADENCE: Record<EnemyType, number> = {
-  walker: 3.4,
-  runner: 5.4,
-  brute: 2.6,
-  screamer: 3.2,
-  colossus: 2.0,
+  walker: 3.6,
+  runner: 5.6,
+  brute: 2.7,
+  screamer: 3.3,
+  colossus: 2.1,
 };
 
 function makeDefaultPlan(type: EnemyType): RigPlan {
@@ -789,6 +794,28 @@ export class RigAnimator {
   private readonly ph3: number;
   private readonly bias: number;
 
+  // Seeded per-individual style traits (deterministic from `seed`; no runtime randomness).
+  private readonly tStride: number; // stride extent ×[0.86, 1.14]
+  private readonly tCadence: number; // gait cadence ×[0.92, 1.08]
+  private readonly tHunch: number; // torso hunch ×[0.8, 1.25]
+  private readonly tNeck: number; // neck/head swing ×[0.75, 1.25]
+  private readonly tNeckBias: number; // static crooked neck/head offset
+  private readonly tLimp: number; // limp / body-bob severity ×[0.75, 1.25]
+  private readonly tArmSwing: number; // biped arm swing ×[0.8, 1.2]
+  private readonly tShrug: number; // shoulder shrug amplitude ×[0.75, 1.25]
+  private readonly tFootPhase: number; // phase lag of foot targets vs body bob
+  private readonly tSway: number; // body sway ×[0.8, 1.2]
+  private readonly tQuadPhase: number; // quad/crawl gait phase offset
+  private readonly tQuadAmp: number; // quad/crawl stride & reach ×[0.85, 1.15]
+  private readonly tHipY: number; // individual hip height offset ±0.018
+  private readonly tReachPref: number; // 0..1 forward arm-reach preference (quad/crawl)
+  private readonly tHeadLift: number; // -1..1 head lift/drop bias
+  private readonly tRoll: number; // -1..1 body roll/sway bias
+  private readonly tWrithe: number; // 0..1 writhe squirm variation
+  /** Seeded "reaching for prey" trait: 0 = none, +1 = right arm reach, -1 = left arm reach. */
+  private readonly reachSide: number;
+  private reachOK = false;
+
   private readonly targetPose: RigPose = createNeutralPose();
   private readonly auxPose: RigPose = createNeutralPose();
   private readonly springs: Spring[] = [];
@@ -818,7 +845,30 @@ export class RigAnimator {
     this.ph2 = this.phase * 1.93 + 1.1;
     this.ph3 = this.phase * 2.71 + 2.4;
     this.bias = this.seed * 2 - 1;
-    this.gaitClock = this.phase;
+    // Derive style traits from independent slices of the seed's hash bits.
+    const bits = Math.floor(this.seed * 0x100000000) >>> 0;
+    const rnd = (salt: number): number => hashSeed((bits ^ Math.imul(salt, 0x9e3779b1)) | 0);
+    this.gaitClock = this.phase + (rnd(20) - 0.5) * 0.5;
+    this.tStride = 0.86 + 0.28 * rnd(1);
+    this.tCadence = 0.92 + 0.16 * rnd(2);
+    this.tHunch = 0.8 + 0.45 * rnd(3);
+    this.tNeck = 0.75 + 0.5 * rnd(4);
+    this.tNeckBias = (rnd(19) - 0.5) * 0.22;
+    this.tLimp = 0.75 + 0.5 * rnd(5);
+    this.tArmSwing = 0.8 + 0.4 * rnd(6);
+    this.tShrug = 0.75 + 0.5 * rnd(7);
+    this.tFootPhase = (rnd(8) - 0.5) * 0.7;
+    this.tSway = 0.8 + 0.4 * rnd(9);
+    this.tQuadPhase = (rnd(10) - 0.5) * 0.7;
+    this.tQuadAmp = 0.85 + 0.3 * rnd(11);
+    this.tHipY = (rnd(12) - 0.5) * 0.036;
+    this.tReachPref = rnd(13);
+    this.tHeadLift = (rnd(14) - 0.5) * 2;
+    this.tRoll = (rnd(15) - 0.5) * 2;
+    this.tWrithe = rnd(16);
+    // ~35-45% of humanoid bodies reach for prey with one seeded arm.
+    const reachChance = this.kind === 'walker' ? 0.42 : this.kind === 'screamer' ? 0.4 : this.kind === 'brute' ? 0.36 : 0;
+    this.reachSide = rnd(17) < reachChance ? (rnd(18) < 0.5 ? -1 : 1) : 0;
     this.proportions = getRigProportions(this.kind);
     this.pose = createNeutralPose();
     this.skeleton = solveRig(this.proportions, this.pose);
@@ -969,20 +1019,24 @@ export class RigAnimator {
 
   private cadence(): number {
     const t = this.kind;
+    let c: number;
     switch (this.modeLoco) {
-      case 'quad': {
-        let c = QUAD_CADENCE[t];
+      case 'quad':
+        c = QUAD_CADENCE[t];
         if (t === 'colossus' && this.bossPhase >= 3) c *= 1.3;
         else if (t === 'runner' && this.enraged) c *= 1.12;
-        return c;
-      }
+        break;
       case 'crawl':
-        return this.modeWrithe ? 1 : CRAWL_CADENCE[t];
+        c = this.modeWrithe ? 1 : CRAWL_CADENCE[t];
+        break;
       case 'drag':
-        return DRAG_CADENCE[t];
+        c = DRAG_CADENCE[t];
+        break;
       default:
-        return BIPED_CADENCE[t];
+        c = BIPED_CADENCE[t];
+        break;
     }
+    return c * this.tCadence;
   }
 
   /* ------------------------ target synthesis ----------------------- */
@@ -998,6 +1052,8 @@ export class RigAnimator {
     const o = this.targetPose;
     const g = this.gaitClock;
     const loco = this.modeLoco;
+    // Seeded arm-reach trait is active while moving/idle, never during attacks or stun.
+    this.reachOK = this.reachSide !== 0 && action !== 'attack' && action !== 'stunned';
 
     // 1. Locomotion base (idle variant when not translating / during actions).
     switch (loco) {
@@ -1067,7 +1123,178 @@ export class RigAnimator {
     clampPoseInPlace(o, this.proportions);
   }
 
+  /* ----------------------- limb IK helpers ------------------------- */
+
+  private ikUpper = 0;
+  private ikFore = 0;
+  private ikSx = 0;
+  private ikSy = 0;
+  // Last planted hand/foot targets (reused to keep quadrupeds braced during attacks).
+  private handRx = 0;
+  private handRy = 0;
+  private handLx = 0;
+  private handLy = 0;
+  private footRx = 0;
+  private footRy = 0;
+  private footLx = 0;
+  private footLy = 0;
+
+  /** Shoulder joint of the current pose (mirrors solveRig); writes ikSx / ikSy. */
+  private shoulderAt(o: RigPose, isRight: boolean): void {
+    const P = this.proportions;
+    const ta = HALF_PI - o.torso;
+    const tc = Math.cos(ta);
+    const ts = Math.sin(ta);
+    const spX = o.rootX + P.torsoLength * tc;
+    const spY = o.rootY + P.torsoLength * ts;
+    if (isRight) {
+      const lift = P.shoulderLiftR + o.shrugR;
+      this.ikSx = spX + P.shoulderWidth * ts + lift * tc;
+      this.ikSy = spY - P.shoulderWidth * tc + lift * ts;
+    } else {
+      const lift = P.shoulderLiftL + o.shrugL;
+      this.ikSx = spX - P.shoulderWidth * ts + lift * tc;
+      this.ikSy = spY + P.shoulderWidth * tc + lift * ts;
+    }
+  }
+
+  /** Two-bone IK in local body units; writes joint angles to ikUpper / ikFore. */
+  private solveLimb(sx: number, sy: number, tx: number, ty: number, a: number, b: number, bend: number): void {
+    let dx = tx - sx;
+    let dy = ty - sy;
+    let d = Math.hypot(dx, dy);
+    const minD = Math.abs(a - b) + 0.0005;
+    const maxD = a + b - 0.0005;
+    if (d < 1e-6) {
+      dx = 0;
+      dy = -minD;
+      d = minD;
+    } else if (d < minD) {
+      const k = minD / d;
+      dx *= k;
+      dy *= k;
+      d = minD;
+    } else if (d > maxD) {
+      const k = maxD / d;
+      dx *= k;
+      dy *= k;
+      d = maxD;
+    }
+    const base = Math.atan2(dy, dx);
+    const cosA = clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1);
+    const upper = base + bend * Math.acos(cosA);
+    const ex = sx + a * Math.cos(upper);
+    const ey = sy + a * Math.sin(upper);
+    this.ikUpper = upper;
+    this.ikFore = Math.atan2(sy + dy - ey, sx + dx - ex);
+  }
+
+  /** Brace an arm so the hand lands on (handX, handY); elbow tucks back/down like a crawling human. */
+  private armTo(o: RigPose, isRight: boolean, handX: number, handY: number): void {
+    const P = this.proportions;
+    if (isRight) {
+      this.handRx = handX;
+      this.handRy = handY;
+    } else {
+      this.handLx = handX;
+      this.handLy = handY;
+    }
+    this.shoulderAt(o, isRight);
+    const a = isRight ? P.upperArmR : P.upperArmL;
+    const b = isRight ? P.foreArmR : P.foreArmL;
+    // Human elbow tucked back/down first. If the body is so low that this would drive the
+    // elbow through the floor (e.g. chest slammed down during an attack), slide the planted
+    // hand back under the shoulder until the elbow clears the ground; only if even that is
+    // impossible, flare the elbow up/out instead.
+    this.solveLimb(this.ikSx, this.ikSy, handX, handY, a, b, -1);
+    if (this.ikSy + a * Math.sin(this.ikUpper) < 0) {
+      for (let k = 0.8; k >= -0.35; k -= 0.2) {
+        this.solveLimb(this.ikSx, this.ikSy, this.ikSx + (handX - this.ikSx) * k, handY, a, b, -1);
+        if (this.ikSy + a * Math.sin(this.ikUpper) >= 0) break;
+      }
+      if (this.ikSy + a * Math.sin(this.ikUpper) < 0) {
+        this.solveLimb(this.ikSx, this.ikSy, handX, handY, a, b, 1);
+      }
+    }
+    if (isRight) {
+      o.upperArmR = this.ikUpper;
+      o.foreArmR = this.ikFore;
+    } else {
+      o.upperArmL = this.ikUpper;
+      o.foreArmL = this.ikFore;
+    }
+  }
+
+  /** Plant a foot on (footX, footY); knee bends forward under the hip. */
+  private legTo(o: RigPose, isRight: boolean, footX: number, footY: number): void {
+    const P = this.proportions;
+    if (isRight) {
+      this.footRx = footX;
+      this.footRy = footY;
+    } else {
+      this.footLx = footX;
+      this.footLy = footY;
+    }
+    const hipX = o.rootX + (isRight ? 0.5 : -0.5) * P.hipWidth;
+    if (isRight) {
+      this.solveLimb(hipX, o.rootY, footX, footY, P.thighR, P.shinR, 1);
+      o.thighR = this.ikUpper;
+      o.shinR = this.ikFore;
+    } else {
+      this.solveLimb(hipX, o.rootY, footX, footY, P.thighL, P.shinL, 1);
+      o.thighL = this.ikUpper;
+      o.shinL = this.ikFore;
+    }
+  }
+
   /* --------------------------- biped ------------------------------- */
+
+  /**
+   * Seeded "reaching for prey" arm: one arm extends forward at chest/shoulder height with a
+   * slightly bent elbow, torso leans toward it and the head lifts/tilts toward the hand.
+   * Only called while moving/idle; attacks and stun never apply it.
+   */
+  private applyReach(type: EnemyType, mv: boolean, g: number, t: number, o: RigPose): void {
+    const side = this.reachSide;
+    if (side === 0) return;
+    const pref = this.tReachPref;
+    const isRight = side > 0;
+    const longArm = type === 'brute' && isRight; // the brute's swollen right arm is massive
+    const wave = mv ? Math.sin(g * 0.5 + this.ph2) : Math.sin(t * 1.15 + this.ph2);
+    const creep = Math.sin(t * 1.45 + this.ph3);
+    // Almost-extended human arm, elbow slightly bent: hand lands ~0.38u ahead (brute right ~0.65u).
+    const upper = 0.04 + 0.14 * pref + 0.05 * wave - (longArm ? 0.05 : 0);
+    const bend = (longArm ? 0.42 : 0.2) + 0.16 * pref + 0.05 * creep;
+    const fore = upper - bend;
+    if (isRight) {
+      o.upperArmR = upper;
+      o.foreArmR = fore;
+    } else {
+      o.upperArmL = upper;
+      o.foreArmL = fore;
+    }
+    // Torso leans toward the reaching arm; that shoulder leads while the other sags.
+    // The walker's dislocated left shoulder stays drooped even when that arm stretches out.
+    const lowLeft = type === 'walker' && !isRight;
+    o.torso += lowLeft ? 0.05 + 0.04 * pref + 0.03 * wave : 0.1 + 0.07 * pref + 0.04 * wave;
+    o.rootX += (isRight ? 1 : -1) * (0.006 + 0.01 * pref);
+    if (lowLeft) {
+      o.shrugL -= 0.012;
+      o.shrugR += 0.012;
+    } else {
+      const lead = 0.045 + 0.03 * pref;
+      if (isRight) {
+        o.shrugR += lead;
+        o.shrugL -= 0.02;
+      } else {
+        o.shrugL += lead;
+        o.shrugR -= 0.02;
+      }
+    }
+    // Neck stretches and the head lifts/tilts toward the hand (less droop, slight lead).
+    o.neck -= 0.06 + 0.05 * pref - 0.03 * wave;
+    o.headTilt -= 0.11 + 0.07 * pref + 0.04 * creep;
+  }
 
   private poseBiped(type: EnemyType, mv: boolean, g: number, t: number, o: RigPose, jit: number): void {
     const P = this.proportions;
@@ -1075,94 +1302,99 @@ export class RigAnimator {
     const ph2 = this.ph2;
     const ph3 = this.ph3;
     const bias = this.bias;
+    const tSt = this.tStride;
+    const tH = this.tHunch;
+    const tN = this.tNeck;
+    const tAS = this.tArmSwing;
+    const tSh = this.tShrug;
+    const tSw = this.tSway;
+    const tLp = this.tLimp;
+    // Foot targets use a seeded phase lag relative to the body bob (no lockstep ranks).
+    const gF = g + this.tFootPhase;
+    const sF = Math.sin(gF);
+    const cF = Math.cos(gF);
 
     if (type === 'walker') {
       if (mv) {
         const s = Math.sin(g);
         const c = Math.cos(g);
         const s2 = Math.sin(2 * g + 0.4);
-        // Uneven stride: right leg strides with clear knee lift, left leg drags with a stiff knee.
-        const swing = Math.max(0, Math.cos(g - 0.25));
-        o.thighR = DOWN + 0.36 * s;
-        o.shinR = o.thighR - (0.1 + 0.95 * swing);
-        o.thighL = DOWN - 0.22 * s - 0.05;
-        o.shinL = o.thighL - (0.14 + 0.28 * Math.max(0, -Math.cos(g - 0.25)));
-        // Limp: dips hard when weight lands on the bad left leg.
+        // Lopsided human limp: right leg takes the weight with a bent-knee lift,
+        // the bad left leg drags stiffly under the hip with almost no lift.
         o.rootY =
-          P.pelvisY - 0.035 + 0.022 * Math.cos(2 * g + 0.5) - 0.032 * Math.max(0, c) + 0.006 * Math.sin(t * 9 + ph1) * jit;
-        o.rootX = -0.012 + 0.032 * Math.cos(g) + 0.014 * s2;
-        o.torso = 0.17 + bias * 0.04 + 0.11 * Math.sin(g - 0.6) + 0.04 * s2;
-        o.neck = 0.22 + bias * 0.09 + 0.09 * Math.sin(g - 1.2) + 0.07 * Math.sin(2 * g + 0.9) + 0.03 * Math.sin(t * 11 + ph2) * jit;
-        o.headTilt = 0.17 + bias * 0.08 + 0.09 * Math.sin(g + 1.4);
-        o.jaw = 0.18 + 0.08 * Math.sin(2 * g + 0.5 + ph1) + 0.03 * Math.sin(t * 13 + ph3) * jit;
-        // Right arm swings; left (dislocated) arm dangles and lags.
-        o.upperArmR = DOWN - 0.06 - 0.28 * s;
-        o.foreArmR = o.upperArmR + 0.34 + 0.16 * Math.sin(g + 0.5);
-        o.upperArmL = DOWN - 0.12 + 0.07 * Math.sin(g - 0.8) + 0.03 * Math.sin(t * 7 + ph2) * jit;
-        o.foreArmL = DOWN + 0.16 + 0.08 * Math.sin(2 * g + 1.9 + ph1);
-        o.shrugL = -0.016 + 0.018 * Math.sin(2 * g + 0.2) + 0.01 * Math.sin(t * 8 + ph3) * jit;
-        o.shrugR = 0.014 + 0.024 * Math.sin(g + 0.4);
+          P.pelvisY - 0.03 + 0.028 * tH * Math.cos(2 * g + 0.5) - 0.04 * tLp * Math.max(0, c) + 0.006 * Math.sin(t * 9 + ph1) * jit;
+        o.rootX = -0.015 + 0.042 * tSw * Math.cos(g) + 0.014 * tSw * s2;
+        o.torso = 0.3 + (tH - 1) * 0.14 + bias * 0.05 + 0.11 * tH * Math.sin(g - 0.6) + 0.04 * s2;
+        // Crooked, moderately bent neck; head sunk forward and chin tucked.
+        o.neck =
+          0.24 + this.tNeckBias + bias * 0.1 + 0.08 * tN * Math.sin(g - 1.2) + 0.05 * tN * Math.sin(2 * g + 0.9) + 0.03 * Math.sin(t * 11 + ph2) * jit;
+        o.headTilt = 0.32 + this.tNeckBias * 0.8 + bias * 0.08 + 0.08 * tN * Math.sin(g + 1.4);
+        o.jaw = 0.2 + 0.09 * tN * Math.sin(2 * g + 0.5 + ph1) + 0.03 * Math.sin(t * 13 + ph3) * jit;
+        // Right arm swings; dislocated left arm dangles and lags behind the gait.
+        o.upperArmR = DOWN - 0.04 - 0.36 * tAS * s;
+        o.foreArmR = o.upperArmR + 0.3 + 0.2 * tAS * Math.sin(g + 0.5);
+        o.upperArmL = DOWN - 0.2 + 0.08 * tAS * Math.sin(g - 1.1) + 0.03 * Math.sin(t * 7 + ph2) * jit;
+        o.foreArmL = DOWN + 0.08 + 0.13 * tAS * Math.sin(g - 1.7);
+        o.shrugL = -0.03 * tSh + 0.022 * tSh * Math.sin(2 * g + 0.2) + 0.01 * Math.sin(t * 8 + ph3) * jit;
+        o.shrugR = (0.016 + 0.028 * Math.sin(g + 0.4)) * tSh;
+        if (this.reachOK) this.applyReach(type, true, g, t, o);
+        // Feet land under their own hips (no splayed stance); the dragging left foot barely lifts.
+        this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.11 * tSt * sF, 0.012 + 0.075 * tSt * Math.max(0, cF));
+        this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.065 * tSt * sF - 0.012, 0.012 + 0.022 * tSt * Math.max(0, -Math.cos(gF - 0.3)));
       } else {
         const sway = Math.sin(t * 1.7 + ph1);
-        o.rootX = -0.008 + 0.008 * sway;
-        o.rootY = P.pelvisY - 0.012 + 0.006 * Math.sin(t * 2.1 + ph2);
-        o.torso = 0.11 + bias * 0.05 + 0.03 * sway;
-        o.neck = 0.22 + bias * 0.08 + 0.05 * Math.sin(t * 1.3 + ph2);
-        o.headTilt = 0.12 + bias * 0.06 + 0.05 * Math.sin(t * 1.1 + ph3);
-        o.jaw = 0.16 + 0.07 * Math.sin(t * 2.6 + ph1);
-        o.upperArmL = DOWN - 0.1 + 0.04 * Math.sin(t * 1.9 + ph2);
-        o.foreArmL = DOWN + 0.16 + 0.06 * Math.sin(t * 1.6 + ph3);
-        o.upperArmR = DOWN + 0.05 + 0.05 * Math.sin(t * 1.8 + ph1);
-        o.foreArmR = DOWN + 0.28 + 0.08 * Math.sin(t * 1.5 + ph2);
-        o.thighR = DOWN + 0.03;
-        o.shinR = o.thighR - 0.08;
-        o.thighL = DOWN - 0.02;
-        o.shinL = o.thighL - 0.14;
-        o.shrugL = -0.012 + 0.008 * Math.sin(t * 2.2 + ph1);
-        o.shrugR = 0.012 + 0.008 * Math.sin(t * 2.0 + ph2);
+        o.rootX = -0.01 + 0.012 * tSw * sway;
+        o.rootY = P.pelvisY - 0.03 + 0.008 * tH * Math.sin(t * 2.1 + ph2);
+        o.torso = 0.26 + (tH - 1) * 0.14 + bias * 0.06 + 0.04 * tH * sway;
+        o.neck = 0.24 + this.tNeckBias + bias * 0.1 + 0.05 * tN * Math.sin(t * 1.3 + ph2);
+        o.headTilt = 0.32 + this.tNeckBias * 0.8 + bias * 0.08 + 0.05 * tN * Math.sin(t * 1.1 + ph3);
+        o.jaw = 0.2 + 0.08 * tN * Math.sin(t * 2.6 + ph1);
+        o.upperArmL = DOWN - 0.2 + 0.05 * tAS * Math.sin(t * 1.9 + ph2);
+        o.foreArmL = DOWN + 0.08 + 0.07 * tAS * Math.sin(t * 1.6 + ph3);
+        o.upperArmR = DOWN + 0.02 + 0.06 * tAS * Math.sin(t * 1.8 + ph1);
+        o.foreArmR = DOWN + 0.3 + 0.1 * tAS * Math.sin(t * 1.5 + ph2);
+        o.shrugL = -0.028 * tSh + 0.01 * Math.sin(t * 2.2 + ph1);
+        o.shrugR = 0.016 * tSh + 0.01 * Math.sin(t * 2.0 + ph2);
+        if (this.reachOK) this.applyReach(type, false, g, t, o);
+        this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.012, 0.012);
+        this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.012, 0.012);
       }
       return;
     }
 
     if (type === 'runner') {
-      // Armless fallback only: frantic, jittery sprinting biped.
+      // Armless fallback only: frantic hunched sprint, stumps swept back.
       if (mv) {
-        const s = Math.sin(g);
-        const c = Math.cos(g);
-        const bounce = Math.abs(s);
-        o.thighR = DOWN + 0.58 * s;
-        o.shinR = o.thighR - (0.3 + 0.9 * Math.max(0, c));
-        o.thighL = DOWN - 0.58 * s;
-        o.shinL = o.thighL - (0.3 + 0.9 * Math.max(0, -c));
-        o.rootY = P.pelvisY + 0.015 + 0.045 * bounce + 0.005 * Math.sin(t * 15 + ph1) * jit;
-        o.rootX = 0.018 * Math.sin(2 * g + ph2);
-        o.torso = 0.42 + bias * 0.05 + 0.08 * Math.sin(2 * g + 0.5) + 0.04 * Math.sin(g);
-        o.neck = 0.24 + bias * 0.07 + 0.1 * Math.sin(2 * g + 1.1);
-        o.headTilt = 0.1 + 0.09 * Math.sin(2 * g + 2.0 + ph2);
-        o.jaw = 0.28 + 0.12 * Math.sin(2 * g + 0.4 + ph1);
-        o.upperArmR = DOWN - 0.82 + 0.14 * Math.sin(2 * g + 0.3);
-        o.foreArmR = o.upperArmR - 0.22;
-        o.upperArmL = DOWN - 0.7 - 0.14 * Math.sin(2 * g + 0.3);
-        o.foreArmL = o.upperArmL - 0.2;
-        o.shrugL = 0.016 + 0.02 * Math.sin(2 * g + 0.8);
-        o.shrugR = 0.024 + 0.02 * Math.sin(2 * g + 1.6);
+        const bounce = Math.abs(Math.sin(g));
+        o.rootY = P.pelvisY - 0.005 + 0.035 * tH * bounce + 0.006 * Math.sin(t * 15 + ph1) * jit;
+        o.rootX = 0.028 * tSw * Math.sin(2 * g + ph2);
+        o.torso = 0.48 + (tH - 1) * 0.16 + bias * 0.06 + 0.1 * tH * Math.sin(2 * g + 0.5) + 0.05 * Math.sin(g);
+        o.neck = 0.2 + this.tNeckBias + bias * 0.08 + 0.12 * tN * Math.sin(2 * g + 1.1);
+        o.headTilt = 0.28 + this.tNeckBias * 0.7 + 0.1 * tN * Math.sin(2 * g + 2.0 + ph2);
+        o.jaw = 0.3 + 0.14 * tN * Math.sin(2 * g + 0.4 + ph1);
+        o.upperArmR = DOWN - 0.95 + 0.16 * tAS * Math.sin(2 * g + 0.3);
+        o.foreArmR = o.upperArmR - 0.26;
+        o.upperArmL = DOWN - 0.84 - 0.16 * tAS * Math.sin(2 * g + 0.3);
+        o.foreArmL = o.upperArmL - 0.24;
+        o.shrugL = (0.02 + 0.028 * Math.sin(2 * g + 0.8)) * tSh;
+        o.shrugR = (0.028 + 0.028 * Math.sin(2 * g + 1.6)) * tSh;
+        this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.1 * tSt * sF, 0.012 + 0.1 * tSt * Math.max(0, cF));
+        this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.1 * tSt * sF, 0.012 + 0.1 * tSt * Math.max(0, -cF));
       } else {
-        o.rootY = P.pelvisY - 0.03 + 0.008 * Math.sin(t * 3.1 + ph1);
-        o.rootX = 0.01 * Math.sin(t * 2.4 + ph2);
-        o.torso = 0.3 + bias * 0.06 + 0.05 * Math.sin(t * 2.7 + ph1);
-        o.neck = 0.05 + bias * 0.06 + 0.08 * Math.sin(t * 3.4 + ph2);
-        o.headTilt = 0.08 + 0.07 * Math.sin(t * 3.0 + ph3);
-        o.jaw = 0.25 + 0.1 * Math.sin(t * 4.2 + ph1);
-        o.upperArmR = DOWN - 0.85 + 0.08 * Math.sin(t * 3.2 + ph1);
-        o.foreArmR = o.upperArmR - 0.2;
-        o.upperArmL = DOWN - 0.75 + 0.08 * Math.sin(t * 3.0 + ph2);
-        o.foreArmL = o.upperArmL - 0.25;
-        o.thighR = DOWN + 0.22 + 0.04 * Math.sin(t * 3.3 + ph1);
-        o.shinR = o.thighR - 0.52;
-        o.thighL = DOWN + 0.05 - 0.04 * Math.sin(t * 3.3 + ph1);
-        o.shinL = o.thighL - 0.4;
-        o.shrugL = 0.02 + 0.015 * Math.sin(t * 3.6 + ph2);
-        o.shrugR = 0.025 + 0.015 * Math.sin(t * 3.3 + ph1);
+        o.rootY = P.pelvisY - 0.035 + 0.01 * tH * Math.sin(t * 3.1 + ph1);
+        o.rootX = 0.012 * tSw * Math.sin(t * 2.4 + ph2);
+        o.torso = 0.4 + (tH - 1) * 0.16 + bias * 0.07 + 0.06 * tH * Math.sin(t * 2.7 + ph1);
+        o.neck = 0.1 + this.tNeckBias + bias * 0.07 + 0.09 * tN * Math.sin(t * 3.4 + ph2);
+        o.headTilt = 0.26 + this.tNeckBias * 0.7 + 0.08 * tN * Math.sin(t * 3.0 + ph3);
+        o.jaw = 0.28 + 0.12 * tN * Math.sin(t * 4.2 + ph1);
+        o.upperArmR = DOWN - 0.95 + 0.1 * tAS * Math.sin(t * 3.2 + ph1);
+        o.foreArmR = o.upperArmR - 0.26;
+        o.upperArmL = DOWN - 0.84 + 0.1 * tAS * Math.sin(t * 3.0 + ph2);
+        o.foreArmL = o.upperArmL - 0.28;
+        o.shrugL = (0.022 + 0.018 * Math.sin(t * 3.6 + ph2)) * tSh;
+        o.shrugR = (0.028 + 0.018 * Math.sin(t * 3.3 + ph1)) * tSh;
+        this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.02, 0.012);
+        this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.02, 0.012);
       }
       return;
     }
@@ -1171,76 +1403,74 @@ export class RigAnimator {
       if (mv) {
         const s = Math.sin(g);
         const c = Math.cos(g);
-        const cs = Math.cos(g - 0.2);
-        o.thighR = DOWN + 0.05 + 0.32 * s;
-        o.shinR = o.thighR - (0.2 + 0.8 * Math.max(0, cs));
-        o.thighL = DOWN + 0.05 - 0.32 * s;
-        o.shinL = o.thighL - (0.2 + 0.8 * Math.max(0, -cs));
+        const gB = gF - 0.15;
+        const csF = Math.sin(gB);
         o.rootY =
-          P.pelvisY - 0.03 + 0.03 * Math.abs(s) - 0.025 * Math.max(0, c) + 0.008 * Math.sin(t * 8 + ph1) * jit;
-        o.rootX = 0.028 * Math.sin(g) + 0.018 * Math.sin(2 * g + ph2);
-        // Heavy forward-leaning stomp; torso lurches with each plant.
-        o.torso = 0.52 + bias * 0.04 + 0.1 * Math.sin(2 * g + 0.4) + 0.05 * Math.sin(g - 0.3);
-        o.neck = -0.24 + bias * 0.06 + 0.1 * Math.sin(2 * g - 0.5 + ph2);
-        o.headTilt = 0.1 + 0.08 * Math.sin(2 * g + 1.0);
-        o.jaw = 0.26 + 0.09 * Math.sin(2 * g + 0.6 + ph1);
-        // Oversized right arm drags with a heavy lag; left arm counterbalances.
-        o.upperArmR = DOWN - 0.28 - 0.22 * Math.sin(g - 0.9);
-        o.foreArmR = DOWN - 0.02 - 0.12 * Math.sin(g - 1.3);
-        o.upperArmL = DOWN - 0.05 + 0.34 * Math.sin(g);
-        o.foreArmL = o.upperArmL + 0.48 + 0.16 * Math.sin(g + 0.4);
-        o.shrugR = 0.035 + 0.03 * Math.sin(g - 0.5);
-        o.shrugL = -0.005 + 0.025 * Math.sin(g + 0.7);
+          P.pelvisY - 0.03 + 0.03 * tLp * Math.abs(s) - 0.025 * tLp * Math.max(0, c) + 0.008 * Math.sin(t * 8 + ph1) * jit;
+        o.rootX = 0.04 * tSw * Math.sin(g) + 0.02 * tSw * Math.sin(2 * g + ph2);
+        // Shoulder-led heavy lunge: chest driven steeply forward, head sunk low between the shoulders.
+        o.torso = 0.68 + (tH - 1) * 0.18 + bias * 0.05 + 0.12 * tH * Math.sin(2 * g + 0.4) + 0.06 * Math.sin(g - 0.3);
+        o.neck = -0.32 + this.tNeckBias + bias * 0.07 + 0.1 * tN * Math.sin(2 * g - 0.5 + ph2);
+        o.headTilt = 0.28 + this.tNeckBias * 0.7 + 0.08 * tN * Math.sin(2 * g + 1.0);
+        o.jaw = 0.28 + 0.12 * tN * Math.sin(2 * g + 0.6 + ph1);
+        // Oversized right arm trails low and heavy with a lag; left arm windmills for balance.
+        o.upperArmR = DOWN - 0.36 - 0.28 * tAS * Math.sin(g - 1.0);
+        o.foreArmR = DOWN - 0.14 - 0.14 * tAS * Math.sin(g - 1.45);
+        o.upperArmL = DOWN - 0.02 + 0.42 * tAS * Math.sin(g);
+        o.foreArmL = o.upperArmL + 0.48 + 0.2 * tAS * Math.sin(g + 0.4);
+        o.shrugR = (0.045 + 0.04 * Math.sin(g - 0.7)) * tSh;
+        o.shrugL = (-0.01 + 0.035 * Math.sin(g + 0.7)) * tSh;
+        if (this.reachOK) this.applyReach(type, true, g, t, o);
+        this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.09 * tSt * csF, 0.012 + 0.085 * tSt * Math.max(0, Math.cos(gB)));
+        this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.09 * tSt * csF, 0.012 + 0.085 * tSt * Math.max(0, -Math.cos(gB)));
       } else {
-        o.rootY = P.pelvisY - 0.03 + 0.012 * Math.sin(t * 1.5 + ph1);
-        o.rootX = 0.015 * Math.sin(t * 1.2 + ph2);
-        o.torso = 0.46 + bias * 0.06 + 0.05 * Math.sin(t * 1.4 + ph1);
-        o.neck = -0.22 + 0.06 * Math.sin(t * 1.6 + ph2);
-        o.headTilt = 0.1 + 0.05 * Math.sin(t * 1.3 + ph3);
-        o.jaw = 0.28 + 0.1 * Math.sin(t * 2.2 + ph1);
-        o.upperArmR = DOWN - 0.22 + 0.06 * Math.sin(t * 1.5 + ph2);
-        o.foreArmR = DOWN - 0.02 + 0.05 * Math.sin(t * 1.7 + ph3);
-        o.upperArmL = DOWN + 0.06 + 0.06 * Math.sin(t * 1.6 + ph1);
-        o.foreArmL = DOWN + 0.38 + 0.08 * Math.sin(t * 1.4 + ph2);
-        o.thighR = DOWN + 0.12;
-        o.shinR = o.thighR - 0.3;
-        o.thighL = DOWN + 0.02;
-        o.shinL = o.thighL - 0.24;
-        o.shrugL = -0.02 + 0.012 * Math.sin(t * 1.6 + ph2);
-        o.shrugR = 0.05 + 0.018 * Math.sin(t * 1.5 + ph1);
+        const sway = Math.sin(t * 1.5 + ph1);
+        o.rootY = P.pelvisY - 0.035 + 0.014 * tH * sway;
+        o.rootX = 0.018 * tSw * Math.sin(t * 1.2 + ph2);
+        o.torso = 0.58 + (tH - 1) * 0.18 + bias * 0.07 + 0.05 * tH * sway;
+        o.neck = -0.3 + this.tNeckBias + 0.07 * tN * Math.sin(t * 1.6 + ph2);
+        o.headTilt = 0.28 + this.tNeckBias * 0.7 + 0.06 * tN * Math.sin(t * 1.3 + ph3);
+        o.jaw = 0.3 + 0.12 * tN * Math.sin(t * 2.2 + ph1);
+        o.upperArmR = DOWN - 0.3 + 0.08 * tAS * Math.sin(t * 1.5 + ph2);
+        o.foreArmR = DOWN - 0.08 + 0.07 * tAS * Math.sin(t * 1.7 + ph3);
+        o.upperArmL = DOWN + 0.05 + 0.07 * tAS * Math.sin(t * 1.6 + ph1);
+        o.foreArmL = DOWN + 0.42 + 0.1 * tAS * Math.sin(t * 1.4 + ph2);
+        o.shrugL = -0.025 * tSh + 0.015 * Math.sin(t * 1.6 + ph2);
+        o.shrugR = 0.06 * tSh + 0.02 * Math.sin(t * 1.5 + ph1);
+        if (this.reachOK) this.applyReach(type, false, g, t, o);
+        this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.025, 0.012);
+        this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.02, 0.012);
       }
       return;
     }
 
     if (type === 'screamer') {
-      const sR = mv ? Math.sin(g) : 0;
-      const cR = mv ? Math.cos(g) : 0;
-      const armSwing = mv ? Math.sin(g) : 0;
       const sway = Math.sin(t * 1.15 + ph1);
       const sway2 = Math.sin(t * 1.45 + ph1 + 1.2);
-      o.thighR = DOWN + 0.06 + 0.26 * sR;
-      o.shinR = o.thighR - (0.2 + 0.55 * Math.max(0, cR));
-      o.thighL = DOWN + 0.02 - 0.26 * sR;
-      o.shinL = o.thighL - (0.2 + 0.55 * Math.max(0, -cR));
-      o.rootX = 0.045 * sway + (mv ? 0.025 * Math.sin(g) : 0);
-      o.rootY = P.pelvisY - 0.02 + 0.012 * Math.sin(t * 2.2 + ph2) + (mv ? 0.022 * Math.cos(2 * g) : 0);
-      o.torso = 0.06 + 0.2 * sway + bias * 0.05 + (mv ? 0.05 * Math.sin(g) : 0);
-      // Long neck lags behind the swaying torso.
-      o.neck = 0.14 + 0.32 * Math.sin(t * 1.3 + ph1 + 1.1) + bias * 0.1 + (mv ? 0.06 * Math.sin(g - 0.6) : 0);
-      o.headTilt = 0.1 + 0.22 * sway2 + bias * 0.08;
-      o.jaw = 0.42 + 0.26 * Math.sin(t * 2.05 + ph1 + 0.7);
-      // Periodic hands-to-head twitch (seed-shifted).
-      const tw = Math.pow(Math.max(0, Math.sin(t * 1.35 + ph2 + 1.7)), 12);
-      const hangUR = DOWN + 0.04 + 0.06 * armSwing + 0.05 * sway2;
-      const hangFR = hangUR + 0.34 + 0.1 * Math.sin(t * 1.7 + ph3);
-      o.upperArmR = lerp(hangUR, 1.25 + 0.06 * Math.sin(t * 9 + ph1) * jit, tw);
-      o.foreArmR = lerp(hangFR, 2.15 + 0.06 * Math.sin(t * 10 + ph2) * jit, tw);
-      const hangUL = DOWN + 0.02 - 0.06 * armSwing + 0.05 * sway;
-      const hangFL = hangUL + 0.3 + 0.1 * Math.sin(t * 1.6 + ph2);
-      o.upperArmL = lerp(hangUL, 1.62 + 0.05 * Math.sin(t * 9 + ph2) * jit, tw);
-      o.foreArmL = lerp(hangFL, 2.46 + 0.05 * Math.sin(t * 10 + ph3) * jit, tw);
-      o.shrugL = 0.015 + 0.02 * Math.sin(t * 1.5 + ph2) + 0.05 * tw;
-      o.shrugR = 0.02 + 0.02 * Math.sin(t * 1.7 + ph3) + 0.05 * tw;
+      const stride = mv ? sF : 0;
+      o.rootX = 0.055 * tSw * sway + (mv ? 0.025 * tSw * Math.sin(g) : 0);
+      o.rootY = P.pelvisY - 0.035 + 0.01 * tH * Math.sin(t * 2.2 + ph2) + (mv ? 0.018 * tH * Math.cos(2 * g) : 0);
+      o.torso = 0.06 + (tH - 1) * 0.08 + 0.22 * tH * sway + bias * 0.06 + (mv ? 0.05 * Math.sin(g) : 0);
+      // Long neck whips far behind the swaying torso; still reads as a human neck bent by the infection.
+      o.neck = 0.2 + this.tNeckBias + 0.34 * tN * Math.sin(t * 1.3 + ph1 + 1.1) + bias * 0.12 + (mv ? 0.06 * Math.sin(g - 0.6) : 0);
+      o.headTilt = 0.16 + this.tNeckBias * 0.7 + 0.26 * tN * sway2 + bias * 0.08;
+      o.jaw = 0.46 + 0.3 * tN * Math.sin(t * 2.05 + ph1 + 0.7);
+      // Periodic hands-to-head twitch (seed-shifted), claws clawing at its own skull.
+      const tw = Math.pow(Math.max(0, Math.sin(t * 1.35 + ph2 + 1.7)), 10);
+      const armSwing = mv ? Math.sin(g) : 0;
+      const hangUR = DOWN + 0.02 + 0.06 * armSwing + 0.06 * sway2;
+      const hangFR = hangUR + 0.3 + 0.12 * Math.sin(t * 1.7 + ph3);
+      o.upperArmR = lerp(hangUR, 1.32 + 0.07 * Math.sin(t * 9 + ph1) * jit, tw);
+      o.foreArmR = lerp(hangFR, 2.34 + 0.07 * Math.sin(t * 10 + ph2) * jit, tw);
+      const hangUL = DOWN + 0.0 - 0.06 * armSwing + 0.06 * sway;
+      const hangFL = hangUL + 0.26 + 0.12 * Math.sin(t * 1.6 + ph2);
+      o.upperArmL = lerp(hangUL, 1.72 + 0.06 * Math.sin(t * 9 + ph2) * jit, tw);
+      o.foreArmL = lerp(hangFL, 2.64 + 0.06 * Math.sin(t * 10 + ph3) * jit, tw);
+      o.shrugL = (0.015 + 0.022 * Math.sin(t * 1.5 + ph2)) * tSh + 0.07 * tw;
+      o.shrugR = (0.02 + 0.022 * Math.sin(t * 1.7 + ph3)) * tSh + 0.07 * tw;
+      if (this.reachOK) this.applyReach(type, mv, g, t, o);
+      this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.05 * tSt * stride, 0.012 + (mv ? 0.045 * tSt * Math.max(0, cF) : 0));
+      this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.05 * tSt * stride, 0.012 + (mv ? 0.045 * tSt * Math.max(0, -cF) : 0));
       return;
     }
 
@@ -1248,48 +1478,43 @@ export class RigAnimator {
     const heavy = this.bossPhase >= 2 ? 1 : 0;
     if (mv) {
       const s = Math.sin(g);
-      const c = Math.cos(g);
-      o.thighR = DOWN + 0.04 + 0.24 * s;
-      o.shinR = o.thighR - (0.28 + 0.28 * Math.max(0, c));
-      o.thighL = DOWN + 0.04 - 0.24 * s;
-      o.shinL = o.thighL - (0.28 + 0.28 * Math.max(0, -c));
-      o.rootY =
-        P.pelvisY - 0.015 + 0.03 * Math.cos(2 * g) + 0.006 * Math.sin(t * 6 + ph1) * jit;
-      o.rootX = 0.03 * Math.sin(g - 0.3) + 0.01 * Math.sin(2 * g);
-      o.torso = 0.3 + bias * 0.04 + 0.1 * Math.sin(2 * g + ph2) + 0.04 * Math.sin(g - 0.2);
-      o.neck = 0.05 + 0.08 * Math.sin(2 * g + 0.8);
-      o.headTilt = 0.1 + 0.06 * Math.sin(2 * g + 1.6);
-      o.jaw = 0.22 + 0.1 * Math.sin(2 * g + 0.3 + ph1);
-      o.upperArmR = DOWN - 0.16 - 0.2 * Math.sin(g - 0.7);
-      o.foreArmR = o.upperArmR + 0.26 + 0.1 * Math.sin(g - 1.0);
-      o.upperArmL = DOWN - 0.08 + 0.24 * Math.sin(g - 0.3);
-      o.foreArmL = o.upperArmL + 0.36 + 0.12 * Math.sin(g - 0.6);
-      o.shrugR = 0.03 + 0.025 * Math.sin(g + 0.2);
-      o.shrugL = 0.025 + 0.02 * Math.sin(g - 0.4);
+      o.rootY = P.pelvisY - 0.005 + 0.028 * tH * Math.cos(2 * g) + 0.007 * Math.sin(t * 6 + ph1) * jit;
+      o.rootX = 0.04 * tSw * Math.sin(g - 0.3) + 0.012 * tSw * Math.sin(2 * g);
+      // Shambling giant: heavy lurching shoulders, chest swinging low, arms dragging like anchors.
+      o.torso = 0.38 + (tH - 1) * 0.16 + bias * 0.05 + 0.11 * tH * Math.sin(2 * g + ph2) + 0.05 * Math.sin(g - 0.2);
+      o.neck = 0.08 + this.tNeckBias + 0.08 * tN * Math.sin(2 * g + 0.8);
+      o.headTilt = 0.2 + this.tNeckBias * 0.7 + 0.07 * tN * Math.sin(2 * g + 1.6);
+      o.jaw = 0.26 + 0.12 * tN * Math.sin(2 * g + 0.3 + ph1);
+      o.upperArmR = DOWN - 0.2 - 0.28 * tAS * Math.sin(g - 0.8);
+      o.foreArmR = o.upperArmR + 0.22 + 0.14 * tAS * Math.sin(g - 1.1);
+      o.upperArmL = DOWN - 0.1 + 0.32 * tAS * Math.sin(g - 0.4);
+      o.foreArmL = o.upperArmL + 0.34 + 0.16 * tAS * Math.sin(g - 0.7);
+      o.shrugR = (0.04 + 0.035 * Math.sin(g + 0.2)) * tSh;
+      o.shrugL = (0.03 + 0.03 * Math.sin(g - 0.4)) * tSh;
       if (heavy) {
-        const sh = 0.03 * jit;
+        const sh = 0.036 * jit;
         o.torso += sh * Math.sin(t * 27 + ph2);
         o.neck += sh * 0.8 * Math.sin(t * 31 + ph3);
         o.upperArmR += sh * 1.6 * Math.sin(t * 29 + ph1);
         o.upperArmL -= sh * 1.5 * Math.sin(t * 25 + ph2);
       }
+      this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.075 * tSt * sF, 0.012 + 0.07 * tSt * Math.max(0, cF));
+      this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.075 * tSt * sF, 0.012 + 0.07 * tSt * Math.max(0, -cF));
     } else {
-      o.rootY = P.pelvisY - 0.04 + 0.012 * Math.sin(t * 1.1 + ph1);
-      o.rootX = 0.012 * Math.sin(t * 0.8 + ph2);
-      o.torso = 0.28 + bias * 0.05 + 0.04 * Math.sin(t * 1.0 + ph1);
-      o.neck = 0.06 + 0.05 * Math.sin(t * 1.2 + ph2);
-      o.headTilt = 0.1 + 0.04 * Math.sin(t * 1.1 + ph3);
-      o.jaw = 0.24 + 0.08 * Math.sin(t * 1.6 + ph1);
-      o.upperArmL = DOWN - 0.05 + 0.05 * Math.sin(t * 1.1 + ph2);
-      o.foreArmL = o.upperArmL + 0.3 + 0.06 * Math.sin(t * 1.3 + ph3);
-      o.upperArmR = DOWN - 0.12 + 0.05 * Math.sin(t * 1.0 + ph1);
-      o.foreArmR = o.upperArmR + 0.24 + 0.06 * Math.sin(t * 1.2 + ph2);
-      o.thighR = DOWN + 0.1;
-      o.shinR = o.thighR - 0.26;
-      o.thighL = DOWN + 0.04;
-      o.shinL = o.thighL - 0.2;
-      o.shrugL = 0.02 + 0.012 * Math.sin(t * 1.2 + ph2);
-      o.shrugR = 0.03 + 0.012 * Math.sin(t * 1.1 + ph1);
+      o.rootY = P.pelvisY - 0.04 + 0.014 * tH * Math.sin(t * 1.1 + ph1);
+      o.rootX = 0.016 * tSw * Math.sin(t * 0.8 + ph2);
+      o.torso = 0.34 + (tH - 1) * 0.16 + bias * 0.06 + 0.05 * tH * Math.sin(t * 1.0 + ph1);
+      o.neck = 0.08 + this.tNeckBias + 0.06 * tN * Math.sin(t * 1.2 + ph2);
+      o.headTilt = 0.2 + this.tNeckBias * 0.7 + 0.05 * tN * Math.sin(t * 1.1 + ph3);
+      o.jaw = 0.28 + 0.1 * tN * Math.sin(t * 1.6 + ph1);
+      o.upperArmL = DOWN - 0.14 + 0.06 * tAS * Math.sin(t * 1.1 + ph2);
+      o.foreArmL = o.upperArmL + 0.26 + 0.08 * tAS * Math.sin(t * 1.3 + ph3);
+      o.upperArmR = DOWN - 0.22 + 0.06 * tAS * Math.sin(t * 1.0 + ph1);
+      o.foreArmR = o.upperArmR + 0.2 + 0.08 * tAS * Math.sin(t * 1.2 + ph2);
+      o.shrugL = 0.03 * tSh + 0.015 * Math.sin(t * 1.2 + ph2);
+      o.shrugR = 0.04 * tSh + 0.015 * Math.sin(t * 1.1 + ph1);
+      this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.03, 0.012);
+      this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.025, 0.012);
     }
   }
 
@@ -1302,177 +1527,203 @@ export class RigAnimator {
       return;
     }
     const P = this.proportions;
-    if (type === 'runner') {
-      if (mv) {
-        const q = g;
-        const pFR = q;
-        const pFL = q + 0.85 + this.bias * 0.2;
-        const pHR = q + 2.05;
-        const pHL = q + 2.05 + 0.7;
-        const hR = Math.sin(pHR);
-        const hL = Math.sin(pHL);
-        const fre = this.enraged ? 1 : 0;
-        o.rootY = P.pelvisY * 0.78 + 0.035 * Math.sin(q + 0.8) + 0.005 * Math.sin(t * 14 + this.ph1) * jit;
-        o.rootX = 0.055 * Math.sin(q - 0.3) + 0.015 * Math.sin(2 * q + this.ph2);
-        // Spine bucks between diving flat and rearing up while galloping.
-        o.torso = 1.22 + (0.17 + 0.04 * fre) * Math.sin(q - 0.55) + (0.04 + 0.02 * fre) * Math.sin(2 * q + this.ph1);
-        o.neck = 0.38 + (0.15 + 0.04 * fre) * Math.sin(q + 1.15);
-        o.headTilt = 0.16 + 0.12 * Math.sin(q + 2.1);
-        o.jaw = 0.46 + (0.28 + 0.06 * fre) * Math.sin(2 * q + 0.6 + this.ph2);
-        const rR = 0.5 + 0.5 * Math.sin(pFR);
-        const rL = 0.5 + 0.5 * Math.sin(pFL);
-        // Long forearms reach far forward, plant, then fold high to the elbow and reach again.
-        o.upperArmR = lerp(0.95, -0.3, rR) + 0.04 * Math.sin(2 * q + this.ph1);
-        o.foreArmR = lerp(-2.3, -1.0, rR);
-        o.upperArmL = lerp(1.05, -0.62, rL) + 0.04 * Math.sin(2 * q + this.ph2);
-        o.foreArmL = lerp(-2.45, -0.95, rL);
-        // Hind legs kick up behind, tuck hard, then reach forward again.
-        o.thighR = DOWN + 0.12 + 0.5 * hR;
-        o.shinR = o.thighR - (0.92 + 1.05 * Math.max(0, Math.sin(pHR + 0.25)) + 0.22 * Math.max(0, -hR));
-        o.thighL = DOWN + 0.16 + 0.5 * hL;
-        o.shinL = o.thighL - (0.92 + 1.05 * Math.max(0, Math.sin(pHL + 0.25)) + 0.22 * Math.max(0, -hL));
-        o.shrugR = 0.02 - 0.03 * Math.sin(q + 0.3);
-        o.shrugL = 0.025 + 0.03 * Math.sin(q + 0.3);
-        o.rootY += 0.006 * fre * Math.sin(t * 23 + this.ph2) * jit;
-      } else {
-        // Coiled four-point ready crouch.
-        o.rootY = P.pelvisY * 0.86 + 0.008 * Math.sin(t * 4.1 + this.ph1);
-        o.rootX = 0.012 * Math.sin(t * 3.3 + this.ph2);
-        o.torso = 1.16 + 0.03 * Math.sin(t * 3.8 + this.ph1);
-        o.neck = 0.36 + 0.05 * Math.sin(t * 4.4 + this.ph2);
-        o.headTilt = 0.12 + 0.06 * Math.sin(t * 4.0 + this.ph3);
-        o.jaw = 0.45 + 0.14 * Math.sin(t * 5.0 + this.ph1);
-        o.upperArmR = -0.34 + 0.03 * Math.sin(t * 4.2 + this.ph1);
-        o.foreArmR = -1.02 + 0.03 * Math.sin(t * 4.6 + this.ph2);
-        o.upperArmL = -0.64 + 0.03 * Math.sin(t * 4.0 + this.ph2);
-        o.foreArmL = -0.97 + 0.03 * Math.sin(t * 4.4 + this.ph3);
-        o.thighR = DOWN + 0.32 + 0.03 * Math.sin(t * 4.0);
-        o.shinR = o.thighR - 1.2;
-        o.thighL = DOWN + 0.18 - 0.03 * Math.sin(t * 4.0);
-        o.shinL = o.thighL - 1.05;
-        o.shrugR = 0.02 + 0.02 * Math.sin(t * 4.3 + this.ph1);
-        o.shrugL = 0.02 + 0.02 * Math.sin(t * 4.5 + this.ph2);
-      }
-      return;
-    }
-
-    // Frantic knuckle-drag gallop: enraged walker / brute / screamer.
+    const runner = type === 'runner';
     const brute = type === 'brute';
     const screamer = type === 'screamer';
-    const reachRU = brute ? -0.5 : -0.85;
-    const reachRF = brute ? -1.35 : -1.05;
-    const liftRU = brute ? 0.55 : 0.95;
-    const liftRF = brute ? -2.2 : -2.3;
-    const reachLU = brute ? -0.45 : -1.0;
-    const reachLF = brute ? -1.3 : -1.0;
-    const liftLU = 1.05;
-    const liftLF = brute ? -2.3 : -2.4;
+    const enr = this.enraged ? 1 : 0;
+    const tQa = this.tQuadAmp;
+    const pref = this.tReachPref;
+    const tN = this.tNeck;
+    const q = g + this.tQuadPhase;
 
     if (mv) {
-      const q = g;
+      // Human crawl-gallop phases: hands plant and pull while hind legs push.
       const pFR = q;
-      const pFL = q + PI + this.bias * 0.25;
-      const pHR = q + 1.9;
-      const pHL = q + 1.9 + 0.55;
+      const pFL = q + 0.55 + this.bias * 0.15;
+      const pHR = q + 0.25 + this.tFootPhase * 0.5;
+      const pHL = pHR + 0.55;
+      // Hips high, chest pitched down-forward below the pelvis (facing +x, y-up).
+      const taBase = runner ? -0.36 : brute ? -0.18 : screamer ? -0.28 : -0.3;
+      const taAmp = (runner ? 0.11 + 0.02 * enr : brute ? 0.075 : screamer ? 0.09 : 0.1) * tQa;
+      const ta =
+        taBase +
+        taAmp * Math.sin(q - 0.55) +
+        (runner ? 0.02 * tQa * Math.sin(2 * q + this.ph1) : 0.015 * tQa * Math.sin(2 * q + this.ph2)) +
+        this.tRoll * 0.01;
+      const hipFactor = runner ? 0.76 : brute ? 0.76 : 0.74;
       o.rootY =
-        P.pelvisY * 0.66 + 0.045 * Math.sin(q + 0.9) + 0.012 * Math.sin(2 * q + this.ph2) + 0.006 * Math.sin(t * 17 + this.ph1) * jit;
-      o.rootX = 0.07 * Math.sin(q - 0.3) + 0.02 * Math.sin(2 * q + this.ph1);
-      o.torso =
-        (screamer ? 1.04 : 1.15) + 0.2 * Math.sin(q - 0.5) + 0.06 * Math.sin(2 * q + this.ph2);
-      // Screamer keeps its long neck reared up and jaw hanging, reading like a
-      // screaming hound instead of a generic low quadruped.
-      o.neck = (screamer ? -0.24 : 0.3) + 0.16 * Math.sin(q + 1.2) + this.bias * 0.05;
-      o.headTilt = (screamer ? 0.6 : 0.2) + 0.14 * Math.sin(q + 2.2) + this.bias * 0.08;
-      o.jaw = (screamer ? 0.72 : 0.6) + 0.3 * Math.sin(2 * q + 0.4 + this.ph2);
+        P.pelvisY * hipFactor + this.tHipY + (runner ? 0.028 : 0.03) * tQa * Math.sin(q + 0.8) + 0.006 * Math.sin(t * 15 + this.ph1) * jit;
+      o.rootX = 0.045 * this.tSway * Math.sin(q - 0.3) + 0.012 * Math.sin(2 * q + this.ph1) + this.tRoll * 0.006;
+      o.torso = HALF_PI - ta;
+      const headDrop = this.tHeadLift * 0.06;
+      if (screamer) {
+        // Long neck sweeps forward-low, swaying, jaw gaping (no tall spider rear-up).
+        o.neck = 0.08 + 0.2 * tN * Math.sin(q + 1.0) + 0.05 * Math.sin(t * 1.3 + this.ph1) + this.bias * 0.05 - headDrop;
+        o.headTilt = 0.16 + 0.12 * tN * Math.sin(q + 2.0) + 0.05 * Math.sin(t * 1.7 + this.ph3) - headDrop * 0.7;
+        o.jaw = 0.77 + 0.22 * tN * Math.sin(2 * q + 0.4 + this.ph2 + this.tWrithe * 1.2);
+      } else if (brute) {
+        o.neck = 0.24 + 0.08 * tN * Math.sin(q + 1.2) - headDrop;
+        o.headTilt = 0.24 + 0.08 * tN * Math.sin(q + 2.2) - headDrop * 0.7;
+        o.jaw = 0.55 + 0.24 * tN * Math.sin(2 * q + 0.4 + this.ph2 + this.tWrithe * 1.2);
+      } else {
+        o.neck = 0.3 + 0.1 * tN * Math.sin(q + 1.2) + this.bias * 0.05 - headDrop;
+        o.headTilt = 0.28 + 0.1 * tN * Math.sin(q + 2.2) + this.bias * 0.06 - headDrop * 0.7;
+        o.jaw = 0.44 + 0.24 * tN * Math.sin(2 * q + 0.6 + this.ph2 + this.tWrithe * 1.2);
+      }
+
+      // Front legs (arms): hands rake the floor under / just ahead of the shoulders.
       const rR = 0.5 + 0.5 * Math.sin(pFR);
       const rL = 0.5 + 0.5 * Math.sin(pFL);
-      o.upperArmR = lerp(liftRU, reachRU, rR) + 0.12 * Math.max(0, Math.cos(pFR));
-      o.foreArmR = lerp(liftRF, reachRF, rR);
-      o.upperArmL = lerp(liftLU, reachLU, rL) + 0.12 * Math.max(0, Math.cos(pFL));
-      o.foreArmL = lerp(liftLF, reachLF, rL);
-      const hR = Math.sin(pHR);
-      const hL = Math.sin(pHL);
-      o.thighR = DOWN + 0.14 + 0.55 * hR;
-      o.shinR = o.thighR - (0.95 + 0.75 * Math.max(0, Math.sin(pHR + 0.25)) + 0.15 * Math.max(0, -hR));
-      o.thighL = DOWN + 0.14 + 0.55 * hL;
-      o.shinL = o.thighL - (0.95 + 0.75 * Math.max(0, Math.sin(pHL + 0.25)) + 0.15 * Math.max(0, -hL));
-      o.shrugR = 0.02 + 0.04 * Math.sin(pFR - 0.4);
-      o.shrugL = 0.02 + 0.04 * Math.sin(pFL - 0.4);
+      const liftR = Math.max(0, Math.cos(pFR));
+      const liftL = Math.max(0, Math.cos(pFL));
+      o.shrugR = 0.01 - 0.04 * rR + 0.02 * Math.sin(q + 0.4);
+      o.shrugL = -0.01 - 0.04 * rL + 0.02 * Math.sin(q + 0.9);
+      const spanR = (brute ? 0.1 : runner ? 0.13 : 0.12) * tQa * (0.85 + 0.3 * pref);
+      const spanL = (brute ? 0.12 : runner ? 0.17 : 0.16) * tQa * (0.85 + 0.25 * pref);
+      // Some individuals periodically stretch one planted arm further forward.
+      const stretch = pref > 0.5 ? (pref - 0.5) * 2 : 0;
+      const pulseR = stretch * 0.04 * Math.pow(Math.max(0, Math.cos(pFR - 0.45)), 6);
+      const pulseL = stretch * 0.05 * Math.pow(Math.max(0, Math.cos(pFL - 0.45)), 6);
+      this.shoulderAt(o, true);
+      this.armTo(o, true, this.ikSx + 0.015 + spanR * (rR - 0.5) + pulseR, 0.024 + 0.06 * tQa * liftR);
+      this.shoulderAt(o, false);
+      this.armTo(o, false, this.ikSx + 0.02 + spanL * (rL - 0.5) + pulseL, 0.024 + 0.06 * tQa * liftL);
+
+      // Hind legs: knees fold under/behind the raised hips; feet push or swing low.
+      const hR = 0.5 + 0.5 * Math.sin(pHR);
+      const hL = 0.5 + 0.5 * Math.sin(pHL);
+      const liftHR = Math.max(0, -Math.cos(pHR));
+      const liftHL = Math.max(0, -Math.cos(pHL));
+      const legBase = brute ? 0.16 : 0.15;
+      const spanLegR = legBase * tQa * (0.9 + 0.2 * pref);
+      const spanLegL = legBase * tQa * (1.1 - 0.2 * pref);
+      this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.02 - spanLegR * hR, 0.016 + 0.07 * tQa * liftHR);
+      this.legTo(o, false, o.rootX - P.hipWidth * 0.5 + 0.02 - spanLegL * hL, 0.016 + 0.07 * tQa * liftHL);
+
+      if (enr) {
+        o.rootY += 0.006 * Math.sin(t * 23 + this.ph2) * jit;
+        o.neck += 0.015 * Math.sin(t * 29 + this.ph3) * jit;
+      }
     } else {
-      o.rootY = P.pelvisY * 0.76 + 0.01 * Math.sin(t * 5.2 + this.ph1);
-      o.rootX = 0.015 * Math.sin(t * 4.1 + this.ph2);
-      o.torso = (screamer ? 1.0 : 1.06) + 0.05 * Math.sin(t * 4.6 + this.ph1) + this.bias * 0.03;
-      o.neck = (screamer ? -0.2 : 0.26) + 0.08 * Math.sin(t * 5.4 + this.ph2);
-      o.headTilt = (screamer ? 0.56 : 0.16) + 0.08 * Math.sin(t * 5.0 + this.ph3);
-      o.jaw = (screamer ? 0.72 : 0.58) + 0.22 * Math.sin(t * 6.2 + this.ph1);
-      o.upperArmR = reachRU + 0.06 * Math.sin(t * 5.5 + this.ph1);
-      o.foreArmR = reachRF + 0.08 * Math.sin(t * 5.8 + this.ph2);
-      o.upperArmL = reachLU + 0.06 * Math.sin(t * 5.2 + this.ph2);
-      o.foreArmL = reachLF + 0.08 * Math.sin(t * 5.6 + this.ph3);
-      o.thighR = DOWN + 0.22 + 0.03 * Math.sin(t * 5.0);
-      o.shinR = o.thighR - 1.15;
-      o.thighL = DOWN + 0.1 - 0.03 * Math.sin(t * 5.0);
-      o.shinL = o.thighL - 1.0;
-      o.shrugR = 0.025 + 0.025 * Math.sin(t * 5.3 + this.ph1);
-      o.shrugL = 0.02 + 0.025 * Math.sin(t * 5.1 + this.ph2);
+      // Planted four-point crouch (idle / attack base): hands braced on the floor, knees tucked.
+      const taBase = runner ? -0.33 : brute ? -0.16 : screamer ? -0.26 : -0.28;
+      const hipFactor = runner ? 0.78 : brute ? 0.78 : 0.76;
+      const ta = taBase + 0.03 * Math.sin(t * 3.8 + this.ph1) + this.tRoll * 0.012;
+      o.rootY = P.pelvisY * hipFactor + this.tHipY + 0.008 * Math.sin(t * 4.1 + this.ph1);
+      o.rootX = 0.012 * Math.sin(t * 3.3 + this.ph2) + this.tRoll * 0.006;
+      o.torso = HALF_PI - ta;
+      const headDrop = this.tHeadLift * 0.05;
+      if (screamer) {
+        o.neck = 0.1 + 0.12 * tN * Math.sin(t * 1.6 + this.ph1) - headDrop;
+        o.headTilt = 0.16 + 0.1 * tN * Math.sin(t * 2.0 + this.ph3) - headDrop * 0.7;
+        o.jaw = 0.77 + 0.2 * tN * Math.sin(t * 4.2 + this.ph1 + this.tWrithe);
+      } else if (brute) {
+        o.neck = 0.24 + 0.06 * tN * Math.sin(t * 4.4 + this.ph2) - headDrop;
+        o.headTilt = 0.24 + 0.06 * tN * Math.sin(t * 4.0 + this.ph3) - headDrop * 0.7;
+        o.jaw = 0.55 + 0.18 * tN * Math.sin(t * 5.0 + this.ph1 + this.tWrithe);
+      } else {
+        o.neck = 0.3 + 0.06 * tN * Math.sin(t * 4.4 + this.ph2) - headDrop;
+        o.headTilt = 0.28 + 0.06 * tN * Math.sin(t * 4.0 + this.ph3) - headDrop * 0.7;
+        o.jaw = 0.44 + 0.16 * tN * Math.sin(t * 5.0 + this.ph1 + this.tWrithe);
+      }
+      o.shrugR = -0.025 + 0.015 * Math.sin(t * 4.3 + this.ph1);
+      o.shrugL = -0.045 + 0.015 * Math.sin(t * 4.5 + this.ph2);
+      const prefR = (brute ? 0.06 : 0.075) + (pref - 0.5) * 0.05;
+      const prefL = (brute ? 0.06 : 0.085) + (pref - 0.5) * 0.05;
+      this.shoulderAt(o, true);
+      this.armTo(o, true, this.ikSx + prefR, 0.024);
+      this.shoulderAt(o, false);
+      this.armTo(o, false, this.ikSx + prefL, 0.024);
+      this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.015 + 0.012 * Math.sin(t * 4.0 + this.ph2), 0.016);
+      this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.01 - 0.012 * Math.sin(t * 4.0 + this.ph3), 0.016);
     }
   }
 
   private poseQuadColossus(mv: boolean, g: number, t: number, o: RigPose, jit: number): void {
     const P = this.proportions;
     const frenzy = this.bossPhase >= 3;
+    const tQa = this.tQuadAmp;
+    const qm = 0.9 + (2 / 3) * (tQa - 0.85); // colossus bucking stays within hip-over-shoulder limits
+    const pref = this.tReachPref;
+    const tN = this.tNeck;
+    const q = g + this.tQuadPhase;
     if (mv) {
-      const q = g;
       const pFR = q;
-      const pFL = q + 0.55 + this.bias * 0.15;
-      const pHR = q + 1.95;
-      const pHL = q + 2.5;
-      o.rootY =
-        P.pelvisY * 0.72 +
-        0.04 * Math.sin(q + 0.7) +
-        (frenzy ? 0.018 * Math.sin(t * 29 + this.ph2) * jit : 0.008 * Math.sin(t * 19 + this.ph2) * jit);
-      o.rootX =
-        0.07 * Math.sin(q - 0.3) + 0.02 * Math.sin(2 * q + this.ph2) + (frenzy ? 0.025 * Math.sin(t * 23 + this.ph1) * jit : 0);
-      o.torso =
-        1.16 +
-        0.15 * Math.sin(q - 0.5) +
-        (frenzy ? 0.07 * Math.sin(2 * q + this.ph1) + 0.04 * Math.sin(t * 31 + this.ph2) * jit : 0.03 * Math.sin(2 * q + this.ph1));
-      o.neck = 0.24 + 0.12 * Math.sin(q + 1.1) + (frenzy ? 0.06 * Math.sin(t * 37 + this.ph3) * jit : 0);
-      o.headTilt = 0.16 + 0.1 * Math.sin(q + 2.0) + (frenzy ? 0.06 * Math.sin(t * 41 + this.ph1) * jit : 0);
-      o.jaw =
-        (frenzy ? 0.62 : 0.5) + 0.3 * Math.sin(2 * q + 0.4 + this.ph1) + (frenzy ? 0.1 * Math.sin(t * 47 + this.ph2) * jit : 0);
+      const pFL = q + (frenzy ? 0.42 : 0.52) + this.bias * 0.15;
+      const pHR = q + 0.2 + this.tFootPhase * 0.5;
+      const pHL = q + 0.2 + (frenzy ? 0.45 : 0.55) + this.tFootPhase * 0.5;
       const rR = 0.5 + 0.5 * Math.sin(pFR);
       const rL = 0.5 + 0.5 * Math.sin(pFL);
-      // Massive knuckles pound the ground with each charge stride.
-      o.upperArmR = lerp(0.72, -0.86, rR) + 0.05 * Math.sin(2 * q + this.ph1);
-      o.foreArmR = lerp(-2.15, -1.25, rR);
-      o.upperArmL = lerp(0.85, -1.05, rL) + 0.05 * Math.sin(2 * q + this.ph2);
-      o.foreArmL = lerp(-2.25, -1.2, rL);
-      const hR = Math.sin(pHR);
-      const hL = Math.sin(pHL);
-      o.thighR = DOWN + 0.1 + 0.42 * hR;
-      o.shinR = o.thighR - (0.95 + 0.7 * Math.max(0, Math.sin(pHR + 0.25)) + 0.2 * Math.max(0, -hR));
-      o.thighL = DOWN + 0.1 + 0.42 * hL;
-      o.shinL = o.thighL - (0.95 + 0.7 * Math.max(0, Math.sin(pHL + 0.25)) + 0.2 * Math.max(0, -hL));
-      o.shrugR = 0.035 + 0.04 * Math.sin(pFR - 0.4);
-      o.shrugL = 0.035 + 0.04 * Math.sin(pFL - 0.4);
+      const liftR = Math.max(0, Math.cos(pFR));
+      const liftL = Math.max(0, Math.cos(pFL));
+      const taBase = frenzy ? -0.19 : -0.25;
+      const ta =
+        taBase +
+        (frenzy ? 0.095 : 0.16) * qm * Math.sin(q - 0.5) +
+        0.015 * Math.sin(2 * q + this.ph1) +
+        this.tRoll * 0.01 +
+        (frenzy ? 0.014 * Math.sin(t * 21 + this.ph2) * jit : 0);
+      // Heavy knuckle hunch: raised hips, chest pitched down over pounding fists.
+      o.rootY =
+        P.pelvisY * (frenzy ? 0.7 : 0.72) +
+        this.tHipY +
+        (frenzy ? 0.036 : 0.03) * Math.sin(q + 0.7) -
+        (frenzy ? 0.028 : 0.016) * rR +
+        (frenzy ? 0.016 * Math.sin(t * 17 + this.ph2) * jit : 0.008 * Math.sin(t * 19 + this.ph2) * jit);
+      o.rootX =
+        0.05 * this.tSway * Math.sin(q - 0.3) +
+        0.015 * Math.sin(2 * q + this.ph2) +
+        this.tRoll * 0.006 +
+        (frenzy ? 0.022 * Math.sin(t * 15 + this.ph1) * jit : 0);
+      o.torso = HALF_PI - ta;
+      const headDrop = this.tHeadLift * 0.06;
+      o.neck = 0.26 + 0.1 * tN * Math.sin(q + 1.1) - headDrop + (frenzy ? 0.05 * Math.sin(t * 37 + this.ph3) * jit : 0);
+      o.headTilt = 0.26 + 0.09 * tN * Math.sin(q + 2.0) - headDrop * 0.7 + (frenzy ? 0.05 * Math.sin(t * 41 + this.ph1) * jit : 0);
+      o.jaw =
+        (frenzy ? 0.64 : 0.5) +
+        0.26 * tN * Math.sin(2 * q + 0.4 + this.ph1 + this.tWrithe) +
+        (frenzy ? 0.08 * Math.sin(t * 47 + this.ph2) * jit : 0);
+      o.shrugR = 0.02 - 0.035 * rR + 0.02 * Math.sin(pFR - 0.4);
+      o.shrugL = -0.005 - 0.03 * rL + 0.02 * Math.sin(pFL - 0.4);
+      const spanR = 0.1 * tQa * (0.85 + 0.3 * pref);
+      const spanL = 0.16 * tQa * (0.85 + 0.25 * pref);
+      const stretch = pref > 0.5 ? (pref - 0.5) * 2 : 0;
+      const pulseR = stretch * 0.035 * Math.pow(Math.max(0, Math.cos(pFR - 0.45)), 6);
+      const pulseL = stretch * 0.045 * Math.pow(Math.max(0, Math.cos(pFL - 0.45)), 6);
+      this.shoulderAt(o, true);
+      this.armTo(o, true, this.ikSx + 0.015 + spanR * (rR - 0.5) + pulseR, 0.026 + 0.065 * tQa * liftR);
+      this.shoulderAt(o, false);
+      this.armTo(o, false, this.ikSx + 0.015 + spanL * (rL - 0.5) + pulseL, 0.028 + 0.06 * tQa * liftL);
+      const hR = 0.5 + 0.5 * Math.sin(pHR);
+      const hL = 0.5 + 0.5 * Math.sin(pHL);
+      const liftHR = Math.max(0, -Math.cos(pHR));
+      const liftHL = Math.max(0, -Math.cos(pHL));
+      const spanLegR = (frenzy ? 0.16 : 0.14) * tQa * (0.9 + 0.2 * pref);
+      const spanLegL = (frenzy ? 0.16 : 0.14) * tQa * (1.1 - 0.2 * pref);
+      this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.02 - spanLegR * hR, 0.018 + 0.075 * tQa * liftHR);
+      this.legTo(o, false, o.rootX - P.hipWidth * 0.5 + 0.02 - spanLegL * hL, 0.018 + 0.075 * tQa * liftHL);
+      if (frenzy) {
+        o.rootY += 0.01 * Math.sin(t * 43 + this.ph3) * jit;
+      }
     } else {
-      o.rootY = P.pelvisY * 0.8 + 0.008 * Math.sin(t * 3.0 + this.ph1);
-      o.rootX = 0.014 * Math.sin(t * 2.6 + this.ph2);
-      o.torso = 1.1 + 0.03 * Math.sin(t * 3.4 + this.ph1);
-      o.neck = 0.24 + 0.05 * Math.sin(t * 3.8 + this.ph2);
-      o.headTilt = 0.14 + 0.05 * Math.sin(t * 3.6 + this.ph3);
-      o.jaw = 0.52 + 0.14 * Math.sin(t * 4.6 + this.ph1);
-      o.upperArmR = -0.76 + 0.03 * Math.sin(t * 3.7 + this.ph1);
-      o.foreArmR = -1.24 + 0.03 * Math.sin(t * 4.0 + this.ph2);
-      o.upperArmL = -1.0 + 0.03 * Math.sin(t * 3.5 + this.ph2);
-      o.foreArmL = -1.22 + 0.03 * Math.sin(t * 3.9 + this.ph3);
-      o.thighR = DOWN + 0.26 + 0.03 * Math.sin(t * 3.4);
-      o.shinR = o.thighR - 1.05;
-      o.thighL = DOWN + 0.14 - 0.03 * Math.sin(t * 3.4);
-      o.shinL = o.thighL - 0.95;
-      o.shrugR = 0.04 + 0.02 * Math.sin(t * 3.8 + this.ph1);
-      o.shrugL = 0.04 + 0.02 * Math.sin(t * 3.6 + this.ph2);
+      const ta = (frenzy ? -0.24 : -0.19) + 0.025 * Math.sin(t * 3.4 + this.ph1) + this.tRoll * 0.01;
+      o.rootY = P.pelvisY * 0.74 + this.tHipY + 0.01 * Math.sin(t * 3.0 + this.ph1);
+      o.rootX = 0.014 * Math.sin(t * 2.6 + this.ph2) + this.tRoll * 0.006;
+      o.torso = HALF_PI - ta;
+      const headDrop = this.tHeadLift * 0.05;
+      o.neck = 0.26 + 0.05 * tN * Math.sin(t * 3.8 + this.ph2) - headDrop;
+      o.headTilt = 0.26 + 0.05 * tN * Math.sin(t * 3.6 + this.ph3) - headDrop * 0.7;
+      o.jaw = 0.52 + 0.15 * tN * Math.sin(t * 4.6 + this.ph1 + this.tWrithe);
+      o.shrugR = 0.0 + 0.015 * Math.sin(t * 3.7 + this.ph1);
+      o.shrugL = -0.02 + 0.015 * Math.sin(t * 3.5 + this.ph2);
+      const prefR = 0.06 + (pref - 0.5) * 0.05;
+      const prefL = 0.07 + (pref - 0.5) * 0.05;
+      this.shoulderAt(o, true);
+      this.armTo(o, true, this.ikSx + prefR, 0.026);
+      this.shoulderAt(o, false);
+      this.armTo(o, false, this.ikSx + prefL, 0.028);
+      this.legTo(o, true, o.rootX + P.hipWidth * 0.5 + 0.02 + 0.012 * Math.sin(t * 3.4), 0.018);
+      this.legTo(o, false, o.rootX - P.hipWidth * 0.5 - 0.01 - 0.012 * Math.sin(t * 3.4), 0.018);
     }
   }
 
@@ -1480,105 +1731,149 @@ export class RigAnimator {
 
   private poseCrawl(mv: boolean, g: number, t: number, o: RigPose, jit: number): void {
     const P = this.proportions;
-    const low = clamp(P.pelvisY * 0.36, 0.12, 0.22);
+    const low = clamp(P.pelvisY * 0.4, 0.14, 0.2) + this.tHipY * 0.5;
+    const big = this.kind === 'brute' || this.kind === 'colossus';
+    // Nearly horizontal torso, chest tilted just enough to let the arms brace on the floor.
+    const tilt = (big ? 0.2 : this.kind === 'runner' ? 0.13 : 0.15) * (0.85 + 0.3 * this.tHunch);
+    const tQa = this.tQuadAmp;
+    const pref = this.tReachPref;
+    const tN = this.tNeck;
     const hasL = this.armL;
     const hasR = this.armR;
     const single = hasL !== hasR;
     const pR = g;
     const pL = single ? g : g + PI;
+    // Hands stay under / just ahead of the shoulders (no long spider reach).
+    // The near arm (right) plants tighter so its elbow never digs through the floor.
+    const baseR = -0.01 + (pref - 0.5) * 0.02;
+    const spanR = (big ? 0.09 : this.kind === 'runner' ? 0.12 : 0.07) * tQa * (0.85 + 0.3 * pref);
+    const baseL = 0.015 + (pref - 0.5) * 0.02;
+    const spanL = (big ? 0.13 : this.kind === 'runner' ? 0.17 : 0.15) * tQa * (0.85 + 0.25 * pref);
+    const stretch = pref > 0.5 ? (pref - 0.5) * 2 : 0;
 
     if (mv) {
       const rR = 0.5 + 0.5 * Math.cos(pR);
       const rL = 0.5 + 0.5 * Math.cos(pL);
       const liftR = Math.max(0, -Math.sin(pR));
       const liftL = Math.max(0, -Math.sin(pL));
-      o.rootY = low + 0.012 * Math.sin(2 * g + 0.5) + 0.004 * Math.sin(t * 12 + this.ph1) * jit;
-      o.rootX = 0.05 * Math.sin(g - 1.0) + 0.008 * Math.sin(2 * g + this.ph1) + (single ? (hasR ? -0.014 : 0.014) : 0);
-      const twist = single ? (hasR ? -1 : 1) * 0.07 * Math.sin(g + 0.4) : 0;
-      o.torso = 1.27 + 0.09 * Math.sin(g + 0.3) + twist;
-      o.neck = 0.32 + 0.12 * Math.sin(2 * g + 0.9 + this.ph1) + (single ? (hasR ? -0.1 : 0.1) : 0);
-      o.headTilt = 0.22 + 0.12 * Math.sin(2 * g + 2.0) + this.bias * 0.08;
-      o.jaw = 0.42 + 0.24 * Math.sin(2 * g + 0.6 + this.ph2);
+      // Belly to the floor, surging forward on every pull stroke.
+      o.rootY = low + 0.01 * this.tHunch * Math.sin(2 * g + 0.5) + 0.004 * Math.sin(t * 12 + this.ph1) * jit;
+      o.rootX =
+        0.065 * this.tSway * Math.sin(g - 1.0) +
+        0.01 * this.tSway * Math.sin(2 * g + this.ph1) +
+        (single ? (hasR ? -0.024 : 0.024) : 0) +
+        this.tRoll * 0.004;
+      // Single-arm crawl wrenches the whole torso sideways with every pull.
+      const twist = single ? (hasR ? -1 : 1) * 0.08 * (0.85 + 0.3 * this.tWrithe) * Math.sin(g + 0.4) : 0;
+      const ta = tilt + 0.07 * tQa * Math.sin(g + 0.3) + twist + this.tRoll * 0.02;
+      o.torso = HALF_PI - ta;
+      const headDrop = this.tHeadLift * 0.06;
+      o.neck = 0.42 + 0.12 * tN * Math.sin(2 * g + 0.9 + this.ph1) + (single ? (hasR ? -0.16 : 0.16) : 0) - headDrop;
+      o.headTilt = 0.3 + 0.12 * tN * Math.sin(2 * g + 2.0) + this.bias * 0.08 - headDrop * 0.7;
+      o.jaw = 0.42 + 0.24 * tN * Math.sin(2 * g + 0.6 + this.ph2 + this.tWrithe * 1.2);
       if (hasR) {
-        o.upperArmR = lerp(0.72, 0.02, rR) + 0.1 * liftR;
-        o.foreArmR = lerp(-1.95, -0.98, rR);
-        o.shrugR = 0.012 + (single ? 0.055 : 0.03) * Math.sin(pR - 0.4);
+        // Reach the hand forward under the shoulder, plant it, then claw it back as the elbow folds.
+        const pulseR = stretch * 0.045 * Math.pow(Math.max(0, Math.cos(pR - 0.45)), 6);
+        o.shrugR = (0.02 + (single ? 0.045 : 0.025) * Math.sin(pR - 0.4)) * this.tShrug;
+        this.shoulderAt(o, true);
+        this.armTo(o, true, this.ikSx + baseR + spanR * (rR - 0.5) + pulseR, 0.024 + 0.055 * tQa * liftR);
       } else {
         o.upperArmR = 0.95 + 0.06 * Math.sin(g);
         o.foreArmR = -1.7;
-        o.shrugR = -0.04 + 0.01 * Math.sin(2 * g);
+        o.shrugR = -0.06 + 0.01 * Math.sin(2 * g);
       }
       if (hasL) {
-        o.upperArmL = lerp(0.55, -0.42, rL) + 0.1 * liftL;
-        o.foreArmL = lerp(-2.0, -0.98, rL);
-        o.shrugL = 0.01 + (single ? 0.055 : 0.03) * Math.sin(pL - 0.4);
+        const pulseL = stretch * 0.05 * Math.pow(Math.max(0, Math.cos(pL - 0.45)), 6);
+        o.shrugL = (0.01 + (single ? 0.045 : 0.025) * Math.sin(pL - 0.4)) * this.tShrug;
+        this.shoulderAt(o, false);
+        this.armTo(o, false, this.ikSx + baseL + spanL * (rL - 0.5) + pulseL, 0.024 + 0.055 * tQa * liftL);
       } else {
         o.upperArmL = 0.9 + 0.06 * Math.sin(g + 0.5);
         o.foreArmL = -1.6;
-        o.shrugL = -0.05 + 0.01 * Math.sin(2 * g + 1);
+        o.shrugL = -0.07 + 0.01 * Math.sin(2 * g + 1);
       }
       // Trailing leg stumps drag behind the pelvis.
-      o.thighR = PI - 0.18 + 0.09 * Math.sin(2 * g + 0.4);
-      o.shinR = PI - 0.02 + 0.07 * Math.sin(2 * g - 0.3);
-      o.thighL = PI - 0.08 - 0.09 * Math.sin(2 * g + 0.4);
-      o.shinL = PI + 0.08 + 0.06 * Math.sin(2 * g + 1.2);
+      o.thighR = PI - 0.2 + 0.11 * Math.sin(2 * g + 0.4);
+      o.shinR = PI - 0.02 + 0.08 * Math.sin(2 * g - 0.3);
+      o.thighL = PI - 0.08 - 0.11 * Math.sin(2 * g + 0.4);
+      o.shinL = PI + 0.08 + 0.07 * Math.sin(2 * g + 1.2);
     } else {
-      o.rootY = low + 0.006 * Math.sin(t * 3.1 + this.ph2);
-      o.rootX = (single ? (hasR ? -0.016 : 0.016) : 0) + 0.008 * Math.sin(t * 2.1 + this.ph1);
-      const twist = single ? (hasR ? -1 : 1) * 0.06 : 0;
-      o.torso = 1.24 + twist + 0.03 * Math.sin(t * 2.6 + this.ph1);
-      o.neck = 0.3 + (single ? (hasR ? -0.09 : 0.09) : 0) + 0.05 * Math.sin(t * 2.8 + this.ph2);
-      o.headTilt = 0.2 + this.bias * 0.08 + 0.06 * Math.sin(t * 3.4 + this.ph3);
-      o.jaw = 0.45 + 0.15 * Math.sin(t * 4.0 + this.ph1);
+      // Planted crawl: chest low, hands braced under the shoulders, head grinding forward.
+      o.rootY = low + 0.006 * this.tHunch * Math.sin(t * 3.1 + this.ph2);
+      o.rootX = (single ? (hasR ? -0.024 : 0.024) : 0) + 0.01 * this.tSway * Math.sin(t * 2.1 + this.ph1) + this.tRoll * 0.004;
+      const twist = single ? (hasR ? -1 : 1) * 0.07 : 0;
+      const ta = tilt + twist + 0.025 * Math.sin(t * 2.6 + this.ph1) + this.tRoll * 0.02;
+      o.torso = HALF_PI - ta;
+      const headDrop = this.tHeadLift * 0.05;
+      o.neck = 0.4 + (single ? (hasR ? -0.14 : 0.14) : 0) + 0.05 * tN * Math.sin(t * 2.8 + this.ph2) - headDrop;
+      o.headTilt = 0.3 + this.bias * 0.08 + 0.06 * tN * Math.sin(t * 3.4 + this.ph3) - headDrop * 0.7;
+      o.jaw = 0.44 + 0.16 * tN * Math.sin(t * 4.0 + this.ph1 + this.tWrithe);
       if (hasR) {
-        o.upperArmR = 0.02 + 0.05 * Math.sin(t * 3.2 + this.ph1);
-        o.foreArmR = -0.98 + 0.06 * Math.sin(t * 3.6 + this.ph2);
-        o.shrugR = 0.015 + 0.015 * Math.sin(t * 3.0 + this.ph1);
+        o.shrugR = 0.01 - (single ? 0.015 : 0) + 0.015 * Math.sin(t * 3.0 + this.ph1);
+        this.shoulderAt(o, true);
+        this.armTo(
+          o,
+          true,
+          this.ikSx + baseR + spanR * 0.08 + 0.008 * Math.sin(t * 3.2 + this.ph1),
+          0.024 + 0.012 * Math.abs(Math.sin(t * 3.6 + this.ph2)),
+        );
       } else {
         o.upperArmR = 0.95;
         o.foreArmR = -1.7;
-        o.shrugR = -0.04;
+        o.shrugR = -0.06;
       }
       if (hasL) {
-        o.upperArmL = -0.42 + 0.05 * Math.sin(t * 3.4 + this.ph2);
-        o.foreArmL = -0.98 + 0.06 * Math.sin(t * 3.8 + this.ph3);
-        o.shrugL = 0.012 + 0.015 * Math.sin(t * 3.2 + this.ph2);
+        o.shrugL = 0 - (single ? 0.015 : 0) + 0.015 * Math.sin(t * 3.2 + this.ph2);
+        this.shoulderAt(o, false);
+        this.armTo(
+          o,
+          false,
+          this.ikSx + baseL + spanL * 0.08 + 0.008 * Math.sin(t * 3.4 + this.ph2),
+          0.024 + 0.012 * Math.abs(Math.sin(t * 3.8 + this.ph3)),
+        );
       } else {
         o.upperArmL = 0.9;
         o.foreArmL = -1.6;
-        o.shrugL = -0.05;
+        o.shrugL = -0.07;
       }
-      o.thighR = PI - 0.2 + 0.03 * Math.sin(t * 2.4);
-      o.shinR = PI - 0.04 + 0.02 * Math.sin(t * 2.4 + 0.5);
-      o.thighL = PI - 0.1 - 0.03 * Math.sin(t * 2.4);
-      o.shinL = PI + 0.06 + 0.02 * Math.sin(t * 2.4 + 0.9);
+      o.thighR = PI - 0.22 + 0.035 * Math.sin(t * 2.4);
+      o.shinR = PI - 0.04 + 0.025 * Math.sin(t * 2.4 + 0.5);
+      o.thighL = PI - 0.1 - 0.035 * Math.sin(t * 2.4);
+      o.shinL = PI + 0.06 + 0.025 * Math.sin(t * 2.4 + 0.9);
     }
   }
 
-  /** No arms & no legs: flat torso squirming, head/jaw flailing, minimal creep. */
+  /** No arms & no legs: flat torso squirming with side-to-side roll, flailing jaw, minimal creep. */
   private poseWrithe(mv: boolean, t: number, o: RigPose, jit: number): void {
     const P = this.proportions;
-    const low = clamp(P.pelvisY * 0.34, 0.12, 0.2);
+    const low = clamp(P.pelvisY * 0.32, 0.12, 0.19);
     const ph1 = this.ph1;
     const ph2 = this.ph2;
     const ph3 = this.ph3;
-    o.rootX = (mv ? 0.028 : 0.012) * Math.sin(t * 1.9 + ph1) + 0.012 * Math.sin(t * 4.6 + ph2) * jit;
-    o.rootY = low + 0.012 * Math.sin(t * 3.3 + ph2) + 0.006 * Math.sin(t * 7.1 + ph1) * jit;
-    o.torso = 1.4 + 0.13 * Math.sin(t * 2.7 + ph1) + 0.05 * Math.sin(t * 5.3 + ph3) * jit;
-    o.neck = 0.26 + 0.3 * Math.sin(t * 3.1 + ph2 + 1.0) + 0.08 * Math.sin(t * 7.7 + ph1) * jit;
-    o.headTilt = 0.18 + 0.28 * Math.sin(t * 2.45 + ph3) + 0.1 * Math.sin(t * 6.9 + ph2) * jit;
-    o.jaw = 0.55 + 0.36 * Math.sin(t * 4.3 + ph1 + 0.5) + 0.08 * Math.sin(t * 9.1 + ph3) * jit;
-    // Folded arm stumps grind along the ground.
-    o.upperArmR = 0.45 + 0.35 * Math.sin(t * 2.9 + ph3);
-    o.foreArmR = o.upperArmR - 1.1 - 0.2 * Math.sin(t * 3.7 + ph1);
-    o.upperArmL = 0.25 + 0.35 * Math.sin(t * 3.2 + ph2);
-    o.foreArmL = o.upperArmL - 1.0 - 0.2 * Math.sin(t * 3.9 + ph2);
-    o.thighR = PI - 0.2 + 0.15 * Math.sin(t * 3.5 + ph1);
-    o.shinR = PI + 0.05 + 0.1 * Math.sin(t * 4.1 + ph2);
-    o.thighL = PI - 0.1 - 0.15 * Math.sin(t * 3.5 + ph1);
-    o.shinL = PI + 0.1 + 0.1 * Math.sin(t * 4.4 + ph3);
-    o.shrugL = -0.02 + 0.025 * Math.sin(t * 3.3 + ph1) + 0.02 * Math.sin(t * 5.0 + ph2) * jit;
-    o.shrugR = -0.02 + 0.025 * Math.sin(t * 3.3 + ph1 + 1.3) + 0.02 * Math.sin(t * 5.0 + ph3) * jit;
+    const tw = this.tWrithe;
+    const wr = 0.8 + 0.5 * tw; // individual squirm amplitude 0.8..1.3
+    // Slow lateral roll: torso tilts one way while neck/head/jaw whip the other.
+    const roll = Math.sin(t * 1.35 + ph1 + tw * 3.1);
+    // Flattened against the ground: small sideways writhe, almost no forward creep.
+    o.rootX = (mv ? 0.024 : 0.01) * Math.sin(t * 1.9 + ph1) + 0.016 * roll + 0.012 * Math.sin(t * 4.6 + ph2) * jit + this.tRoll * 0.006;
+    o.rootY = low + 0.012 * Math.sin(t * 3.3 + ph2) + 0.006 * Math.sin(t * 7.1 + ph1) * jit + this.tHipY * 0.25;
+    o.torso = 1.46 + 0.16 * wr * Math.sin(t * 2.7 + ph1) + 0.1 * roll + 0.085 * Math.sin(t * 5.3 + ph3) * jit;
+    // Head and jaw thrash wildly from side to side, snapping at the air/ground.
+    o.neck = 0.24 + 0.42 * wr * Math.sin(t * 3.1 + ph2 + 1.0) - 0.16 * roll + 0.13 * Math.sin(t * 7.7 + ph1) * jit;
+    o.headTilt = 0.18 + 0.38 * wr * Math.sin(t * 2.45 + ph3) + 0.14 * roll + 0.15 * Math.sin(t * 6.9 + ph2) * jit;
+    o.jaw =
+      0.55 + 0.42 * wr * Math.sin(t * 4.3 + ph1 + 0.5 + tw * 1.4) - 0.18 * roll + 0.14 * Math.sin(t * 9.1 + ph3 + 0.7) * jit;
+    // Folded arm stumps and leg stumps grind along the ground.
+    o.upperArmR = 0.45 + 0.4 * Math.sin(t * 2.9 + ph3);
+    o.foreArmR = o.upperArmR - 1.1 - 0.25 * Math.sin(t * 3.7 + ph1);
+    o.upperArmL = 0.25 + 0.4 * Math.sin(t * 3.2 + ph2);
+    o.foreArmL = o.upperArmL - 1.0 - 0.25 * Math.sin(t * 3.9 + ph2);
+    o.thighR = PI - 0.2 + 0.2 * Math.sin(t * 3.5 + ph1);
+    o.shinR = PI + 0.05 + 0.14 * Math.sin(t * 4.1 + ph2);
+    o.thighL = PI - 0.1 - 0.2 * Math.sin(t * 3.5 + ph1);
+    o.shinL = PI + 0.1 + 0.14 * Math.sin(t * 4.4 + ph3);
+    o.shrugL = -0.02 + 0.03 * Math.sin(t * 3.3 + ph1) + 0.02 * Math.sin(t * 5.0 + ph2) * jit;
+    o.shrugR = -0.02 + 0.03 * Math.sin(t * 3.3 + ph1 + 1.3) + 0.02 * Math.sin(t * 5.0 + ph3) * jit;
   }
 
   /* --------------------------- drag -------------------------------- */
@@ -1586,113 +1881,121 @@ export class RigAnimator {
   private poseDrag(mv: boolean, g: number, t: number, o: RigPose, jit: number): void {
     const P = this.proportions;
     const pushR = this.legR;
-    const pushL = !pushR && this.legL;
     const hasAL = this.armL;
     const hasAR = this.armR;
     const armCount = (hasAL ? 1 : 0) + (hasAR ? 1 : 0);
     const single = armCount === 1;
     const missSign = pushR ? 1 : -1; // +1 = left leg missing, -1 = right leg missing
+    const tSt = this.tStride;
+    const tH = this.tHunch;
+    const tN = this.tNeck;
+    const tLp = this.tLimp;
+    const tAS = this.tArmSwing;
+    const gF = g + this.tFootPhase;
 
     if (mv) {
-      const hop = Math.sin(g);
+      const hop = Math.sin(gF);
       const up = Math.max(0, hop);
       const down = Math.max(0, -hop);
+      // Lopsided one-legged hop: the remaining thick leg pushes off, then tucks as the body drags.
       o.rootY =
         P.pelvisY -
-        0.045 +
-        0.05 * up -
-        0.03 * down +
+        0.05 +
+        0.055 * tLp * up -
+        0.035 * down +
         0.005 * Math.sin(2 * g + this.ph1) +
         0.004 * Math.sin(t * 11 + this.ph2) * jit;
-      o.rootX = 0.052 * Math.sin(g - 0.35) + 0.014 * Math.sin(2 * g + this.ph2) + missSign * 0.012;
-      o.torso = 0.32 + 0.15 * Math.sin(g + 0.5) + missSign * 0.06 + this.bias * 0.04;
-      o.neck = 0.2 + 0.14 * Math.sin(g - 0.8) + missSign * 0.1;
-      o.headTilt = 0.12 + 0.12 * Math.sin(g + 0.6) + missSign * 0.08;
-      o.jaw = 0.32 + 0.18 * Math.sin(2 * g + 0.5 + this.ph1);
+      o.rootX = 0.06 * this.tSway * Math.sin(g - 0.35) + 0.016 * this.tSway * Math.sin(2 * g + this.ph2) + missSign * 0.015;
+      o.torso = 0.36 + (tH - 1) * 0.12 + 0.17 * tH * Math.sin(g + 0.5) + missSign * 0.07 + this.bias * 0.05;
+      o.neck = 0.2 + this.tNeckBias + 0.14 * tN * Math.sin(g - 0.8) + missSign * 0.11;
+      o.headTilt = 0.28 + this.tNeckBias * 0.7 + 0.12 * tN * Math.sin(g + 0.6) + missSign * 0.08;
+      o.jaw = 0.34 + 0.18 * tN * Math.sin(2 * g + 0.5 + this.ph1);
 
-      // Remaining leg pushes on the hop, then tucks forward as the body drags.
+      // Remaining leg (IK): planted behind on the push, lifted and tucked forward while dragging.
+      const hipX = o.rootX + (pushR ? P.hipWidth * 0.5 : -P.hipWidth * 0.5);
+      const footX = hipX - 0.025 - 0.11 * tSt * up + 0.04 * tSt * down;
+      const footY = 0.014 + 0.07 * tSt * down;
       if (pushR) {
-        o.thighR = DOWN + 0.05 - 0.3 * hop;
-        o.shinR = o.thighR - (0.24 + 0.68 * down + 0.14 * up);
-        o.thighL = PI - 0.26 + 0.12 * Math.sin(g + 0.4);
-        o.shinL = PI - 0.04 + 0.1 * Math.sin(g + 0.9);
+        this.legTo(o, true, footX, footY);
+        o.thighL = PI - 0.3 + 0.14 * Math.sin(g + 0.4);
+        o.shinL = PI - 0.04 + 0.12 * Math.sin(g + 0.9);
       } else {
-        o.thighL = DOWN + 0.05 - 0.3 * hop;
-        o.shinL = o.thighL - (0.24 + 0.68 * down + 0.14 * up);
-        o.thighR = PI - 0.26 + 0.12 * Math.sin(g + 0.4);
-        o.shinR = PI - 0.04 + 0.1 * Math.sin(g + 0.9);
+        this.legTo(o, false, footX, footY);
+        o.thighR = PI - 0.3 + 0.14 * Math.sin(g + 0.4);
+        o.shinR = PI - 0.04 + 0.12 * Math.sin(g + 0.9);
       }
 
-      // Arms claw forward and rake back, alternating with the hop.
+      // Arms claw forward then rake back, alternating with the hop (bracing forward at chest height).
       const pR = g + 0.25;
       const pL = g + PI + 0.25;
       if (hasAR) {
         const claw = 0.5 + 0.5 * Math.cos(pR);
-        o.upperArmR = lerp(-1.25, -0.35, claw);
-        o.foreArmR = lerp(-1.95, -0.1, claw);
-        o.shrugR = 0.01 + (single ? 0.06 : 0.03) * Math.sin(pR + 0.6);
+        o.upperArmR = lerp(-1.4, -0.55, claw);
+        o.foreArmR = lerp(-2.1, 0.02, claw);
+        o.shrugR = 0.01 + (single ? 0.07 : 0.035) * Math.sin(pR + 0.6) + 0.03 * claw;
       } else {
         o.upperArmR = 0.85;
         o.foreArmR = -1.75;
-        o.shrugR = -0.05 + 0.012 * Math.sin(g);
+        o.shrugR = -0.06 + 0.012 * Math.sin(g);
       }
       if (hasAL) {
         const claw = 0.5 + 0.5 * Math.cos(pL);
-        o.upperArmL = lerp(-1.35, -0.45, claw);
-        o.foreArmL = lerp(-2.0, -0.15, claw);
-        o.shrugL = 0.01 + (single ? 0.06 : 0.03) * Math.sin(pL + 0.6);
+        o.upperArmL = lerp(-1.5, -0.65, claw);
+        o.foreArmL = lerp(-2.15, -0.02, claw);
+        o.shrugL = 0.01 + (single ? 0.07 : 0.035) * Math.sin(pL + 0.6) + 0.03 * claw;
       } else {
         o.upperArmL = 0.8;
         o.foreArmL = -1.65;
-        o.shrugL = -0.05 + 0.012 * Math.sin(g + 0.8);
+        o.shrugL = -0.06 + 0.012 * Math.sin(g + 0.8);
       }
       if (single) {
         const sgn = hasAR ? 1 : -1;
-        o.torso += sgn * 0.08 * Math.sin(g + 0.3);
-        o.neck += sgn * 0.05 * Math.sin(g + 0.9);
-        if (hasAR) o.shrugR += sgn * 0.022 * Math.sin(g + 0.3);
+        o.rootX += sgn * 0.016;
+        o.torso += sgn * 0.1 * tAS * Math.sin(g + 0.3);
+        o.neck += sgn * 0.07 * Math.sin(g + 0.9);
+        if (hasAR) o.shrugR += sgn * 0.03 * Math.sin(g + 0.3);
+        else o.shrugL += sgn * 0.03 * Math.sin(g + 0.3);
       }
     } else {
-      o.rootY = P.pelvisY - 0.05 + 0.007 * Math.sin(t * 2.4 + this.ph1);
-      o.rootX = missSign * 0.012 + 0.012 * Math.sin(t * 1.9 + this.ph2);
-      o.torso = 0.26 + missSign * 0.08 + this.bias * 0.05 + 0.04 * Math.sin(t * 2.0 + this.ph1);
-      o.neck = 0.2 + missSign * 0.08 + 0.05 * Math.sin(t * 1.7 + this.ph2);
-      o.headTilt = 0.12 + missSign * 0.05 + 0.05 * Math.sin(t * 2.1 + this.ph3);
-      o.jaw = 0.35 + 0.1 * Math.sin(t * 3.3 + this.ph1);
+      o.rootY = P.pelvisY - 0.055 + 0.008 * tH * Math.sin(t * 2.4 + this.ph1);
+      o.rootX = missSign * 0.018 + 0.012 * this.tSway * Math.sin(t * 1.9 + this.ph2);
+      o.torso = 0.3 + (tH - 1) * 0.12 + missSign * 0.09 + this.bias * 0.05 + 0.045 * tH * Math.sin(t * 2.0 + this.ph1);
+      o.neck = 0.22 + this.tNeckBias + missSign * 0.1 + 0.06 * tN * Math.sin(t * 1.7 + this.ph2);
+      o.headTilt = 0.28 + this.tNeckBias * 0.7 + missSign * 0.06 + 0.06 * tN * Math.sin(t * 2.1 + this.ph3);
+      o.jaw = 0.38 + 0.12 * tN * Math.sin(t * 3.3 + this.ph1);
+      const hipX = o.rootX + (pushR ? P.hipWidth * 0.5 : -P.hipWidth * 0.5);
       if (pushR) {
-        o.thighR = DOWN + 0.12;
-        o.shinR = o.thighR - 0.4;
-        o.thighL = PI - 0.28 + 0.04 * Math.sin(t * 2.2);
+        this.legTo(o, true, hipX + 0.01, 0.012);
+        o.thighL = PI - 0.3 + 0.04 * Math.sin(t * 2.2);
         o.shinL = PI - 0.06 + 0.04 * Math.sin(t * 2.2 + 0.5);
       } else {
-        o.thighL = DOWN + 0.12;
-        o.shinL = o.thighL - 0.4;
-        o.thighR = PI - 0.28 + 0.04 * Math.sin(t * 2.2);
+        this.legTo(o, false, hipX - 0.01, 0.012);
+        o.thighR = PI - 0.3 + 0.04 * Math.sin(t * 2.2);
         o.shinR = PI - 0.06 + 0.04 * Math.sin(t * 2.2 + 0.5);
       }
       if (hasAR) {
-        o.upperArmR = -0.35 + 0.09 * Math.sin(t * 3.0 + this.ph2);
-        o.foreArmR = -0.1 + 0.11 * Math.sin(t * 3.4 + this.ph3);
-        o.shrugR = 0.015 + 0.02 * Math.sin(t * 2.8 + this.ph1);
+        o.upperArmR = -0.55 + 0.09 * tAS * Math.sin(t * 3.0 + this.ph2);
+        o.foreArmR = 0.02 + 0.11 * tAS * Math.sin(t * 3.4 + this.ph3);
+        o.shrugR = 0.02 + 0.02 * Math.sin(t * 2.8 + this.ph1);
       } else {
         o.upperArmR = 0.85;
         o.foreArmR = -1.75;
-        o.shrugR = -0.05;
+        o.shrugR = -0.06;
       }
       if (hasAL) {
-        o.upperArmL = -0.45 + 0.09 * Math.sin(t * 3.2 + this.ph3);
-        o.foreArmL = -0.15 + 0.11 * Math.sin(t * 3.6 + this.ph1);
-        o.shrugL = 0.012 + 0.02 * Math.sin(t * 2.9 + this.ph2);
+        o.upperArmL = -0.65 + 0.09 * tAS * Math.sin(t * 3.2 + this.ph3);
+        o.foreArmL = -0.02 + 0.11 * tAS * Math.sin(t * 3.6 + this.ph1);
+        o.shrugL = 0.018 + 0.02 * Math.sin(t * 2.9 + this.ph2);
       } else {
         o.upperArmL = 0.8;
         o.foreArmL = -1.65;
-        o.shrugL = -0.05;
+        o.shrugL = -0.06;
       }
       if (single) {
         const sgn = hasAR ? 1 : -1;
-        o.rootX += sgn * 0.01;
-        o.torso += sgn * 0.05;
-        o.neck += sgn * 0.04;
+        o.rootX += sgn * 0.014;
+        o.torso += sgn * 0.06;
+        o.neck += sgn * 0.05;
       }
     }
   }
@@ -1703,100 +2006,100 @@ export class RigAnimator {
   private poseStunned(loco: Locomotion, t: number, o: RigPose): void {
     const P = this.proportions;
     const giant = this.kind === 'colossus';
-    const twist = (this.bias * 0.5 + 0.5 * Math.sin(this.ph2)) * 0.14;
+    const twist = (this.bias * 0.5 + 0.5 * Math.sin(this.ph2)) * 0.18;
     const flip = Math.sin(this.ph1 * 1.7 + 0.6) >= 0;
 
     if (loco === 'crawl') {
-      o.rootY = clamp(P.pelvisY * 0.36, 0.12, 0.22) + 0.012;
-      o.rootX = 0.018 * Math.sin(this.ph3);
-      o.torso = 1.3 + twist;
-      o.neck = -0.34 + 0.22 * Math.sin(this.ph1 + 0.4);
-    } else if (loco === 'quad') {
-      o.rootY = P.pelvisY * (giant ? 0.74 : 0.8) + 0.015;
+      o.rootY = clamp(P.pelvisY * 0.4, 0.14, 0.2) + 0.012;
       o.rootX = 0.02 * Math.sin(this.ph3);
-      o.torso = 1.12 + twist * 0.8;
-      o.neck = -0.26 + 0.24 * Math.sin(this.ph1 + 0.4);
+      o.torso = 1.42 + twist;
+      o.neck = -0.4 + 0.26 * Math.sin(this.ph1 + 0.4);
+    } else if (loco === 'quad') {
+      o.rootY = P.pelvisY * (giant ? 0.72 : 0.78) + 0.015;
+      o.rootX = 0.022 * Math.sin(this.ph3);
+      o.torso = 1.48 + twist * 0.8;
+      o.neck = -0.34 + 0.26 * Math.sin(this.ph1 + 0.4);
     } else {
       const drag = loco === 'drag';
-      o.rootY = P.pelvisY * (drag ? 0.86 : 0.92) - 0.01;
-      o.rootX = 0.02 * Math.sin(this.ph3) + (drag ? (this.legR ? 0.02 : -0.02) : 0);
-      o.torso = -0.16 + twist + (drag ? (this.legR ? 0.08 : -0.08) : 0);
-      o.neck = 0.1 + 0.32 * Math.sin(this.ph1 + 0.4);
+      o.rootY = P.pelvisY * (drag ? 0.86 : 0.93) - 0.012;
+      o.rootX = 0.022 * Math.sin(this.ph3) + (drag ? (this.legR ? 0.024 : -0.024) : 0);
+      o.torso = -0.24 + twist + (drag ? (this.legR ? 0.1 : -0.1) : 0);
+      o.neck = 0.12 + 0.38 * Math.sin(this.ph1 + 0.4);
     }
-    o.headTilt = 0.22 + 0.24 * Math.sin(this.ph2 + 1.0);
-    o.jaw = clamp(0.84 + 0.12 * Math.sin(this.ph3), 0, 1);
+    o.headTilt = 0.26 + 0.28 * Math.sin(this.ph2 + 1.0);
+    o.jaw = clamp(0.88 + 0.1 * Math.sin(this.ph3), 0, 1);
 
     // One arm wrenched up over the head, the other folded backward behind the back.
-    const upU = 1.1 + 0.18 * Math.sin(this.ph2);
-    const upF = 2.22 + 0.2 * Math.sin(this.ph3);
-    const bkU = 2.62 + 0.22 * Math.sin(this.ph1);
-    const bkF = -2.42 + 0.26 * Math.sin(this.ph2 + 0.8);
+    const upU = 1.22 + 0.2 * Math.sin(this.ph2);
+    const upF = 2.38 + 0.22 * Math.sin(this.ph3);
+    const bkU = 2.74 + 0.22 * Math.sin(this.ph1);
+    const bkF = -2.55 + 0.28 * Math.sin(this.ph2 + 0.8);
     if (flip) {
       o.upperArmR = bkU;
       o.foreArmR = bkF;
       o.upperArmL = upU + 0.08;
       o.foreArmL = upF - 0.06;
       o.shrugR = 0.02 + 0.02 * Math.sin(this.ph1);
-      o.shrugL = 0.075 + 0.02 * Math.sin(this.ph2);
+      o.shrugL = 0.085 + 0.02 * Math.sin(this.ph2);
     } else {
       o.upperArmR = upU;
       o.foreArmR = upF;
       o.upperArmL = bkU;
       o.foreArmL = bkF;
-      o.shrugR = 0.075 + 0.02 * Math.sin(this.ph1);
+      o.shrugR = 0.085 + 0.02 * Math.sin(this.ph1);
       o.shrugL = 0.02 + 0.02 * Math.sin(this.ph2);
     }
 
     if (loco === 'crawl') {
-      o.thighR = PI - 0.16 + 0.1 * Math.sin(this.ph1);
-      o.shinR = PI + 0.06 + 0.08 * Math.sin(this.ph2);
-      o.thighL = PI - 0.06 - 0.1 * Math.sin(this.ph1);
-      o.shinL = PI + 0.12 + 0.08 * Math.sin(this.ph3);
+      o.thighR = PI - 0.18 + 0.11 * Math.sin(this.ph1);
+      o.shinR = PI + 0.06 + 0.09 * Math.sin(this.ph2);
+      o.thighL = PI - 0.08 - 0.11 * Math.sin(this.ph1);
+      o.shinL = PI + 0.12 + 0.09 * Math.sin(this.ph3);
     } else if (loco === 'quad') {
-      o.thighR = DOWN + 0.18 + 0.05 * Math.sin(this.ph1);
-      o.shinR = o.thighR - 1.1;
-      o.thighL = DOWN - 0.05 + 0.05 * Math.sin(this.ph2);
-      o.shinL = o.thighL - 0.85;
+      o.thighR = DOWN + 0.26 + 0.05 * Math.sin(this.ph1);
+      o.shinR = o.thighR - 1.25;
+      o.thighL = DOWN + 0.05 + 0.05 * Math.sin(this.ph2);
+      o.shinL = o.thighL - 1.0;
     } else if (loco === 'drag') {
       if (this.legR && this.legL) {
         o.thighR = DOWN + 0.12;
-        o.shinR = o.thighR - 0.44;
-        o.thighL = DOWN + 0.4;
-        o.shinL = DOWN - 0.36;
+        o.shinR = o.thighR - 0.46;
+        o.thighL = DOWN + 0.46;
+        o.shinL = DOWN - 0.4;
       } else if (this.legR) {
         o.thighR = DOWN + 0.12;
-        o.shinR = o.thighR - 0.44;
-        o.thighL = PI - 0.24;
+        o.shinR = o.thighR - 0.46;
+        o.thighL = PI - 0.28;
         o.shinL = PI - 0.04;
       } else {
         o.thighL = DOWN + 0.12;
-        o.shinL = o.thighL - 0.44;
-        o.thighR = PI - 0.24;
+        o.shinL = o.thighL - 0.46;
+        o.thighR = PI - 0.28;
         o.shinR = PI - 0.04;
       }
     } else if (this.legR && this.legL) {
-      // One leg hooked/crossed over the other.
+      // One leg hooked high across the other, knee locked over the shin.
       const crossR = Math.sin(this.ph1 * 1.3 + 0.2) >= 0;
       if (crossR) {
         o.thighR = DOWN + 0.02;
-        o.shinR = o.thighR - 0.26;
-        o.thighL = DOWN + 0.44;
-        o.shinL = DOWN - 0.4;
+        o.shinR = o.thighR - 0.3;
+        o.thighL = DOWN + 0.5;
+        o.shinL = DOWN - 0.44;
       } else {
         o.thighL = DOWN + 0.02;
-        o.shinL = o.thighL - 0.26;
-        o.thighR = DOWN + 0.44;
-        o.shinR = DOWN - 0.4;
+        o.shinL = o.thighL - 0.3;
+        o.thighR = DOWN + 0.5;
+        o.shinR = DOWN - 0.44;
       }
     } else if (this.legR) {
       o.thighR = DOWN + 0.1;
-      o.shinR = o.thighR - 0.34;
-      o.thighL = PI - 0.24;
+      o.shinR = o.thighR - 0.36;
+      o.thighL = PI - 0.28;
       o.shinL = PI - 0.04;
     } else if (this.legL) {
       o.thighL = DOWN + 0.1;
-      o.shinL = o.thighL - 0.34;
-      o.thighR = PI - 0.24;
+      o.shinL = o.thighL - 0.36;
+      o.thighR = PI - 0.28;
       o.shinR = PI - 0.04;
     } else {
       o.thighR = PI - 0.2;
@@ -1823,79 +2126,81 @@ export class RigAnimator {
   /** Scream pose: back arched, neck thrown back, jaw fully dislocated, arms flung back. */
   private poseScream(loco: Locomotion, t: number, _jit: number, o: RigPose): void {
     const P = this.proportions;
-    const shake = (this.reducedMotion ? 0.004 : 0.014) * this.inten;
+    const shake = (this.reducedMotion ? 0.004 : 0.018) * this.inten;
     const sh1 = Math.sin(t * 39 + this.ph1);
     const sh2 = Math.sin(t * 45 + this.ph2);
     const sh3 = Math.sin(t * 51 + this.ph3);
     const amp = this.reducedMotion ? 1 : 2.5;
 
     if (loco === 'crawl') {
-      const low = clamp(P.pelvisY * 0.36, 0.12, 0.22);
-      o.rootX = -0.02 + 0.01 * Math.sin(t * 2.2 + this.ph1);
+      const low = clamp(P.pelvisY * 0.4, 0.14, 0.2);
+      o.rootX = -0.025 + 0.012 * Math.sin(t * 2.2 + this.ph1);
       o.rootY = low + 0.012 + 0.004 * sh2 * amp;
-      o.torso = 0.94 + 0.035 * Math.sin(t * 2.5 + this.ph1) + shake * 0.6 * sh1;
-      o.neck = -0.62 + 0.05 * Math.sin(t * 2.9 + this.ph2) + shake * sh2;
-      o.headTilt = -0.26 + 0.05 * Math.sin(t * 3.3 + this.ph3);
+      // Chest reared up off the floor, head wrenched back, arms flung wide behind.
+      o.torso = 0.84 + 0.04 * Math.sin(t * 2.5 + this.ph1) + shake * 0.6 * sh1;
+      o.neck = -0.72 + 0.06 * Math.sin(t * 2.9 + this.ph2) + shake * sh2;
+      o.headTilt = -0.34 + 0.06 * Math.sin(t * 3.3 + this.ph3);
       o.jaw = 1;
-      o.upperArmR = 2.86 + 0.06 * Math.sin(t * 3.1 + this.ph2) + shake * sh1;
-      o.foreArmR = 2.92 + 0.06 * Math.sin(t * 3.5 + this.ph3);
-      o.upperArmL = -2.92 + 0.06 * Math.sin(t * 3.0 + this.ph1);
-      o.foreArmL = -2.84 + 0.06 * Math.sin(t * 3.4 + this.ph2);
-      o.shrugR = 0.07 + 0.015 * sh2;
-      o.shrugL = 0.06 + 0.015 * sh3;
-      o.thighR = PI - 0.2;
-      o.shinR = PI;
+      o.upperArmR = 2.95 + 0.07 * Math.sin(t * 3.1 + this.ph2) + shake * sh1;
+      o.foreArmR = 3.02 + 0.07 * Math.sin(t * 3.5 + this.ph3);
+      o.upperArmL = -3.05 + 0.07 * Math.sin(t * 3.0 + this.ph1);
+      o.foreArmL = -2.86 + 0.07 * Math.sin(t * 3.4 + this.ph2);
+      o.shrugR = 0.09 + 0.018 * sh2;
+      o.shrugL = 0.08 + 0.018 * sh3;
+      o.thighR = PI - 0.24;
+      o.shinR = PI - 0.02;
       o.thighL = PI - 0.05;
       o.shinL = PI + 0.08;
     } else if (loco === 'quad') {
-      // Front half rears up while the hind legs stay braced.
-      o.rootX = -0.045 + 0.015 * Math.sin(t * 2.7 + this.ph2);
-      o.rootY = P.pelvisY * 0.8 + 0.018 + 0.005 * sh1 * amp;
-      o.torso = 0.6 + 0.05 * Math.sin(t * 2.6 + this.ph1) + shake * sh2;
-      o.neck = -0.56 + 0.07 * Math.sin(t * 3.2 + this.ph2) + shake * sh3;
-      o.headTilt = -0.28 + 0.06 * Math.sin(t * 3.6 + this.ph1);
+      // Front half rears high while the hind legs stay braced and arms are flung back like wings.
+      o.rootX = -0.055 + 0.018 * Math.sin(t * 2.7 + this.ph2);
+      o.rootY = P.pelvisY * 0.86 + 0.02 + 0.006 * sh1 * amp;
+      o.torso = 0.46 + 0.06 * Math.sin(t * 2.6 + this.ph1) + shake * sh2;
+      o.neck = -0.68 + 0.08 * Math.sin(t * 3.2 + this.ph2) + shake * sh3;
+      o.headTilt = -0.34 + 0.07 * Math.sin(t * 3.6 + this.ph1);
       o.jaw = 1;
-      o.upperArmR = 2.32 + 0.1 * Math.sin(t * 2.9 + this.ph2) + shake * sh1;
-      o.foreArmR = 2.82 + 0.09 * Math.sin(t * 3.2 + this.ph3);
-      o.upperArmL = 2.78 + 0.1 * Math.sin(t * 3.0 + this.ph1);
-      o.foreArmL = 2.18 + 0.1 * Math.sin(t * 3.4 + this.ph2);
-      o.shrugR = 0.085 + 0.015 * sh2;
-      o.shrugL = 0.075 + 0.015 * sh3;
-      o.thighR = DOWN - 0.18 + 0.03 * Math.sin(t * 4 + this.ph1);
-      o.shinR = o.thighR - 0.36;
-      o.thighL = DOWN + 0.22 - 0.03 * Math.sin(t * 4 + this.ph2);
-      o.shinL = o.thighL - 0.66;
+      o.upperArmR = 2.2 + 0.12 * Math.sin(t * 2.9 + this.ph2) + shake * sh1;
+      o.foreArmR = 2.98 + 0.1 * Math.sin(t * 3.2 + this.ph3);
+      o.upperArmL = 2.96 + 0.12 * Math.sin(t * 3.0 + this.ph1);
+      o.foreArmL = 1.96 + 0.12 * Math.sin(t * 3.4 + this.ph2);
+      o.shrugR = 0.1 + 0.018 * sh2;
+      o.shrugL = 0.09 + 0.018 * sh3;
+      o.thighR = DOWN - 0.22 + 0.03 * Math.sin(t * 4 + this.ph1);
+      o.shinR = o.thighR - 0.38;
+      o.thighL = DOWN + 0.26 - 0.03 * Math.sin(t * 4 + this.ph2);
+      o.shinL = o.thighL - 0.7;
     } else {
       const drag = loco === 'drag';
-      o.rootX = -0.04 + 0.012 * Math.sin(t * 2.9 + this.ph2);
-      o.rootY = P.pelvisY + 0.02 + 0.006 * sh1 * amp + (drag ? -0.07 : 0);
-      o.torso = -0.42 - 0.07 * this.bias + 0.045 * Math.sin(t * 3.0 + this.ph1) + shake * sh1;
-      o.neck = -0.6 + 0.06 * Math.sin(t * 3.5 + this.ph2) + shake * 1.2 * sh2;
-      o.headTilt = -0.28 + 0.05 * Math.sin(t * 3.8 + this.ph3);
+      o.rootX = -0.055 + 0.014 * Math.sin(t * 2.9 + this.ph2);
+      o.rootY = P.pelvisY + 0.028 + 0.007 * sh1 * amp + (drag ? -0.085 : 0);
+      // Back broken backward, long neck thrown back, arms flung wide behind the body.
+      o.torso = -0.54 - 0.09 * this.bias + 0.05 * Math.sin(t * 3.0 + this.ph1) + shake * sh1;
+      o.neck = -0.74 + 0.07 * Math.sin(t * 3.5 + this.ph2) + shake * 1.2 * sh2;
+      o.headTilt = -0.36 + 0.06 * Math.sin(t * 3.8 + this.ph3);
       o.jaw = 1;
-      o.upperArmR = 2.52 + 0.09 * Math.sin(t * 3.0 + this.ph2) + shake * sh1;
-      o.foreArmR = 2.92 + 0.08 * Math.sin(t * 3.3 + this.ph3);
-      o.upperArmL = -2.92 + 0.09 * Math.sin(t * 2.8 + this.ph1);
-      o.foreArmL = -2.62 + 0.08 * Math.sin(t * 3.1 + this.ph2);
-      o.shrugR = 0.09 + 0.015 * sh2;
-      o.shrugL = 0.065 + 0.015 * sh3;
+      o.upperArmR = 2.68 + 0.11 * Math.sin(t * 3.0 + this.ph2) + shake * sh1;
+      o.foreArmR = 3.0 + 0.09 * Math.sin(t * 3.3 + this.ph3);
+      o.upperArmL = -3.08 + 0.11 * Math.sin(t * 2.8 + this.ph1);
+      o.foreArmL = -2.76 + 0.09 * Math.sin(t * 3.1 + this.ph2);
+      o.shrugR = 0.12 + 0.018 * sh2;
+      o.shrugL = 0.09 + 0.018 * sh3;
       if (drag) {
         if (this.legR) {
           o.thighR = DOWN + 0.14;
           o.shinR = o.thighR - 0.42;
-          o.thighL = PI - 0.26;
+          o.thighL = PI - 0.3;
           o.shinL = PI - 0.04;
         } else {
           o.thighL = DOWN + 0.14;
           o.shinL = o.thighL - 0.42;
-          o.thighR = PI - 0.26;
+          o.thighR = PI - 0.3;
           o.shinR = PI - 0.04;
         }
       } else {
-        o.thighR = DOWN + 0.12;
-        o.shinR = DOWN - 0.14;
-        o.thighL = DOWN - 0.14;
-        o.shinL = DOWN - 0.34;
+        o.thighR = DOWN + 0.14;
+        o.shinR = DOWN - 0.18;
+        o.thighL = DOWN - 0.18;
+        o.shinL = DOWN - 0.36;
       }
     }
   }
@@ -1903,9 +2208,10 @@ export class RigAnimator {
   /** Barricade assault overlay applied to the current (idle) locomotion base. */
   private applyAttack(plan: RigPlan, t: number, o: RigPose): void {
     const c = clamp(this.attackCycle, 0, 1);
+    // Wind-up 0..0.36, snap strike 0.36..0.58, held impact/grind 0.58..0.92, recover 0.92..1.
     const cWind = 0.36;
-    const cHit = 0.54;
-    const cHold = 0.78;
+    const cHit = 0.58;
+    const cHold = 0.92;
     const wind = c < cWind ? 1 - Math.pow(1 - c / cWind, 3) : c < cHit ? 1 - smooth01((c - cWind) / (cHit - cWind)) : 0;
     const strike =
       c < cWind ? 0 : c < cHit ? smooth01((c - cWind) / (cHit - cWind)) : c < cHold ? 1 : 1 - smooth01((c - cHold) / (1 - cHold));
@@ -1919,97 +2225,133 @@ export class RigAnimator {
 
     if (wind <= 0 && strike <= 0 && grind <= 0) return;
 
+    // A low quadruped / crawler is already pitched down with hands braced on the floor:
+    // keep the same dramatic head/neck/arm swing but scale torso/hip travel so the body
+    // rocks over its planted limbs instead of diving through the ground.
+    const lowBase = this.modeLoco === 'quad' || this.modeLoco === 'crawl';
+    const tScale = lowBase ? 0.2 : 1;
+    const yScale = lowBase ? 0.3 : 1;
+    const baseRootX = o.rootX;
+
     if (style === 'forehead') {
-      // Rear back on the haunches, then slam forehead/teeth down-forward.
-      o.torso += -0.34 * wind + 0.58 * strike;
-      o.neck += -0.4 * wind + 0.6 * strike;
-      o.headTilt += -0.3 * wind + 0.5 * strike;
-      o.jaw = lerp(lerp(o.jaw, 0.85, wind), 0.22, strike);
-      o.rootX += -0.055 * wind + 0.155 * strike;
-      o.rootY += 0.035 * wind - 0.055 * strike;
-      o.upperArmR += -0.35 * wind - 0.3 * strike;
-      o.foreArmR += -0.2 * wind - 0.15 * strike;
-      o.upperArmL += -0.3 * wind - 0.35 * strike;
-      o.foreArmL += -0.15 * wind - 0.2 * strike;
-      o.shrugR += 0.04 * wind + 0.05 * strike;
-      o.shrugL += 0.03 * wind + 0.04 * strike;
+      // Rear far back on the haunches, then slam forehead/teeth down-forward.
+      o.torso += (-0.5 * wind + 0.85 * strike) * tScale;
+      o.neck += -0.55 * wind + 0.9 * strike;
+      o.headTilt += -0.42 * wind + 0.72 * strike;
+      o.jaw = lerp(lerp(o.jaw, 0.9, wind), 0.18, strike);
+      o.rootX += -0.08 * wind + 0.24 * strike;
+      o.rootY += (0.05 * wind - 0.07 * strike) * yScale;
+      o.upperArmR += -0.45 * wind - 0.45 * strike;
+      o.foreArmR += -0.3 * wind - 0.25 * strike;
+      o.upperArmL += -0.4 * wind - 0.5 * strike;
+      o.foreArmL += -0.25 * wind - 0.3 * strike;
+      o.shrugR += 0.05 * wind + 0.07 * strike;
+      o.shrugL += 0.04 * wind + 0.06 * strike;
     } else if (style === 'bite') {
-      // Gape, lunge the head forward, snap shut.
-      o.torso += -0.16 * wind + 0.3 * strike;
-      o.neck += -0.26 * wind + 0.5 * strike;
-      o.headTilt += -0.18 * wind + 0.22 * strike;
-      o.jaw = lerp(lerp(o.jaw, 0.97, wind), 0.06, strike);
-      o.rootX += -0.035 * wind + 0.135 * strike;
-      o.rootY += 0.02 * wind - 0.03 * strike;
-      o.upperArmR += -0.22 * wind - 0.25 * strike;
-      o.upperArmL += -0.2 * wind - 0.3 * strike;
-      o.foreArmR += -0.1 * wind - 0.12 * strike;
-      o.foreArmL += -0.1 * wind - 0.12 * strike;
-      o.shrugR += 0.03 * wind + 0.03 * strike;
-      o.shrugL += 0.025 * wind + 0.03 * strike;
+      // Gape wide, lunge the whole head forward, snap shut on the barricade.
+      o.torso += (-0.24 * wind + 0.44 * strike) * tScale;
+      o.neck += -0.38 * wind + 0.72 * strike;
+      o.headTilt += -0.24 * wind + 0.32 * strike;
+      o.jaw = lerp(lerp(o.jaw, 0.99, wind), 0.04, strike);
+      o.rootX += -0.055 * wind + 0.19 * strike;
+      o.rootY += (0.03 * wind - 0.045 * strike) * yScale;
+      o.upperArmR += -0.32 * wind - 0.38 * strike;
+      o.upperArmL += -0.3 * wind - 0.45 * strike;
+      o.foreArmR += -0.14 * wind - 0.18 * strike;
+      o.foreArmL += -0.14 * wind - 0.18 * strike;
+      o.shrugR += 0.04 * wind + 0.045 * strike;
+      o.shrugL += 0.035 * wind + 0.045 * strike;
     } else if (style === 'elbow') {
-      // Hoist the swollen arm overhead, then drive the elbow spike downward.
+      // Hoist the swollen arm high overhead, then drive the elbow spike down-forward.
       // If the brute lost its huge right arm, the remaining left arm takes over.
       const useLeftArm = !this.armR && this.armL;
-      o.torso += -0.26 * wind + 0.44 * strike;
-      o.neck += -0.12 * wind + 0.28 * strike;
-      o.headTilt += -0.05 * wind + 0.18 * strike;
-      o.jaw = lerp(lerp(o.jaw, 0.7, wind), 0.35, strike);
-      o.rootX += -0.04 * wind + 0.15 * strike;
-      o.rootY += 0.04 * wind - 0.06 * strike;
+      o.torso += (-0.38 * wind + 0.64 * strike) * tScale;
+      o.neck += -0.2 * wind + 0.42 * strike;
+      o.headTilt += -0.08 * wind + 0.26 * strike;
+      o.jaw = lerp(lerp(o.jaw, 0.75, wind), 0.3, strike);
+      o.rootX += -0.065 * wind + 0.215 * strike;
+      o.rootY += (0.055 * wind - 0.075 * strike) * yScale;
       if (useLeftArm) {
-        o.upperArmL = lerp(lerp(o.upperArmL, 2.02, wind), -0.72, strike);
-        o.foreArmL = lerp(lerp(o.foreArmL, 2.72, wind), -1.82, strike);
-        o.shrugL += 0.09 * wind - 0.02 * strike;
-        o.upperArmR += -0.3 * wind + 0.35 * strike;
-        o.foreArmR += -0.1 * wind + 0.25 * strike;
-        o.shrugR += -0.03 * wind + 0.02 * strike;
+        o.upperArmL = lerp(lerp(o.upperArmL, 2.28, wind), -1.0, strike);
+        o.foreArmL = lerp(lerp(o.foreArmL, 2.96, wind), -2.0, strike);
+        o.shrugL += 0.11 * wind - 0.03 * strike;
+        o.upperArmR += -0.36 * wind + 0.42 * strike;
+        o.foreArmR += -0.12 * wind + 0.3 * strike;
+        o.shrugR += -0.035 * wind + 0.025 * strike;
       } else {
-        o.upperArmR = lerp(lerp(o.upperArmR, 2.02, wind), -0.72, strike);
-        o.foreArmR = lerp(lerp(o.foreArmR, 2.72, wind), -1.82, strike);
-        o.upperArmL += -0.3 * wind + 0.35 * strike;
-        o.foreArmL += -0.1 * wind + 0.25 * strike;
-        o.shrugR += 0.09 * wind - 0.02 * strike;
-        o.shrugL += -0.03 * wind + 0.02 * strike;
+        o.upperArmR = lerp(lerp(o.upperArmR, 2.28, wind), -1.0, strike);
+        o.foreArmR = lerp(lerp(o.foreArmR, 2.96, wind), -2.0, strike);
+        o.upperArmL += -0.36 * wind + 0.42 * strike;
+        o.foreArmL += -0.12 * wind + 0.3 * strike;
+        o.shrugR += 0.11 * wind - 0.03 * strike;
+        o.shrugL += -0.035 * wind + 0.025 * strike;
       }
     } else if (style === 'jaw') {
-      // Unhinge the jaw, whip the long neck forward, clamp down.
-      o.torso += -0.24 * wind + 0.34 * strike;
-      o.neck += -0.5 * wind + 0.95 * strike;
-      o.headTilt += -0.24 * wind + 0.32 * strike;
-      o.jaw = lerp(lerp(o.jaw, 1, wind), 0.1, strike);
-      o.rootX += -0.05 * wind + 0.12 * strike;
-      o.rootY += 0.025 * wind - 0.035 * strike;
-      o.upperArmR += 0.3 * wind - 0.55 * strike;
-      o.foreArmR += 0.2 * wind - 0.25 * strike;
-      o.upperArmL += 0.28 * wind - 0.5 * strike;
-      o.foreArmL += 0.18 * wind - 0.2 * strike;
-      o.shrugR += 0.05 * wind - 0.02 * strike;
-      o.shrugL += 0.045 * wind - 0.02 * strike;
+      // Unhinge the jaw, whip the long neck forward, clamp down hard.
+      o.torso += (-0.34 * wind + 0.48 * strike) * tScale;
+      o.neck += -0.72 * wind + 1.28 * strike;
+      o.headTilt += -0.32 * wind + 0.42 * strike;
+      o.jaw = lerp(lerp(o.jaw, 1, wind), 0.06, strike);
+      o.rootX += -0.075 * wind + 0.175 * strike;
+      o.rootY += (0.035 * wind - 0.05 * strike) * yScale;
+      o.upperArmR += 0.38 * wind - 0.68 * strike;
+      o.foreArmR += 0.26 * wind - 0.32 * strike;
+      o.upperArmL += 0.36 * wind - 0.62 * strike;
+      o.foreArmL += 0.24 * wind - 0.26 * strike;
+      o.shrugR += 0.065 * wind - 0.03 * strike;
+      o.shrugL += 0.06 * wind - 0.03 * strike;
     } else {
-      // slam: both arms overhead, then crushed straight down.
-      o.torso += -0.3 * wind + 0.56 * strike;
-      o.neck += -0.22 * wind + 0.36 * strike;
-      o.headTilt += -0.1 * wind + 0.22 * strike;
-      o.jaw = lerp(lerp(o.jaw, 0.8, wind), 0.4, strike);
-      o.rootX += -0.055 * wind + 0.165 * strike;
-      o.rootY += 0.06 * wind - 0.075 * strike;
-      o.upperArmL = lerp(lerp(o.upperArmL, 2.08, wind), -0.95, strike);
-      o.foreArmL = lerp(lerp(o.foreArmL, 2.46, wind), -1.25, strike);
-      o.upperArmR = lerp(lerp(o.upperArmR, 1.92, wind), -0.82, strike);
-      o.foreArmR = lerp(lerp(o.foreArmR, 2.3, wind), -1.18, strike);
-      o.shrugL += 0.09 * wind - 0.04 * strike;
-      o.shrugR += 0.09 * wind - 0.04 * strike;
+      // slam: both arms hoisted overhead, then crushed straight down with the whole body.
+      o.torso += (-0.42 * wind + 0.8 * strike) * tScale;
+      o.neck += -0.3 * wind + 0.5 * strike;
+      o.headTilt += -0.14 * wind + 0.3 * strike;
+      o.jaw = lerp(lerp(o.jaw, 0.85, wind), 0.35, strike);
+      o.rootX += -0.075 * wind + 0.24 * strike;
+      o.rootY += (0.085 * wind - 0.1 * strike) * yScale;
+      o.shrugL += 0.11 * wind - 0.05 * strike;
+      o.shrugR += 0.11 * wind - 0.05 * strike;
+      if (lowBase) {
+        // Biped-style overhead arms would punch through the floor from a low crouch, so the
+        // quadruped colossus raises both fists high and slams them down on the floor ahead.
+        const bl = clamp(strike, 0, 1);
+        this.shoulderAt(o, true);
+        this.armTo(o, true, this.ikSx + lerp(0.06, 0.32, bl), lerp(this.ikSy + 0.6, 0.03, bl));
+        this.shoulderAt(o, false);
+        this.armTo(o, false, this.ikSx + lerp(0.08, 0.26, bl), lerp(this.ikSy + 0.58, 0.03, bl));
+      } else {
+        o.upperArmL = lerp(lerp(o.upperArmL, 2.34, wind), -1.05, strike);
+        o.foreArmL = lerp(lerp(o.foreArmL, 2.72, wind), -1.32, strike);
+        o.upperArmR = lerp(lerp(o.upperArmR, 2.16, wind), -0.95, strike);
+        o.foreArmR = lerp(lerp(o.foreArmR, 2.56, wind), -1.28, strike);
+      }
     }
 
     if (grind > 0) {
-      const gs = 0.028 * grind * (this.reducedMotion ? 0.35 : 1);
+      const gs = 0.045 * grind * (this.reducedMotion ? 0.35 : 1);
       o.torso += gs * Math.sin(t * 67 + this.ph1);
       o.neck += gs * Math.sin(t * 73 + this.ph2);
-      o.upperArmR += gs * 1.5 * Math.sin(t * 59 + this.ph3);
-      o.upperArmL -= gs * 1.2 * Math.sin(t * 57 + this.ph1);
-      o.jaw += 0.08 * grind * Math.sin(t * 81 + this.ph2);
-      o.rootX += 0.012 * grind * Math.sin(t * 63 + this.ph2);
+      o.upperArmR += gs * 1.8 * Math.sin(t * 59 + this.ph3);
+      o.upperArmL -= gs * 1.6 * Math.sin(t * 57 + this.ph1);
+      o.foreArmR += gs * Math.sin(t * 61 + this.ph2);
+      o.foreArmL -= gs * Math.sin(t * 65 + this.ph3);
+      o.jaw += 0.1 * grind * Math.sin(t * 81 + this.ph2);
+      o.rootX += 0.018 * grind * Math.sin(t * 63 + this.ph2);
+      o.rootY += 0.012 * grind * Math.sin(t * 71 + this.ph1);
+    }
+
+    // Keep braced quadruped/crawler limbs planted on the floor while the body rocks and
+    // lunges over them. Contact points slide along the floor with the forward lunge
+    // (carryX), keeping joint angles continuous so the spring-smoothed hands never dive.
+    if (lowBase) {
+      const carryX = o.rootX - baseRootX;
+      // Braced hands stay on the floor and slide with the lunge; arms re-brace through IK
+      // (which slides hands under the shoulders when the chest drops very low).
+      if (style !== 'elbow' && style !== 'slam') {
+        if (this.armR) this.armTo(o, true, this.handRx + carryX, this.handRy);
+        if (this.armL) this.armTo(o, false, this.handLx + carryX, this.handLy);
+      }
+      if (this.legR) this.legTo(o, true, this.footRx + carryX, this.footRy);
+      if (this.legL) this.legTo(o, false, this.footLx + carryX, this.footLy);
     }
   }
 }

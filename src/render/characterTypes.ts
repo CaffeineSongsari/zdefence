@@ -11,6 +11,8 @@ export interface CharacterDrawContext {
   project: (x: number, y: number, z?: number) => { x: number; y: number };
   tilePx: number;
   reducedMotion: boolean;
+  /** Optional global character scale multiplier (default 1; world passes ~1.3). */
+  actorScale?: number;
 }
 
 /**

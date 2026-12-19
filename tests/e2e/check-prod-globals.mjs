@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * AFTERHEAT — production-build global gate check (FB-06 / R4-02).
+ * AFTERHEAT — production-build global gate check (FB-06 / R4-02)
+ * plus concept-redesign title UI / showcase canvas checks.
  *
  * Usage (from repo root, after `npm.cmd run build`):
  *   node tests/e2e/check-prod-globals.mjs
@@ -11,6 +12,10 @@
  *   plain URL, ?e2e=0, ?e2e (no value), ?e2e=true and ?e2e=1.
  * The debug hook is only available in DEV servers or dedicated `--mode e2e`
  * builds (see tests/e2e/run-e2e.mjs); production always boots the normal app.
+ * Without using any debug API, the plain-URL production title must also show
+ * the new pod-feed UI (.feed-frame/.feed-fx/.telemetry, concept heading/menu)
+ * and paint a non-blank showcase canvas with luminance variance + bright
+ * coverage across the frame.
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -159,6 +164,153 @@ try {
       check('production title "새 게임" button visible via DOM snapshot', title.visible === true, title);
     }
   }
+
+  console.log('\n== Production build: concept title UI + showcase canvas (no debug API) ==');
+  await page.navigate(baseUrl);
+  await page.waitVisible('#title-screen', 9000);
+  await page.nextFrames(4);
+  await delay(200);
+  const titleUi = await page.evaluate(`(() => {
+    const info = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return { exists: false };
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      const opacity = parseFloat(cs.opacity);
+      const visible =
+        !el.hidden &&
+        cs.display !== 'none' &&
+        cs.visibility !== 'hidden' &&
+        cs.visibility !== 'collapse' &&
+        opacity > 0.01 &&
+        r.width > 0.5 &&
+        r.height > 0.5;
+      return {
+        exists: true,
+        visible,
+        hidden: el.hidden === true,
+        ariaHidden: el.getAttribute('aria-hidden'),
+        pointerEvents: cs.pointerEvents,
+        display: cs.display,
+        text: (el.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 140),
+      };
+    };
+    return {
+      title: info('#title-screen'),
+      heading: info('#title-heading'),
+      newBtn: info('#btn-title-new'),
+      settingsBtn: info('#btn-title-settings'),
+      helpBtn: info('#btn-title-help'),
+      feedFrame: info('.feed-frame'),
+      feedFx: info('.feed-fx'),
+      telemetry: info('.telemetry'),
+      debugType: typeof window.__afterheatDebug,
+      appType: typeof window.__afterheatApp,
+    };
+  })()`);
+  check(
+    'production title shows concept feed UI (#title-screen, #btn-title-new/#btn-title-settings/#btn-title-help visible; .feed-frame/.feed-fx/.telemetry exist)',
+    titleUi.title.visible &&
+      titleUi.newBtn.visible &&
+      titleUi.settingsBtn.visible &&
+      titleUi.helpBtn.visible &&
+      titleUi.feedFrame.exists &&
+      titleUi.feedFx.exists &&
+      titleUi.telemetry.exists,
+    titleUi,
+  );
+  check(
+    'production decorative layers (.feed-frame/.feed-fx/.telemetry) are aria-hidden="true" with pointer-events:none',
+    [titleUi.feedFrame, titleUi.feedFx, titleUi.telemetry].every(
+      (d) => d.exists && d.ariaHidden === 'true' && d.pointerEvents === 'none',
+    ),
+    { feedFrame: titleUi.feedFrame, feedFx: titleUi.feedFx, telemetry: titleUi.telemetry },
+  );
+  check(
+    'production title heading shows 잔열 / AFTERHEAT concept logo and plain URL exposes no debug/app globals',
+    titleUi.heading.exists &&
+      titleUi.heading.text.includes('잔열') &&
+      titleUi.heading.text.includes('AFTERHEAT') &&
+      titleUi.debugType === 'undefined' &&
+      titleUi.appType === 'undefined',
+    { heading: titleUi.heading, debugType: titleUi.debugType, appType: titleUi.appType },
+  );
+
+  const showcase = await page.evaluate(`(() => {
+    const c = document.querySelector('#game-canvas');
+    if (!c) return { error: 'no #game-canvas' };
+    const ctx = c.getContext('2d');
+    if (!ctx) return { error: 'no 2d context' };
+    const w = c.width;
+    const h = c.height;
+    if (!w || !h) return { error: 'zero backing size', width: w, height: h };
+    const data = ctx.getImageData(0, 0, w, h).data;
+    const stepX = Math.max(1, Math.floor(w / 160));
+    const stepY = Math.max(1, Math.floor(h / 90));
+    const gridW = 8;
+    const gridH = 6;
+    const cellN = new Array(gridW * gridH).fill(0);
+    const cellBright = new Array(gridW * gridH).fill(0);
+    const colors = new Set();
+    let n = 0;
+    let opaque = 0;
+    let sum = 0;
+    let sumSq = 0;
+    let bright = 0;
+    for (let y = 0; y < h; y += stepY) {
+      for (let x = 0; x < w; x += stepX) {
+        const i = (y * w + x) * 4;
+        const r = data[i];
+        const g = data[i + 1];
+        const b = data[i + 2];
+        const a = data[i + 3];
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        n += 1;
+        if (a > 250) opaque += 1;
+        sum += lum;
+        sumSq += lum * lum;
+        if (lum >= 120) bright += 1;
+        colors.add(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+        const gx = Math.min(gridW - 1, Math.floor((x / w) * gridW));
+        const gy = Math.min(gridH - 1, Math.floor((y / h) * gridH));
+        const gi = gy * gridW + gx;
+        cellN[gi] += 1;
+        if (lum >= 110) cellBright[gi] += 1;
+      }
+    }
+    const mean = sum / n;
+    const variance = sumSq / n - mean * mean;
+    const brightCells = cellBright.filter((count, i) => count >= Math.max(2, cellN[i] * 0.01)).length;
+    return {
+      width: w,
+      height: h,
+      cssWidth: c.clientWidth,
+      cssHeight: c.clientHeight,
+      sampled: n,
+      alphaRatio: +(opaque / n).toFixed(4),
+      mean: +mean.toFixed(2),
+      variance: +variance.toFixed(2),
+      brightRatio: +(bright / n).toFixed(4),
+      distinct: colors.size,
+      brightCells,
+      gridCells: gridW * gridH,
+    };
+  })()`);
+  check(
+    'production title canvas is non-blank with rich showcase (1280x720, opaque, luminance variance, bright coverage spread across grid, distinct tones)',
+    !showcase.error &&
+      showcase.width > 0 &&
+      showcase.height > 0 &&
+      showcase.cssWidth === 1280 &&
+      showcase.cssHeight === 720 &&
+      showcase.alphaRatio > 0.98 &&
+      showcase.variance > 150 &&
+      showcase.brightRatio > 0.03 &&
+      showcase.distinct > 40 &&
+      showcase.brightCells >= 20,
+    showcase,
+  );
+
   check('zero console errors / page exceptions in production run', page.errors.length === 0, page.errors.slice(0, 5));
   exitCode = failed === 0 && page.errors.length === 0 ? 0 : 1;
 } catch (err) {

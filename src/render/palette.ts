@@ -1,13 +1,13 @@
 /**
- * 잔열: AFTERHEAT — thermal palette & shared color/random helpers.
+ * 잔열: AFTERHEAT — thermal pod-feed palette & shared color/random helpers.
  * Owned by: World/Thermal render team (manager foundation).
  *
- * Visual law (SPEC §2):
- *  - The whole feed is a cold, dark, monochrome thermal camera.
- *  - Survivors / infected are white to white-hot.
- *  - Terrain, wrecks, barricades, towers, base are cold dark neutral tones.
- *  - Saturation exists ONLY in blood (low-saturation red-brown) and a very
- *    restrained reuse of the same rust tone for base crisis warnings.
+ * Visual law (CONCEPT-REDESIGN §1·§3 — replaces the old cold blue-gray law):
+ *  - The whole feed is a rough neutral monochrome IR pod camera: warm grays,
+ *    deep near-black shadows, soft warm whites. NO blue/teal/purple/green tint.
+ *  - Saturation is reserved for the crimson/rose-red family ONLY: infected
+ *    heat spots & rings, target locks, threats, warnings, critical actions,
+ *    blood. Everything else stays neutral grayscale.
  */
 
 export interface Rgb {
@@ -17,66 +17,70 @@ export interface Rgb {
 }
 
 export const THERMAL = {
-  /* deep background / void */
-  void: '#04060a',
-  bgFar: '#070b10',
-  bgMid: '#0b1016',
-  bgNear: '#10161d',
+  /* deep background / void (neutral warm blacks; lifted so the feed reads smoky, not pure black) */
+  void: '#0f0e0d',
+  bgFar: '#161513',
+  bgMid: '#1f1d1a',
+  bgNear: '#2b2824',
 
-  /* asphalt & roads */
-  asphaltDeep: '#0d1319',
-  asphalt: '#151d25',
-  asphaltLight: '#1e2831',
-  asphaltSpec: '#2a3641',
+  /* scorched ground / asphalt */
+  asphaltDeep: '#22201d',
+  asphalt: '#34312d',
+  asphaltLight: '#47423c',
+  asphaltSpec: '#6e685f',
 
-  /* concrete / pads / base slab */
-  concreteDark: '#131a21',
-  concrete: '#1e2831',
-  concreteLight: '#2d3944',
-  concreteEdge: '#44535f',
-  pad: '#1b242c',
-  padLight: '#3a4854',
-  padMark: '#7d8d99',
+  /* concrete / slabs / apron */
+  concreteDark: '#33302c',
+  concrete: '#4d4842',
+  concreteLight: '#69635b',
+  concreteEdge: '#958e83',
+  pad: '#3a3632',
+  padLight: '#8c857c',
+  padMark: '#d8d2c8',
 
-  /* protected zones (aprons / entry lanes) */
-  protectedDark: '#0c1218',
-  protectedLine: '#384652',
+  /* protected / breach aprons */
+  protectedDark: '#262320',
+  protectedLine: '#9a948a',
 
   /* blocked tiles: ruins, wrecks, rubble */
-  ruinDark: '#080c11',
-  ruin: '#121920',
-  ruinLight: '#1d2730',
-  rubble: '#2b3742',
+  ruinDark: '#221f1c',
+  ruin: '#443f39',
+  ruinLight: '#6e675e',
+  rubble: '#69635a',
 
-  /* steel / structures */
-  steelDark: '#0a0f14',
-  steel: '#222c35',
-  steelMid: '#36434e',
-  steelLight: '#556673',
-  steelHi: '#8495a1',
+  /* steel / military hardware */
+  steelDark: '#252320',
+  steel: '#403c37',
+  steelMid: '#5c5750',
+  steelLight: '#8a867e',
+  steelHi: '#b3ada3',
 
-  /* neutral hot/cold accents (UI, overlays) */
-  white: '#ffffff',
-  hot: '#f4f8fb',
-  hotSoft: '#dfe8ee',
-  coolWhite: '#b9c7d1',
-  coolGray: '#8494a0',
-  midGray: '#566571',
-  dimGray: '#35424d',
-  faintGray: '#222c35',
-  ink: '#020406',
+  /* neutral warm-white accents (feed text, reticle, defects) */
+  white: '#f6f4ef',
+  hot: '#ffffff',
+  hotSoft: '#e9e6df',
+  coolWhite: '#e8e5dd',
+  coolGray: '#b7b2a9',
+  midGray: '#8a857e',
+  dimGray: '#44413c',
+  faintGray: '#292724',
+  ink: '#050505',
 
-  /* blood — low saturation red-brown (only saturation allowed) */
-  bloodInk: '#2a1210',
-  bloodDark: '#3d1a15',
-  bloodMid: '#5c2a22',
-  blood: '#6e352b',
-  bloodLight: '#844537',
+  /* crimson / rose-red family — the ONLY saturation allowed */
+  crimson: '#e23a52',
+  crimsonBright: '#ff5c72',
+  crimsonDim: '#8f2437',
+  crimsonDeep: '#3a0f18',
+  bloodInk: '#26090f',
+  bloodDark: '#4a0f1b',
+  bloodMid: '#781a2c',
+  blood: '#a8233b',
+  bloodLight: '#d2324a',
 
-  /* base crisis warning — same restrained rust family */
-  warningDark: '#4a1e17',
-  warning: '#7e3528',
-  warningBright: '#a14a37',
+  /* warnings / alarms (same crimson family) */
+  warningDark: '#5a1320',
+  warning: '#b32a3d',
+  warningBright: '#e23a52',
 } as const;
 
 /** Parse '#rrggbb' (or '#rgb') into 0..255 channels. */
@@ -106,10 +110,28 @@ export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-/** '#rrggbb' + alpha → 'rgba(r,g,b,a)' (alpha clamped 0..1). */
+/**
+ * '#rrggbb' + alpha → 'rgba(r,g,b,a)' (alpha clamped 0..1, quantized to 1/200).
+ * Results are memoized per color + alpha step so hot draw loops allocate zero
+ * strings per frame (the 0.0025 alpha step is visually indistinguishable).
+ */
+const RGBA_CACHE = new Map<string, Array<string | undefined>>();
+const RGBA_STEPS = 200;
+
 export function rgba(hex: string, alpha: number): string {
-  const c = hexToRgb(hex);
-  return `rgba(${c.r},${c.g},${c.b},${clamp01(alpha)})`;
+  const idx = Math.round(clamp01(alpha) * RGBA_STEPS);
+  let table = RGBA_CACHE.get(hex);
+  if (!table) {
+    table = new Array<string | undefined>(RGBA_STEPS + 1);
+    RGBA_CACHE.set(hex, table);
+  }
+  let out = table[idx];
+  if (out === undefined) {
+    const c = hexToRgb(hex);
+    out = `rgba(${c.r},${c.g},${c.b},${idx / RGBA_STEPS})`;
+    table[idx] = out;
+  }
+  return out;
 }
 
 /** Mix cache: colorA → colorB → exact mix t → cached '#rrggbb' (avoids per-call strings in draw loops). */
@@ -166,11 +188,10 @@ export function hash01(x: number, y: number, salt = 0): number {
   return (h >>> 0) / 4294967296;
 }
 
-/** Build a fill style from a thermal brightness 0..1 (cold gray → hot white). */
+/** Build a warm-neutral fill style from a thermal brightness 0..1. */
 export function heatColor(intensity: number, alpha = 1): string {
   const t = clamp01(intensity);
-  // cold #8494a0-ish → hot #f4f8fb → white
-  const cold = hexToRgb('#9fb0bc');
+  const cold = hexToRgb('#8f8a82');
   const hot = hexToRgb('#ffffff');
   const r = Math.round(lerp(cold.r, hot.r, t));
   const g = Math.round(lerp(cold.g, hot.g, t));

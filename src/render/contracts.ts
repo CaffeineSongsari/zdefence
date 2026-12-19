@@ -18,6 +18,8 @@ export interface StructureEnv {
 
 export interface StructureDrawOpts {
   selected?: boolean;
+  /** Hover highlight + live HP/level readout (concept redesign). */
+  hovered?: boolean;
   ghost?: boolean;
 }
 

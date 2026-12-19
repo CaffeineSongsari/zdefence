@@ -3,8 +3,10 @@ import { CAMPAIGN_WAVES, ENEMY_TYPES } from '../../src/game/config';
 import {
   CAMPAIGN_BOSS_WAVES,
   CAMPAIGN_WAVE_NAMES,
+  ENDLESS_BASE_COUNT,
   ENDLESS_BOSS_START,
   ENDLESS_START_WAVE,
+  GROUP_STAGGER,
   WAVE_NAMES,
   buildWave,
   getWaveName,
@@ -16,6 +18,8 @@ import type { EnemyType, LimbSet, SpawnEntry } from '../../src/game/types';
 
 const TYPE_ORDER: readonly EnemyType[] = ['walker', 'runner', 'brute', 'screamer', 'colossus'];
 const LIMB_KEYS = ['leftArm', 'rightArm', 'leftLeg', 'rightLeg'] as const;
+const TIGHT_GAP = 0.1;
+const EPS = 1e-9;
 
 function byType(entries: readonly SpawnEntry[], type: EnemyType): SpawnEntry[] {
   return entries.filter((entry) => entry.type === type);
@@ -23,6 +27,71 @@ function byType(entries: readonly SpawnEntry[], type: EnemyType): SpawnEntry[] {
 
 function missingLimbs(limbs: LimbSet): string[] {
   return LIMB_KEYS.filter((key) => !limbs[key]);
+}
+
+function maimedEntries(entries: readonly SpawnEntry[]): SpawnEntry[] {
+  return entries.filter((entry) => entry.variant === 'maimed');
+}
+
+function normalEntries(entries: readonly SpawnEntry[]): SpawnEntry[] {
+  return entries.filter((entry) => entry.variant === 'normal');
+}
+
+function isCrawler(entry: SpawnEntry): boolean {
+  return (
+    entry.variant === 'maimed' &&
+    entry.limbs !== undefined &&
+    !entry.limbs.leftLeg &&
+    !entry.limbs.rightLeg
+  );
+}
+
+function crawlersOf(entries: readonly SpawnEntry[]): SpawnEntry[] {
+  return entries.filter(isCrawler);
+}
+
+function gapsOf(entries: readonly SpawnEntry[]): number[] {
+  const gaps: number[] = [];
+  for (let i = 1; i < entries.length; i += 1) {
+    gaps.push(entries[i].at - entries[i - 1].at);
+  }
+  return gaps;
+}
+
+function averageInterval(entries: readonly SpawnEntry[]): number {
+  if (entries.length < 2) return 0;
+  return (entries[entries.length - 1].at - entries[0].at) / (entries.length - 1);
+}
+
+/** Splits a sorted schedule into clusters connected by gaps <= threshold (singletons included). */
+function tightClusters(entries: readonly SpawnEntry[], threshold = TIGHT_GAP): SpawnEntry[][] {
+  const clusters: SpawnEntry[][] = [];
+  let current: SpawnEntry[] = [];
+  for (const entry of entries) {
+    if (
+      current.length === 0 ||
+      entry.at - current[current.length - 1].at <= threshold + EPS
+    ) {
+      current.push(entry);
+    } else {
+      clusters.push(current);
+      current = [entry];
+    }
+  }
+  if (current.length > 0) clusters.push(current);
+  return clusters;
+}
+
+/** Number of entries that have a neighbor within `threshold` seconds. */
+function tightEntryCount(entries: readonly SpawnEntry[], threshold = TIGHT_GAP): number {
+  let count = 0;
+  for (let i = 0; i < entries.length; i += 1) {
+    const prevClose = i > 0 && entries[i].at - entries[i - 1].at <= threshold + EPS;
+    const nextClose =
+      i + 1 < entries.length && entries[i + 1].at - entries[i].at <= threshold + EPS;
+    if (prevClose || nextClose) count += 1;
+  }
+  return count;
 }
 
 function expectValidEntry(entry: SpawnEntry, where: string): void {
@@ -54,7 +123,7 @@ function expectValidEntry(entry: SpawnEntry, where: string): void {
   }
 }
 
-function expectValidSchedule(def: WaveDefinition, where: string): void {
+function expectValidSchedule(def: WaveDefinition, where: string, minLastAt = 0): void {
   expect(def.entries.length, `${where}: non-empty`).toBeGreaterThan(0);
   for (let i = 0; i < def.entries.length; i += 1) {
     const entry = def.entries[i];
@@ -63,13 +132,19 @@ function expectValidSchedule(def: WaveDefinition, where: string): void {
       const prev = def.entries[i - 1];
       expect(entry.at, `${where}[${i}]: sorted ascending`).toBeGreaterThanOrEqual(prev.at);
       const gap = entry.at - prev.at;
-      expect(gap, `${where}[${i}]: spacing not too tight`).toBeGreaterThanOrEqual(0.25);
+      // Dense intra-squad gaps are intentional (GROUP_STAGGER = 0.04s).
+      expect(gap, `${where}[${i}]: spacing not too tight`).toBeGreaterThanOrEqual(0.02);
       expect(gap, `${where}[${i}]: spacing not too sparse`).toBeLessThanOrEqual(1.25);
     }
   }
+  // No duplicate timestamps within a wave (keeps spawn order unambiguous).
+  const times = def.entries.map((entry) => entry.at);
+  expect(new Set(times).size, `${where}: unique timestamps`).toBe(times.length);
   // Spawn window stays within a reasonable window (travel time comes on top).
+  const firstAt = def.entries[0].at;
   const lastAt = def.entries[def.entries.length - 1].at;
-  expect(lastAt, `${where}: schedule duration`).toBeGreaterThanOrEqual(5);
+  expect(firstAt, `${where}: first spawn not negative`).toBeGreaterThanOrEqual(0);
+  expect(lastAt, `${where}: schedule duration`).toBeGreaterThanOrEqual(minLastAt);
   expect(lastAt, `${where}: schedule duration`).toBeLessThanOrEqual(45);
 }
 
@@ -119,47 +194,52 @@ describe('waves: campaign names', () => {
 describe('waves: campaign structure', () => {
   const waves = Array.from({ length: 12 }, (_, i) => buildWave(i + 1, false));
 
-  it('every wave has a valid, sorted, non-empty schedule', () => {
+  it('every wave has a valid, sorted, unique, non-empty schedule', () => {
     for (const def of waves) {
       const where = `campaign wave ${def.wave}`;
       expect(def.wave).toBeGreaterThanOrEqual(1);
       expect(def.wave).toBeLessThanOrEqual(12);
       expect(def.name.length).toBeGreaterThan(0);
-      expectValidSchedule(def, where);
-      // No duplicate timestamps within a wave (keeps spawn order unambiguous).
-      const times = def.entries.map((entry) => entry.at);
-      expect(new Set(times).size, `${where}: unique timestamps`).toBe(times.length);
+      expectValidSchedule(def, where, 3.5);
     }
   });
 
-  it('wave 1 is a gentle walker-only intro', () => {
+  it('wave 1 is a dense, gentle walker-only intro', () => {
     const def = waves[0];
     expect(byType(def.entries, 'walker')).toHaveLength(def.entries.length);
-    expect(def.entries.length).toBeGreaterThanOrEqual(8);
-    expect(def.entries.length).toBeLessThanOrEqual(10);
+    expect(def.entries.length).toBeGreaterThanOrEqual(12);
+    expect(def.entries.length).toBeLessThanOrEqual(14);
+    expect(def.entries.length).toBe(13);
     expect(def.entries.every((entry) => entry.variant === 'normal')).toBe(true);
     expect(def.isBoss).toBe(false);
+    // Even the tutorial wave already arrives in squads.
+    expect(gapsOf(def.entries).filter((gap) => gap <= TIGHT_GAP + EPS).length).toBeGreaterThan(0);
   });
 
-  it('wave 2 introduces runners with a modest mixture', () => {
+  it('wave 2 introduces runners with a dense walker/runner mixture', () => {
     const def = waves[1];
     const walkers = byType(def.entries, 'walker');
     const runners = byType(def.entries, 'runner');
     expect(runners.length).toBeGreaterThan(0);
     expect(walkers.length).toBeGreaterThan(0);
-    expect(def.entries.length).toBeGreaterThanOrEqual(10);
-    expect(def.entries.length).toBeLessThanOrEqual(14);
+    expect(def.entries.length).toBeGreaterThanOrEqual(15);
+    expect(def.entries.length).toBeLessThanOrEqual(19);
     expect(byType(def.entries, 'brute')).toHaveLength(0);
+    expect(byType(def.entries, 'screamer')).toHaveLength(0);
     expect(byType(def.entries, 'colossus')).toHaveLength(0);
+    expect(def.entries.every((entry) => entry.variant === 'normal')).toBe(true);
   });
 
-  it('wave 3 introduces brutes alongside walkers and runners', () => {
+  it('wave 3 introduces exactly two normal brutes alongside walkers and runners', () => {
     const def = waves[2];
     expect(byType(def.entries, 'brute')).toHaveLength(2);
     expect(byType(def.entries, 'walker').length).toBeGreaterThan(0);
     expect(byType(def.entries, 'runner').length).toBeGreaterThan(0);
-    expect(def.entries.length).toBeGreaterThanOrEqual(14);
-    expect(def.entries.length).toBeLessThanOrEqual(18);
+    expect(def.entries.length).toBeGreaterThanOrEqual(20);
+    expect(def.entries.length).toBeLessThanOrEqual(24);
+    expect(byType(def.entries, 'screamer')).toHaveLength(0);
+    expect(byType(def.entries, 'colossus')).toHaveLength(0);
+    expect(maimedEntries(def.entries)).toHaveLength(0);
     // Brutes are normal variants with no missing limbs.
     for (const brute of byType(def.entries, 'brute')) {
       expect(brute.variant).toBe('normal');
@@ -169,9 +249,9 @@ describe('waves: campaign structure', () => {
 
   it('boss waves 4, 8, 12 contain exactly one colossus scaled to the wave', () => {
     const expected: Record<number, { minHp: number; maxHp: number; minEscorts: number; maxEscorts: number }> = {
-      4: { minHp: 1.0, maxHp: 1.5, minEscorts: 9, maxEscorts: 14 },
-      8: { minHp: 2.0, maxHp: 2.6, minEscorts: 20, maxEscorts: 32 },
-      12: { minHp: 3.5, maxHp: 4.6, minEscorts: 36, maxEscorts: 50 },
+      4: { minHp: 1.0, maxHp: 1.6, minEscorts: 24, maxEscorts: 28 },
+      8: { minHp: 2.4, maxHp: 3.0, minEscorts: 48, maxEscorts: 56 },
+      12: { minHp: 4.6, maxHp: 5.4, minEscorts: 56, maxEscorts: 64 },
     };
     for (const wave of [4, 8, 12]) {
       const def = waves[wave - 1];
@@ -186,8 +266,11 @@ describe('waves: campaign structure', () => {
       const escorts = def.entries.length - 1;
       expect(escorts).toBeGreaterThanOrEqual(expected[wave].minEscorts);
       expect(escorts).toBeLessThanOrEqual(expected[wave].maxEscorts);
-      // Boss does not spawn at t=0.
+      // Boss does not spawn at t=0, and it arrives inside a mixed multi-member squad.
       expect(colossi[0].at).toBeGreaterThanOrEqual(3);
+      const bossCluster = tightClusters(def.entries).find((cluster) => cluster.includes(colossi[0]));
+      expect(bossCluster, `wave ${wave}: boss belongs to a squad`).toBeDefined();
+      expect(bossCluster!.length, `wave ${wave}: boss squad size`).toBeGreaterThanOrEqual(2);
     }
     // Boss hp escalates across the campaign.
     const bossHp = [4, 8, 12].map((wave) => byType(waves[wave - 1].entries, 'colossus')[0].hpMultiplier);
@@ -216,12 +299,11 @@ describe('waves: campaign structure', () => {
 
   it('maimed variants are absent in waves 1-4 and naturally mixed from wave 5 on', () => {
     for (let wave = 1; wave <= 4; wave += 1) {
-      const maimed = waves[wave - 1].entries.filter((entry) => entry.variant === 'maimed');
-      expect(maimed, `wave ${wave}`).toHaveLength(0);
+      expect(maimedEntries(waves[wave - 1].entries), `wave ${wave}`).toHaveLength(0);
     }
     for (let wave = 5; wave <= 12; wave += 1) {
       const entries = waves[wave - 1].entries;
-      const maimed = entries.filter((entry) => entry.variant === 'maimed');
+      const maimed = maimedEntries(entries);
       expect(maimed.length, `wave ${wave} maimed count`).toBeGreaterThan(0);
       // Natural mix: both normal and maimed present, and most of the wave is not maimed.
       expect(maimed.length).toBeLessThan(entries.length / 2 + 1);
@@ -230,16 +312,26 @@ describe('waves: campaign structure', () => {
   });
 
   it('maimed variants cover crawlers, one-leg, one-arm and two-limb losses', () => {
-    const maimed = waves.slice(4).flatMap((def) => def.entries.filter((entry) => entry.variant === 'maimed'));
+    const maimed = waves.slice(4).flatMap((def) => maimedEntries(def.entries));
     expect(maimed.length).toBeGreaterThan(20);
     const crawlers = maimed.filter((entry) => !entry.limbs!.leftLeg && !entry.limbs!.rightLeg);
-    const oneLeg = maimed.filter((entry) => entry.limbs!.leftLeg !== entry.limbs!.rightLeg && entry.limbs!.leftArm && entry.limbs!.rightArm);
-    const oneArm = maimed.filter((entry) => entry.limbs!.leftArm !== entry.limbs!.rightArm && entry.limbs!.leftLeg && entry.limbs!.rightLeg);
+    const oneLeg = maimed.filter(
+      (entry) =>
+        entry.limbs!.leftLeg !== entry.limbs!.rightLeg &&
+        entry.limbs!.leftArm &&
+        entry.limbs!.rightArm,
+    );
+    const oneArm = maimed.filter(
+      (entry) =>
+        entry.limbs!.leftArm !== entry.limbs!.rightArm &&
+        entry.limbs!.leftLeg &&
+        entry.limbs!.rightLeg,
+    );
     const twoLimbs = maimed.filter((entry) => missingLimbs(entry.limbs!).length === 2);
-    expect(crawlers.length).toBeGreaterThanOrEqual(3);
-    expect(oneLeg.length).toBeGreaterThanOrEqual(4);
-    expect(oneArm.length).toBeGreaterThanOrEqual(4);
-    expect(twoLimbs.length).toBeGreaterThanOrEqual(8);
+    expect(crawlers.length).toBeGreaterThanOrEqual(20);
+    expect(oneLeg.length).toBeGreaterThanOrEqual(8);
+    expect(oneArm.length).toBeGreaterThanOrEqual(8);
+    expect(twoLimbs.length).toBeGreaterThanOrEqual(20);
     // Maimed variants are spread across multiple enemy types.
     const maimedTypes = new Set(maimed.map((entry) => entry.type));
     expect(maimedTypes.has('walker')).toBe(true);
@@ -262,7 +354,7 @@ describe('waves: campaign structure', () => {
       hpSeries.push(m.hp);
       speedSeries.push(m.speed);
       expect(m.reward).toBe(1);
-      expect(m.hp).toBeLessThanOrEqual(2.6);
+      expect(m.hp).toBeLessThanOrEqual(3.4);
       expect(m.speed).toBeLessThanOrEqual(1.2);
     }
     for (let i = 1; i < hpSeries.length; i += 1) {
@@ -273,12 +365,12 @@ describe('waves: campaign structure', () => {
     expect(speedSeries[speedSeries.length - 1]).toBeGreaterThan(1.05);
 
     for (const def of waves) {
-      expect(def.entries.length).toBeLessThanOrEqual(50);
+      expect(def.entries.length).toBeLessThanOrEqual(70);
     }
-    // Late waves are meaty (up to 50 entries, including the boss on wave 12).
+    // Late waves are meaty (54-66 entries, including the boss on wave 12).
     for (const wave of [9, 10, 11, 12]) {
-      expect(waves[wave - 1].entries.length).toBeGreaterThanOrEqual(28);
-      expect(waves[wave - 1].entries.length).toBeLessThanOrEqual(50);
+      expect(waves[wave - 1].entries.length).toBeGreaterThanOrEqual(54);
+      expect(waves[wave - 1].entries.length).toBeLessThanOrEqual(66);
     }
     // Total campaign enemy count is bigger in the second half than the first.
     const count = (list: WaveDefinition[]) => list.reduce((sum, def) => sum + def.entries.length, 0);
@@ -289,6 +381,197 @@ describe('waves: campaign structure', () => {
     const seen = new Set(waves.flatMap((def) => def.entries.map((entry) => entry.type)));
     for (const type of TYPE_ORDER) {
       expect(seen.has(type), `type ${type}`).toBe(true);
+    }
+  });
+});
+
+describe('waves: horde density, composition and pacing', () => {
+  const waves = Array.from({ length: 12 }, (_, i) => buildWave(i + 1, false));
+
+  it('matches the redesigned dense composition targets for every campaign wave', () => {
+    interface Target {
+      total: number;
+      walker: number;
+      runner: number;
+      brute: number;
+      screamer: number;
+      colossus: number;
+      walkerMaimed: number;
+      runnerMaimed: number;
+      crawlers: number;
+    }
+    const targets: Record<number, Target> = {
+      1: { total: 13, walker: 13, runner: 0, brute: 0, screamer: 0, colossus: 0, walkerMaimed: 0, runnerMaimed: 0, crawlers: 0 },
+      2: { total: 17, walker: 8, runner: 9, brute: 0, screamer: 0, colossus: 0, walkerMaimed: 0, runnerMaimed: 0, crawlers: 0 },
+      3: { total: 22, walker: 8, runner: 12, brute: 2, screamer: 0, colossus: 0, walkerMaimed: 0, runnerMaimed: 0, crawlers: 0 },
+      4: { total: 27, walker: 10, runner: 10, brute: 6, screamer: 0, colossus: 1, walkerMaimed: 0, runnerMaimed: 0, crawlers: 0 },
+      5: { total: 36, walker: 12, runner: 12, brute: 6, screamer: 6, colossus: 0, walkerMaimed: 5, runnerMaimed: 5, crawlers: 4 },
+      6: { total: 43, walker: 13, runner: 13, brute: 9, screamer: 8, colossus: 0, walkerMaimed: 6, runnerMaimed: 6, crawlers: 5 },
+      7: { total: 50, walker: 14, runner: 14, brute: 12, screamer: 10, colossus: 0, walkerMaimed: 7, runnerMaimed: 7, crawlers: 5 },
+      8: { total: 54, walker: 12, runner: 12, brute: 18, screamer: 11, colossus: 1, walkerMaimed: 7, runnerMaimed: 7, crawlers: 6 },
+      9: { total: 58, walker: 12, runner: 13, brute: 22, screamer: 11, colossus: 0, walkerMaimed: 7, runnerMaimed: 7, crawlers: 6 },
+      10: { total: 60, walker: 12, runner: 13, brute: 24, screamer: 11, colossus: 0, walkerMaimed: 7, runnerMaimed: 7, crawlers: 6 },
+      11: { total: 62, walker: 13, runner: 13, brute: 24, screamer: 12, colossus: 0, walkerMaimed: 8, runnerMaimed: 8, crawlers: 7 },
+      12: { total: 64, walker: 13, runner: 13, brute: 25, screamer: 12, colossus: 1, walkerMaimed: 8, runnerMaimed: 8, crawlers: 7 },
+    };
+
+    for (let wave = 1; wave <= 12; wave += 1) {
+      const def = waves[wave - 1];
+      const target = targets[wave];
+      expect(def.entries.length, `wave ${wave} total`).toBe(target.total);
+      expect(byType(def.entries, 'walker').length, `wave ${wave} walkers`).toBe(target.walker);
+      expect(byType(def.entries, 'runner').length, `wave ${wave} runners`).toBe(target.runner);
+      expect(byType(def.entries, 'brute').length, `wave ${wave} brutes`).toBe(target.brute);
+      expect(byType(def.entries, 'screamer').length, `wave ${wave} screamers`).toBe(target.screamer);
+      expect(byType(def.entries, 'colossus').length, `wave ${wave} colossi`).toBe(target.colossus);
+      expect(
+        maimedEntries(byType(def.entries, 'walker')).length,
+        `wave ${wave} maimed walkers`,
+      ).toBe(target.walkerMaimed);
+      expect(
+        maimedEntries(byType(def.entries, 'runner')).length,
+        `wave ${wave} maimed runners`,
+      ).toBe(target.runnerMaimed);
+      expect(
+        maimedEntries(def.entries).length,
+        `wave ${wave} total maimed`,
+      ).toBe(target.walkerMaimed + target.runnerMaimed);
+      expect(crawlersOf(def.entries).length, `wave ${wave} crawlers`).toBe(target.crawlers);
+      if (wave <= 4) {
+        expect(
+          normalEntries(def.entries).length,
+          `wave ${wave} is all normal before maimed variants debut`,
+        ).toBe(def.entries.length);
+      }
+    }
+  });
+
+  it('campaign totals meet the new density minimums, stay capped, and grow every wave', () => {
+    const minimums: Record<number, number> = {
+      1: 12,
+      5: 34,
+      9: 54,
+      10: 56,
+      11: 58,
+      12: 56,
+    };
+    const totals = waves.map((def) => def.entries.length);
+    for (let wave = 1; wave <= 12; wave += 1) {
+      const total = totals[wave - 1];
+      const minimum = minimums[wave];
+      if (minimum !== undefined) {
+        expect(total, `wave ${wave} total >= ${minimum}`).toBeGreaterThanOrEqual(minimum);
+      }
+      expect(total, `wave ${wave} total cap`).toBeLessThanOrEqual(70);
+    }
+    expect(totals[11], 'wave 12 total upper bound').toBeLessThanOrEqual(66);
+    for (let wave = 2; wave <= 12; wave += 1) {
+      expect(totals[wave - 1], `wave ${wave} > wave ${wave - 1}`).toBeGreaterThan(
+        totals[wave - 2],
+      );
+    }
+  });
+
+  it('every campaign wave spawns near-simultaneous mixed squads (tight gaps <= 0.10s)', () => {
+    expect(GROUP_STAGGER).toBe(0.04);
+    for (const def of waves) {
+      const entries = def.entries;
+      const gaps = gapsOf(entries);
+      const tightGaps = gaps.filter((gap) => gap <= TIGHT_GAP + EPS);
+      expect(tightGaps.length, `wave ${def.wave}: has tight squad gaps`).toBeGreaterThanOrEqual(1);
+      expect(tightGaps.length, `wave ${def.wave}: many tight squad gaps`).toBeGreaterThanOrEqual(
+        Math.floor(entries.length / 3),
+      );
+      expect(
+        tightEntryCount(entries),
+        `wave ${def.wave}: entries in tight clusters`,
+      ).toBeGreaterThanOrEqual(Math.floor(entries.length / 3));
+      // A representative intra-squad stagger exists (0.04s between squad mates).
+      expect(
+        tightGaps.some((gap) => Math.abs(gap - GROUP_STAGGER) <= 1e-6),
+        `wave ${def.wave}: uses GROUP_STAGGER inside squads`,
+      ).toBe(true);
+    }
+  });
+
+  it('late campaign waves keep a dense average spawn interval (and W1 stays readable)', () => {
+    for (const wave of [9, 10, 11, 12]) {
+      const avg = averageInterval(waves[wave - 1].entries);
+      expect(avg, `wave ${wave} average interval`).toBeGreaterThanOrEqual(0.14);
+      expect(avg, `wave ${wave} average interval`).toBeLessThanOrEqual(0.22);
+    }
+    expect(averageInterval(waves[0].entries), 'wave 1 average interval').toBeGreaterThanOrEqual(0.22);
+  });
+
+  it('late waves keep plenty of sub-0.25s spawn gaps for a dense horde pacing', () => {
+    const schedules: { label: string; def: WaveDefinition }[] = [
+      ...waves.slice(4).map((def) => ({ label: `campaign ${def.wave}`, def })),
+      { label: 'endless 13', def: buildWave(13, true) },
+      { label: 'endless 16', def: buildWave(16, true) },
+    ];
+    for (const { label, def } of schedules) {
+      const entries = def.entries;
+      const gaps = gapsOf(entries);
+      const denseGaps = gaps.filter((gap) => gap <= 0.25 + EPS);
+      // 3-member squads at GROUP_STAGGER 0.04s contribute 2 dense gaps per 3 entries.
+      expect(
+        denseGaps.length,
+        `${label}: at least half of consecutive gaps are <= 0.25s`,
+      ).toBeGreaterThanOrEqual(Math.floor(entries.length / 2));
+      expect(
+        denseGaps.some((gap) => Math.abs(gap - GROUP_STAGGER) <= 1e-6),
+        `${label}: includes intra-squad GROUP_STAGGER gap`,
+      ).toBe(true);
+    }
+    // Late waves are clearly denser than the gentle intro wave (W1 ~0.27s, W9-12 ~0.16-0.17s).
+    const w1Avg = averageInterval(waves[0].entries);
+    for (const wave of [9, 10, 11, 12]) {
+      const avg = averageInterval(waves[wave - 1].entries);
+      expect(avg, `wave ${wave} denser than wave 1`).toBeLessThan(w1Avg);
+      expect(avg, `wave ${wave} dense pacing`).toBeLessThanOrEqual(0.18);
+    }
+  });
+
+  it('squad clusters are multi-entry and dense in every wave (campaign + endless 13/16)', () => {
+    const schedules: { label: string; def: WaveDefinition }[] = [
+      ...waves.map((def) => ({ label: `campaign ${def.wave}`, def })),
+      { label: 'endless 13', def: buildWave(13, true) },
+      { label: 'endless 16', def: buildWave(16, true) },
+    ];
+    for (const { label, def } of schedules) {
+      const clusters = tightClusters(def.entries);
+      const multiClusters = clusters.filter((cluster) => cluster.length >= 2);
+      expect(
+        multiClusters.length / clusters.length,
+        `${label}: large fraction of tight clusters have >= 2 entries`,
+      ).toBeGreaterThanOrEqual(0.75);
+
+      if (def.entries.length >= 30) {
+        const triples = clusters.filter((cluster) => cluster.length >= 3);
+        const entriesInTriples = triples.reduce((sum, cluster) => sum + cluster.length, 0);
+        expect(
+          triples.length >= 10 || entriesInTriples >= 0.3 * def.entries.length,
+          `${label}: at least 10 three-member clusters or 30% of entries in clusters of 3`,
+        ).toBe(true);
+      }
+    }
+  });
+
+  it('maimed and crawler share stays within horde bounds across waves 5-12', () => {
+    const late = waves.slice(4);
+    const allEntries = late.flatMap((def) => def.entries);
+    const allMaimed = maimedEntries(allEntries);
+    const share = allMaimed.length / allEntries.length;
+    expect(share).toBeGreaterThanOrEqual(0.18);
+    expect(share).toBeLessThanOrEqual(0.32);
+    expect(crawlersOf(allEntries).length).toBeGreaterThanOrEqual(20);
+    for (let wave = 6; wave <= 12; wave += 1) {
+      expect(crawlersOf(waves[wave - 1].entries).length, `wave ${wave} crawlers`).toBeGreaterThan(0);
+    }
+    for (const def of late) {
+      const maimed = maimedEntries(def.entries);
+      expect(maimed.some((entry) => entry.type === 'walker'), `wave ${def.wave}: walker maimed`).toBe(true);
+      expect(maimed.some((entry) => entry.type === 'runner'), `wave ${def.wave}: runner maimed`).toBe(true);
     }
   });
 });
@@ -320,7 +603,7 @@ describe('waves: preview', () => {
       maimedTotal += item.maimed;
     }
     expect(total).toBe(def.entries.length);
-    expect(maimedTotal).toBe(def.entries.filter((entry) => entry.variant === 'maimed').length);
+    expect(maimedTotal).toBe(maimedEntries(def.entries).length);
     // Every type present in the wave has an item.
     const presentTypes = new Set(def.entries.map((entry) => entry.type));
     expect(preview.items.map((item) => item.type)).toEqual(TYPE_ORDER.filter((type) => presentTypes.has(type)));
@@ -337,37 +620,37 @@ describe('waves: preview', () => {
       wave: 1,
       name: '첫 접촉',
       isBoss: false,
-      total: 10,
-      items: [{ type: 'walker', count: 10, maimed: 0 }],
+      total: 13,
+      items: [{ type: 'walker', count: 13, maimed: 0 }],
     });
     const p4 = getWavePreview(4, false);
     expect(p4.isBoss).toBe(true);
-    expect(p4.total).toBe(14);
+    expect(p4.total).toBe(27);
     expect(p4.items).toEqual([
-      { type: 'walker', count: 6, maimed: 0 },
-      { type: 'runner', count: 4, maimed: 0 },
-      { type: 'brute', count: 3, maimed: 0 },
+      { type: 'walker', count: 10, maimed: 0 },
+      { type: 'runner', count: 10, maimed: 0 },
+      { type: 'brute', count: 6, maimed: 0 },
       { type: 'colossus', count: 1, maimed: 0 },
     ]);
     const p5 = getWavePreview(5, false);
     expect(p5.items).toEqual([
-      { type: 'walker', count: 10, maimed: 4 },
-      { type: 'runner', count: 10, maimed: 3 },
-      { type: 'brute', count: 5, maimed: 0 },
-      { type: 'screamer', count: 5, maimed: 0 },
+      { type: 'walker', count: 12, maimed: 5 },
+      { type: 'runner', count: 12, maimed: 5 },
+      { type: 'brute', count: 6, maimed: 0 },
+      { type: 'screamer', count: 6, maimed: 0 },
     ]);
-    expect(p5.total).toBe(30);
+    expect(p5.total).toBe(36);
     const p12 = getWavePreview(12, false);
     expect(p12).toEqual({
       wave: 12,
       name: '마지막 열기',
       isBoss: true,
-      total: 50,
+      total: 64,
       items: [
-        { type: 'walker', count: 6, maimed: 3 },
-        { type: 'runner', count: 6, maimed: 3 },
-        { type: 'brute', count: 24, maimed: 0 },
-        { type: 'screamer', count: 13, maimed: 0 },
+        { type: 'walker', count: 13, maimed: 8 },
+        { type: 'runner', count: 13, maimed: 8 },
+        { type: 'brute', count: 25, maimed: 0 },
+        { type: 'screamer', count: 12, maimed: 0 },
         { type: 'colossus', count: 1, maimed: 0 },
       ],
     });
@@ -464,20 +747,27 @@ describe('waves: endless mode (잔존 모드)', () => {
     }
   });
 
-  it('wave 13 has a reasonable size and contains every regular type plus maimed', () => {
+  it('wave 13 is a dense 60-entry horde with every regular type plus maimed', () => {
+    expect(ENDLESS_BASE_COUNT).toBe(60);
     const def = buildWave(13, true);
     expectValidSchedule(def, 'endless 13');
     expect(def.isBoss).toBe(false);
-    expect(def.entries.length).toBeGreaterThanOrEqual(28);
-    expect(def.entries.length).toBeLessThanOrEqual(45);
+    expect(def.entries.length).toBe(60);
     for (const type of ['walker', 'runner', 'brute', 'screamer'] as EnemyType[]) {
-      expect(byType(def.entries, type).length, `endless 13 has ${type}`).toBeGreaterThan(0);
+      const normals = normalEntries(byType(def.entries, type));
+      expect(normals.length, `endless 13 has normal ${type}`).toBeGreaterThan(0);
     }
-    const maimed = def.entries.filter((entry) => entry.variant === 'maimed');
+    const maimed = maimedEntries(def.entries);
     expect(maimed.length).toBeGreaterThan(0);
     expect(maimed.some((entry) => entry.type === 'walker')).toBe(true);
     expect(maimed.some((entry) => entry.type === 'runner')).toBe(true);
+    expect(crawlersOf(def.entries).length).toBeGreaterThan(0);
     expect(byType(def.entries, 'colossus')).toHaveLength(0);
+    // Squad pacing: tight 0.04s clusters and a dense average interval.
+    expect(gapsOf(def.entries).filter((gap) => gap <= TIGHT_GAP + EPS).length).toBeGreaterThan(0);
+    const avg = averageInterval(def.entries);
+    expect(avg).toBeGreaterThanOrEqual(0.14);
+    expect(avg).toBeLessThanOrEqual(0.22);
     // Continuity from the end of the campaign: wave 13 is at least as hard as wave 12.
     const m12 = mult(buildWave(12, false));
     const m13 = mult(def);
@@ -491,8 +781,9 @@ describe('waves: endless mode (잔존 모드)', () => {
       const def = buildWave(wave, true);
       expect(def.wave).toBe(wave);
       expectValidSchedule(def, `endless ${wave}`);
-      expect(def.entries.length).toBeLessThanOrEqual(60);
-      const maimed = def.entries.filter((entry) => entry.variant === 'maimed');
+      expect(def.entries.length).toBeLessThanOrEqual(70);
+      expect(def.entries.length).toBeGreaterThanOrEqual(60);
+      const maimed = maimedEntries(def.entries);
       expect(maimed.length, `endless ${wave} maimed`).toBeGreaterThan(0);
       // Non-boss entries share the wave-level multipliers.
       const m = mult(def);
@@ -505,6 +796,26 @@ describe('waves: endless mode (잔존 모드)', () => {
     }
   });
 
+  it('every endless wave mixes all regular normals, maimed walkers/runners, and crawlers', () => {
+    for (let wave = 13; wave <= 44; wave += 1) {
+      const def = buildWave(wave, true);
+      for (const type of ['walker', 'runner', 'brute', 'screamer'] as EnemyType[]) {
+        expect(
+          normalEntries(byType(def.entries, type)).length,
+          `endless ${wave}: normal ${type}`,
+        ).toBeGreaterThan(0);
+      }
+      const maimed = maimedEntries(def.entries);
+      expect(maimed.length, `endless ${wave}: maimed`).toBeGreaterThan(0);
+      expect(maimed.some((entry) => entry.type === 'walker'), `endless ${wave}: walker maimed`).toBe(true);
+      expect(maimed.some((entry) => entry.type === 'runner'), `endless ${wave}: runner maimed`).toBe(true);
+      expect(crawlersOf(def.entries).length, `endless ${wave}: crawlers`).toBeGreaterThan(0);
+      const share = maimed.length / def.entries.length;
+      expect(share, `endless ${wave}: maimed share floor`).toBeGreaterThanOrEqual(0.25);
+      expect(share, `endless ${wave}: maimed share ceiling`).toBeLessThanOrEqual(0.3);
+    }
+  });
+
   it('scales hp, speed and reward monotonically from wave 13 to 16', () => {
     const series = [13, 14, 15, 16].map((wave) => mult(buildWave(wave, true)));
     for (let i = 1; i < series.length; i += 1) {
@@ -512,8 +823,8 @@ describe('waves: endless mode (잔존 모드)', () => {
       expect(series[i].speed).toBeGreaterThan(series[i - 1].speed);
       expect(series[i].reward).toBeGreaterThan(series[i - 1].reward);
     }
-    expect(series[0]).toEqual({ hp: 2.55, speed: 1.2, reward: 1.05 });
-    expect(series[3].hp).toBeCloseTo(2.85, 6);
+    expect(series[0]).toEqual({ hp: 3.25, speed: 1.2, reward: 1.05 });
+    expect(series[3].hp).toBeCloseTo(3.55, 6);
     expect(series[3].speed).toBeCloseTo(1.26, 6);
     expect(series[3].reward).toBeCloseTo(1.2, 6);
     // +0.1 hp per wave.
@@ -554,6 +865,10 @@ describe('waves: endless mode (잔존 모드)', () => {
         expect(colossi[0].variant).toBe('normal');
         expect(colossi[0].limbs).toBeUndefined();
         expect(colossi[0].at).toBeGreaterThan(2);
+        // Boss is inserted into a mid-wave squad together with escorts.
+        const bossCluster = tightClusters(def.entries).find((cluster) => cluster.includes(colossi[0]));
+        expect(bossCluster, `endless ${wave}: boss squad exists`).toBeDefined();
+        expect(bossCluster!.length, `endless ${wave}: boss embedded in squad`).toBeGreaterThanOrEqual(2);
       }
     }
     for (const wave of [14, 15, 17, 18, 19, 21, 22, 23, 25]) {
@@ -566,10 +881,10 @@ describe('waves: endless mode (잔존 모드)', () => {
 
   it('endless boss hp scales with the wave', () => {
     const bossHp = (wave: number) => byType(buildWave(wave, true).entries, 'colossus')[0].hpMultiplier;
-    expect(bossHp(16)).toBeCloseTo(4.6, 6);
-    expect(bossHp(20)).toBeCloseTo(5.6, 6);
-    expect(bossHp(24)).toBeCloseTo(6.6, 6);
-    expect(bossHp(28)).toBeCloseTo(7.6, 6);
+    expect(bossHp(16)).toBeCloseTo(5.8, 6);
+    expect(bossHp(20)).toBeCloseTo(6.8, 6);
+    expect(bossHp(24)).toBeCloseTo(7.8, 6);
+    expect(bossHp(28)).toBeCloseTo(8.8, 6);
     expect(bossHp(20)).toBeGreaterThan(bossHp(16));
     expect(bossHp(24)).toBeGreaterThan(bossHp(20));
     // Boss hp stays above escort hp on boss waves.
@@ -578,23 +893,32 @@ describe('waves: endless mode (잔존 모드)', () => {
     }
   });
 
-  it('enemy count grows gently and is capped at 60', () => {
-    const totals = Array.from({ length: 12 }, (_, i) => buildWave(13 + i, true).entries.length);
-    expect(totals[0]).toBe(34);
+  it('enemy count starts at 60, grows by +3, and is capped at 70', () => {
+    const totals = Array.from({ length: 32 }, (_, i) => buildWave(13 + i, true).entries.length);
+    expect(totals[0]).toBe(60);
+    expect(totals[1]).toBe(63);
+    expect(totals[2]).toBe(66);
+    expect(totals[3]).toBe(69); // wave 16 includes the boss inside the total
+    expect(totals[4]).toBe(70); // wave 17 hits the cap
     for (let i = 1; i < totals.length; i += 1) {
       expect(totals[i]).toBeGreaterThanOrEqual(totals[i - 1]);
     }
-    expect(totals[3]).toBeGreaterThan(totals[0]); // wave 16 > wave 13
-    expect(buildWave(60, true).entries.length).toBe(60);
-    expect(buildWave(70, true).entries.length).toBe(60);
-    expect(buildWave(100, true).entries.length).toBe(60);
-    expect(buildWave(100000, true).entries.length).toBe(60);
+    for (let i = 0; i < totals.length; i += 1) {
+      expect(totals[i]).toBeGreaterThanOrEqual(60);
+      expect(totals[i]).toBeLessThanOrEqual(70);
+    }
+    expect(buildWave(16, true).entries.length).toBe(69);
+    expect(byType(buildWave(16, true).entries, 'colossus')).toHaveLength(1);
+    expect(buildWave(24, true).entries.length).toBe(70);
+    expect(buildWave(60, true).entries.length).toBe(70);
+    expect(buildWave(70, true).entries.length).toBe(70);
+    expect(buildWave(100, true).entries.length).toBe(70);
+    expect(buildWave(100000, true).entries.length).toBe(70);
     // Boss waves include the boss inside the total budget.
-    expect(buildWave(16, true).entries.length).toBe(42);
     for (let wave = 13; wave <= 70; wave += 1) {
       const total = buildWave(wave, true).entries.length;
-      expect(total).toBeLessThanOrEqual(60);
-      expect(total).toBeGreaterThan(0);
+      expect(total).toBeLessThanOrEqual(70);
+      expect(total).toBeGreaterThanOrEqual(60);
     }
   });
 

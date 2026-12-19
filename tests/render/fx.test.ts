@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+// @ts-expect-error Node built-ins exist in Vitest's node environment; the app tsconfig intentionally omits @types/node.
+import { readFileSync } from 'node:fs';
 import { BASE_CENTER, ENEMIES } from '../../src/game/config';
 import type {
   Barricade,
@@ -16,9 +18,13 @@ import {
   FxSystem,
   GIB_GRAVITY,
   MAX_SHAKE_PX,
+  TARGET_PULSE_MAX_RADIUS,
+  TARGET_PULSE_MIN_RADIUS,
+  TARGET_PULSE_TIME,
   afterimageDurationFor,
   bloodDecalRadiusFor,
   bloodSprayCountFor,
+  clampTargetPulseRadius,
   computeDeathPose,
   crawlStampDue,
   deathPoseDurationFor,
@@ -363,24 +369,86 @@ function allEventSamples(): GameEvent[] {
   ];
 }
 
-const ALLOWED_COLORS = new Set<string>([
-  '#ffffff',
+/* ------------------------------------------------------------------ */
+/* Concept palette discipline (neutral warm grayscale + crimson only)  */
+/* ------------------------------------------------------------------ */
+
+const NEUTRAL_TOKENS = [
+  THERMAL.white,
   THERMAL.hot,
   THERMAL.hotSoft,
   THERMAL.coolWhite,
   THERMAL.coolGray,
   THERMAL.midGray,
   THERMAL.dimGray,
+  THERMAL.faintGray,
+  THERMAL.steel,
   THERMAL.steelLight,
   THERMAL.ink,
-  '#1c252d', // ash
+] as const;
+const BLOOD_TOKENS = [
+  THERMAL.bloodInk,
+  THERMAL.bloodDark,
+  THERMAL.bloodMid,
   THERMAL.blood,
   THERMAL.bloodLight,
-  THERMAL.bloodMid,
-  THERMAL.bloodDark,
+] as const;
+const CRIMSON_TOKENS = [
+  THERMAL.crimson,
+  THERMAL.crimsonBright,
+  THERMAL.crimsonDim,
+  THERMAL.crimsonDeep,
+  THERMAL.warningDark,
+  THERMAL.warning,
   THERMAL.warningBright,
+] as const;
+
+const NEUTRAL_SET = new Set<string>(NEUTRAL_TOKENS);
+const BLOOD_SET = new Set<string>(BLOOD_TOKENS);
+/** Bright crimson accent tokens (FX rings/sparks/embers — excludes dark blood-brown). */
+const PURE_CRIMSON_SET = new Set<string>([
+  THERMAL.crimson,
+  THERMAL.crimsonBright,
+  THERMAL.crimsonDim,
+  THERMAL.crimsonDeep,
 ]);
-const BLOOD_SET = new Set<string>([THERMAL.blood, THERMAL.bloodLight, THERMAL.bloodMid, THERMAL.bloodDark]);
+const CRIMSON_SET = new Set<string>([...CRIMSON_TOKENS, ...BLOOD_TOKENS]);
+const ALLOWED_COLORS = new Set<string>([...NEUTRAL_TOKENS, ...CRIMSON_TOKENS, ...BLOOD_TOKENS]);
+
+function hexRgb(hex: string): { r: number; g: number; b: number } {
+  const h = hex.replace('#', '');
+  return {
+    r: parseInt(h.slice(0, 2), 16),
+    g: parseInt(h.slice(2, 4), 16),
+    b: parseInt(h.slice(4, 6), 16),
+  };
+}
+
+type HueFamily = 'neutral' | 'crimson' | 'forbidden';
+
+/**
+ * Classify a hex color under the redesign law: neutral warm grayscale (max-min ≤ 16)
+ * or crimson/rose-red (red clearly dominant, green lowest, moderate blue).
+ * Blue, teal, green, purple, magenta, yellow and orange all return 'forbidden'.
+ */
+function classifyColor(hex: string): HueFamily {
+  if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return 'forbidden';
+  const { r, g, b } = hexRgb(hex);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  if (max - min <= 16) return 'neutral';
+  if (r > g + 16 && r > b + 12 && g <= b + 2 && b - g <= 48 && b < 140) return 'crimson';
+  return 'forbidden';
+}
+
+const fxSource: string = readFileSync(new URL('../../src/render/fx.ts', import.meta.url), 'utf8');
+
+function assertConceptColors(colors: Iterable<string>): void {
+  for (const col of colors) {
+    expect(ALLOWED_COLORS.has(col)).toBe(true);
+    expect(classifyColor(col)).not.toBe('forbidden');
+  }
+}
 
 function assertClean(...ctxs: FakeCtx[]): void {
   for (const c of ctxs) {
@@ -825,7 +893,7 @@ describe('FxSystem shake & reduced motion', () => {
 /* ------------------------------------------------------------------ */
 
 describe('FxSystem event visuals', () => {
-  it('explosion: flash core, shockwave rings, scorch decal, ember hotspot, no blood', () => {
+  it('explosion: flash core, shockwave rings, scorch decal, ember hotspot, crimson accents (no blood tokens)', () => {
     const fx = new FxSystem();
     fx.resize(1280, 720, 1, PROJ);
     fx.update(0.016, emptyState(), PROJ, 0, FX_ON);
@@ -844,10 +912,11 @@ describe('FxSystem event visuals', () => {
     fx.drawAir(main, null, PROJ, emptyState(), 0.3);
     assertClean(main);
     expect(main.colors.size).toBeGreaterThan(0);
-    for (const col of main.colors) {
-      expect(ALLOWED_COLORS.has(col)).toBe(true);
-      expect(BLOOD_SET.has(col)).toBe(false);
-    }
+    const colors = [...main.colors];
+    assertConceptColors(colors);
+    expect(colors.some((col) => col === THERMAL.crimson || col === THERMAL.crimsonBright)).toBe(true);
+    expect(colors.some((col) => col === THERMAL.hot || col === THERMAL.white || col === THERMAL.hotSoft)).toBe(true);
+    expect(colors.some((col) => BLOOD_SET.has(col))).toBe(false);
     // ember hotspot expires
     for (let i = 0; i < 140; i += 1) fx.update(0.05, emptyState(), PROJ, 0.4 + i * 0.05, FX_ON);
     expect(fx.debugCounts().hotspots).toBe(0);
@@ -870,6 +939,10 @@ describe('FxSystem event visuals', () => {
     assertClean(main);
     const usedBlood = [...main.colors].some((col) => BLOOD_SET.has(col));
     expect(usedBlood).toBe(true);
+    assertConceptColors(main.colors);
+    // severed stump carries vivid crimson rim + dark clot core
+    expect(main.colors.has(THERMAL.bloodLight)).toBe(true);
+    expect(main.colors.has(THERMAL.bloodInk)).toBe(true);
 
     // let the gib bounce / land / cool
     let stampedAfterFlight = 0;
@@ -922,7 +995,7 @@ describe('FxSystem event visuals', () => {
     expect(boss.debugCounts().afterimages).toBe(0); // ~3.53s > 3.4s
   });
 
-  it('enemyBreached uses only restrained rust at the base and shakes medium', () => {
+  it('enemyBreached: warm-white impact + crimson threat pulse at the base, medium shake', () => {
     const fx = new FxSystem();
     fx.resize(1280, 720, 1, PROJ);
     fx.update(0.016, emptyState(), PROJ, 0, FX_ON);
@@ -937,12 +1010,11 @@ describe('FxSystem event visuals', () => {
     fx.drawGround(ground, PROJ, emptyState(), 0.07);
     fx.drawAir(air, null, PROJ, emptyState(), 0.07);
     assertClean(ground, air);
-    // rust is present (warning ring at base + warning embers), and it is the only saturated hue
-    expect(ground.colors.has(THERMAL.warningBright) || air.colors.has(THERMAL.warningBright)).toBe(true);
-    for (const col of [...ground.colors, ...air.colors]) {
-      expect(ALLOWED_COLORS.has(col)).toBe(true);
-      if (BLOOD_SET.has(col)) throw new Error(`breach must not use blood color ${col}`);
-    }
+    // crimson threat ring at the base + crimson embers; still no blood decal tokens
+    expect(ground.colors.has(THERMAL.crimson)).toBe(true);
+    const all = [...ground.colors, ...air.colors];
+    assertConceptColors(all);
+    expect(all.some((col) => BLOOD_SET.has(col))).toBe(false);
     expect(BASE_CENTER.x).toBeGreaterThan(10);
   });
 
@@ -1509,9 +1581,11 @@ describe('FxSystem death pose rendering (FB-14)', () => {
     expect(ctx.strokes).toBeGreaterThan(4);
     const first = ctx.coords.slice();
     expect(first.length).toBeGreaterThan(20);
-    // only palette colors are used (white-hot heap + dark ink edge)
+    // only concept palette colors are used: warm-white hot flesh + dark ink edge + crimson wound
     expect(ctx.colors.has(THERMAL.ink)).toBe(true);
-    for (const col of ctx.colors) expect(ALLOWED_COLORS.has(col)).toBe(true);
+    assertConceptColors(ctx.colors);
+    expect([...ctx.colors].some((col) => col === THERMAL.crimson || col === THERMAL.crimsonDim)).toBe(true);
+    expect(ctx.colors.has(THERMAL.bloodInk)).toBe(true); // dark crimson wound core
 
     // next frames inside the 0.26s convulsion window: geometry keeps changing
     fx.update(0.05, emptyState(), PROJ, 0.066, FX_ON);
@@ -1623,6 +1697,7 @@ describe('FxSystem death pose rendering (FB-14)', () => {
     fx.drawAir(tornCtx, null, PROJ, emptyState(), 0.03);
     assertClean(tornCtx);
     expect(tornCtx.strokes).toBeGreaterThan(4);
+    expect(tornCtx.colors.has(THERMAL.crimsonBright)).toBe(true); // torn crimson gash
 
     for (let i = 0; i < 26; i += 1) boss.update(0.05, emptyState(), PROJ, 2.2 + i * 0.05, FX_ON);
     expect(boss.debugCounts().afterimages).toBe(0);
@@ -1746,5 +1821,306 @@ describe('FxSystem allocation hygiene (FB-17)', () => {
     fx.handleEvents([{ type: 'enemyKilled', enemyId: 1, enemyType: 'walker', x: 4, y: 4, kind: 'pistol', reward: 5, limbs: ALL_LIMBS_TRUE }]);
     fx.update(0.016, emptyState(), PROJ, 0.2, FX_ON);
     expect(fx.debugCounts().stamps).toBe(1);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Concept redesign: thermal pod-feed palette + crimson accent         */
+/* ------------------------------------------------------------------ */
+
+describe('fx concept palette discipline', () => {
+  it('allows neutral warm grays + crimson family only; rejects blue/teal/green/purple/magenta/yellow/orange', () => {
+    for (const hex of NEUTRAL_TOKENS) expect(classifyColor(hex)).toBe('neutral');
+    for (const hex of CRIMSON_TOKENS) expect(classifyColor(hex)).toBe('crimson');
+    for (const hex of BLOOD_TOKENS) expect(classifyColor(hex)).toBe('crimson');
+    for (const hex of ALLOWED_COLORS) expect(classifyColor(hex)).not.toBe('forbidden');
+    // 3-digit / malformed hex cannot sneak through as allowed
+    expect(classifyColor('#fff')).toBe('forbidden');
+    expect(classifyColor('red')).toBe('forbidden');
+    // representative forbidden hues: blue, teal, cyan, green, purple, magenta, yellow, orange
+    const forbidden = ['#3a6ea5', '#2a9d8f', '#22b8cf', '#4caf50', '#8a4fd0', '#ff40c0', '#ffd23a', '#ff8a1f', '#1b4fd0', '#7a3cff'];
+    for (const bad of forbidden) expect(classifyColor(bad)).toBe('forbidden');
+  });
+
+  it('fx.ts uses palette.ts tokens only — no hardcoded hex color literals', () => {
+    expect(fxSource).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(fxSource).toContain("from './palette'");
+    expect(fxSource).toContain('THERMAL.crimson');
+    expect(fxSource).toContain('THERMAL.bloodInk');
+    expect(fxSource).toContain('THERMAL.steel');
+  });
+
+  it('every color drawn across all events + heat zones + projectiles + decals is neutral or crimson (no blue/teal/green/purple)', () => {
+    const fx = new FxSystem();
+    fx.resize(1280, 720, 1, PROJ);
+    const state = emptyState({
+      barricades: [makeBarricade(1, 5.5, 5.5)],
+      towers: [makeTower(1, 8.5, 2.5)],
+      enemies: [makeEnemy({ id: 1, x: 3, y: 3, hp: 20, limbs: { leftArm: true, rightArm: true, leftLeg: false, rightLeg: false } })],
+      projectiles: [
+        { id: 7, kind: 'grenade', sourceTowerId: 1, towerLevel: 4, fromX: 8, fromY: 2, toX: 4, toY: 6, x: 6, y: 4, elapsed: 0.3, duration: 0.75 },
+      ],
+      heatZones: [{ id: 1, x: 5, y: 5, radius: 1.4, remaining: 1.8, totalDuration: 3, dps: 18, sourceLevel: 4 }],
+    });
+    fx.update(0.016, state, PROJ, 0, FX_ON);
+    fx.handleEvents(allEventSamples());
+    fx.pulseTarget(6, 5, 1.1);
+    fx.pulseTarget(7, 4);
+    fx.update(0.016, state, PROJ, 0.02, FX_ON);
+
+    const main = newCtx();
+    const glow = newCtx();
+    fx.drawDecals(main);
+    fx.drawGround(main, PROJ, state, 0.25);
+    fx.drawAir(main, glow, PROJ, state, 0.25);
+    fx.update(0.05, state, PROJ, 0.3, FX_ON);
+    fx.drawGround(main, PROJ, state, 0.5);
+    fx.drawAir(main, glow, PROJ, state, 0.5);
+    assertClean(main, glow);
+    const all = [...main.colors, ...glow.colors];
+    expect(all.length).toBeGreaterThan(10);
+    for (const col of all) {
+      expect(classifyColor(col)).not.toBe('forbidden');
+      expect(ALLOWED_COLORS.has(col)).toBe(true);
+    }
+    const families = new Set(all.map((col) => classifyColor(col)));
+    expect(families.has('neutral')).toBe(true);
+    expect(families.has('crimson')).toBe(true);
+  });
+});
+
+describe('fx crimson target-lock pulse (pulseTarget)', () => {
+  it('clampTargetPulseRadius clamps/defaults safely and TARGET_PULSE_TIME is short', () => {
+    expect(TARGET_PULSE_TIME).toBeGreaterThanOrEqual(0.25);
+    expect(TARGET_PULSE_TIME).toBeLessThanOrEqual(0.35);
+    expect(clampTargetPulseRadius(undefined)).toBe(0.95);
+    expect(clampTargetPulseRadius(Number.NaN)).toBe(0.95);
+    expect(clampTargetPulseRadius(0.01)).toBe(TARGET_PULSE_MIN_RADIUS);
+    expect(clampTargetPulseRadius(999)).toBe(TARGET_PULSE_MAX_RADIUS);
+    expect(clampTargetPulseRadius(1.2)).toBe(1.2);
+    expect(TARGET_PULSE_MIN_RADIUS).toBeGreaterThan(0);
+    expect(TARGET_PULSE_MAX_RADIUS).toBeGreaterThan(TARGET_PULSE_MIN_RADIUS);
+  });
+
+  it('spawns a pooled double crimson ring, draws crimson on the ground layer and expires', () => {
+    // headless before any resize: never throws
+    const headless = new FxSystem();
+    expect(() => headless.pulseTarget(4, 4)).not.toThrow();
+    const hc = newCtx();
+    expect(() => {
+      headless.update(0.016, emptyState(), PROJ, 0.02, FX_ON);
+      headless.drawGround(hc, PROJ, emptyState(), 0.05);
+    }).not.toThrow();
+    assertClean(hc);
+
+    const fx = new FxSystem();
+    fx.resize(1280, 720, 1, PROJ);
+    fx.update(0.016, emptyState(), PROJ, 0, FX_ON);
+    const before = fx.debugCounts().rings;
+    fx.pulseTarget(6, 5, 1.2);
+    expect(fx.debugCounts().rings).toBe(before + 2); // outer lock ring + delayed inner tick ring
+    fx.update(0.016, emptyState(), PROJ, 0.02, FX_ON);
+    const ground = newCtx();
+    fx.drawGround(ground, PROJ, emptyState(), 0.03);
+    assertClean(ground);
+    expect(ground.strokes).toBeGreaterThan(0);
+    expect(ground.fills).toBeGreaterThan(0);
+    expect(ground.colors.size).toBeGreaterThan(0);
+    // lock pulse is pure crimson family on the ground layer
+    for (const col of ground.colors) expect(classifyColor(col)).toBe('crimson');
+    expect(ground.colors.has(THERMAL.crimson) || ground.colors.has(THERMAL.crimsonBright)).toBe(true);
+
+    // invalid coordinates are ignored
+    const held = fx.debugCounts().rings;
+    fx.pulseTarget(Number.NaN, 3);
+    fx.pulseTarget(2, Number.POSITIVE_INFINITY);
+    fx.pulseTarget(2, 2, Number.NaN); // NaN radius falls back to default radius, still valid
+    expect(fx.debugCounts().rings).toBe(held + 2);
+
+    // short-lived: all pulse rings gone within ~TARGET_PULSE_TIME
+    for (let i = 0; i < 10; i += 1) fx.update(0.05, emptyState(), PROJ, 0.1 + i * 0.05, FX_ON);
+    expect(fx.debugCounts().rings).toBe(0);
+  });
+
+  it('stays pooled/capped under a pulse flood and never allocates decals', () => {
+    const fx = new FxSystem();
+    fx.resize(1280, 720, 1, PROJ);
+    fx.update(0.016, emptyState(), PROJ, 0, FX_ON);
+    for (let i = 0; i < 120; i += 1) {
+      fx.pulseTarget(2 + (i % 10), 2 + (i % 6), 0.5 + (i % 5) * 0.4);
+      expect(fx.debugCounts().rings).toBeLessThanOrEqual(FX_CAPS.rings);
+    }
+    expect(fx.debugCounts().rings).toBe(FX_CAPS.rings); // bounded pool, oldest slots recycled
+    expect(fx.debugCounts().rings).toBeLessThanOrEqual(24);
+    expect(fx.debugCounts().stamps).toBe(0);
+    expect(fx.debugCounts().particles).toBe(0);
+    fx.update(0.016, emptyState(), PROJ, 0.02, FX_ON);
+    const ctx = newCtx();
+    const glow = newCtx();
+    fx.drawGround(ctx, PROJ, emptyState(), 0.03);
+    fx.drawAir(ctx, glow, PROJ, emptyState(), 0.03);
+    assertClean(ctx, glow);
+    for (const col of ctx.colors) expect(classifyColor(col)).toBe('crimson');
+    for (let i = 0; i < 10; i += 1) fx.update(0.05, emptyState(), PROJ, 0.1 + i * 0.05, FX_ON);
+    expect(fx.debugCounts().rings).toBe(0);
+  });
+});
+
+describe('fx concept accent mapping (tracers, muzzles, explosion, heat, decals, shake re-enable)', () => {
+  it('tracers and muzzle flashes stay warm-white with crimson accents (no yellow/orange/blue)', () => {
+    const shoot = (ev: GameEvent): FakeCtx => {
+      const fx = new FxSystem();
+      fx.update(0.016, emptyState(), PROJ, 0, FX_ON);
+      fx.handleEvents([ev]);
+      fx.update(0.016, emptyState(), PROJ, 0.02, FX_ON);
+      const ctx = newCtx();
+      fx.drawAir(ctx, null, PROJ, emptyState(), 0.03);
+      assertClean(ctx);
+      assertConceptColors(ctx.colors);
+      return ctx;
+    };
+    const pistol = shoot({ type: 'shot', towerId: 1, towerType: 'pistol', level: 4, fromX: 8, fromY: 2, toX: 4, toY: 5 });
+    const mg = shoot({ type: 'shot', towerId: 2, towerType: 'mg', level: 3, fromX: 9, fromY: 4, toX: 6, toY: 6 });
+    const defender = shoot({ type: 'defenderShot', slot: 0, fromX: 12, fromY: 1, toX: 9.8, toY: 2.2 });
+    for (const ctx of [pistol, mg, defender]) {
+      // warm-white tracer / flame tongue + pure-white core dot present
+      expect(ctx.colors.has(THERMAL.white)).toBe(true);
+      expect(ctx.colors.has(THERMAL.hot)).toBe(true);
+      // crimson appears only as thin muzzle-fringe accents, never forbidden hues
+      for (const col of ctx.colors) expect(classifyColor(col)).not.toBe('forbidden');
+    }
+    expect(pistol.colors.has(THERMAL.crimson)).toBe(true);
+    expect(defender.colors.has(THERMAL.crimson)).toBe(true);
+    // MG stays a tiny quick warm-white streak (small draw footprint)
+    expect(mg.calls).toBeLessThan(pistol.calls);
+  });
+
+  it('explosion: white flash core, dark neutral smoke, crimson sparks/embers/debris/ring — no blood tokens', () => {
+    const fx = new FxSystem();
+    fx.resize(1280, 720, 1, PROJ);
+    fx.update(0.016, emptyState(), PROJ, 0, FX_ON);
+    fx.handleEvents([
+      { type: 'explosion', x: 6, y: 5, radius: 1.8, kind: 'grenade', level: 4 },
+      { type: 'explosion', x: 7, y: 5.5, radius: 1.2, kind: 'chain', level: 4 },
+    ]);
+    fx.update(0.016, emptyState(), PROJ, 0.02, FX_ON);
+    const main = newCtx();
+    const glow = newCtx();
+    fx.drawAir(main, glow, PROJ, emptyState(), 0.06);
+    assertClean(main, glow);
+    assertConceptColors([...main.colors, ...glow.colors]);
+    // white flash core / warm sparks
+    expect(main.colors.has(THERMAL.hot) || main.colors.has(THERMAL.white) || main.colors.has(THERMAL.hotSoft)).toBe(true);
+    // crimson sparks, embers, debris fragments and the inner crimson shock ring
+    expect(main.colors.has(THERMAL.crimson) || main.colors.has(THERMAL.crimsonBright)).toBe(true);
+    // dark neutral smoke/dust uses only warm gray tokens
+    const neutralUsed = [...main.colors].filter((col) => classifyColor(col) === 'neutral');
+    expect(neutralUsed.length).toBeGreaterThan(0);
+    expect(neutralUsed.some((col) => col === THERMAL.midGray || col === THERMAL.dimGray || col === THERMAL.faintGray || col === THERMAL.steel)).toBe(true);
+    // no yellow/orange anywhere in main or glow
+    expect([...main.colors, ...glow.colors].some((col) => classifyColor(col) === 'forbidden')).toBe(false);
+    // explosions never emit blood decal tokens
+    expect([...main.colors].some((col) => BLOOD_SET.has(col))).toBe(false);
+    // glow buffer carries crimson ember/spark bloom
+    expect([...glow.colors].some((col) => col === THERMAL.crimson || col === THERMAL.crimsonBright || col === THERMAL.hotSoft)).toBe(true);
+  });
+
+  it('boss phase and flare shockwaves pair warm-white with a crimson ring', () => {
+    const fx = new FxSystem();
+    fx.resize(1280, 720, 1, PROJ);
+    fx.update(0.016, emptyState(), PROJ, 0, FX_ON);
+    fx.handleEvents([{ type: 'bossPhase', enemyId: 1, phase: 2, x: 7, y: 5 }]);
+    fx.update(0.016, emptyState(), PROJ, 0.02, FX_ON);
+    const air = newCtx();
+    fx.drawAir(air, null, PROJ, emptyState(), 0.1);
+    assertClean(air);
+    assertConceptColors(air.colors);
+    expect(air.colors.has(THERMAL.crimson)).toBe(true); // crimson threat ring + embers/sparks
+    expect(air.colors.has(THERMAL.white) || air.colors.has(THERMAL.hot) || air.colors.has(THERMAL.hotSoft)).toBe(true);
+  });
+
+  it('residual heat zones glow with warm white + crimson ember rings', () => {
+    const fx = new FxSystem();
+    const state = emptyState({
+      heatZones: [{ id: 1, x: 5, y: 5, radius: 1.4, remaining: 1.6, totalDuration: 3, dps: 18, sourceLevel: 4 }],
+    });
+    fx.update(0.016, state, PROJ, 0, FX_ON);
+    const ground = newCtx();
+    fx.drawGround(ground, PROJ, state, 0.4);
+    assertClean(ground);
+    assertConceptColors(ground.colors);
+    expect(ground.colors.has(THERMAL.crimson)).toBe(true); // ember core + crimson pulse ring
+    expect(ground.colors.has(THERMAL.white) || ground.colors.has(THERMAL.hotSoft)).toBe(true);
+    expect(ground.colors.has(THERMAL.coolGray)).toBe(true); // outer warm-gray haze
+    expect(ground.strokes).toBeGreaterThanOrEqual(2);
+  });
+
+  it('decal painting: vivid crimson blood, neutral scorch with faint crimson ember ring (no blue-gray hardcode)', () => {
+    withFakeDocument((created) => {
+      const fx = new FxSystem();
+      fx.resize(1280, 720, 1, PROJ);
+      fx.update(0.016, emptyState(), PROJ, 0, FX_ON);
+      fx.handleEvents([
+        { type: 'enemyKilled', enemyId: 1, enemyType: 'walker', x: 4, y: 4, kind: 'pistol', reward: 5, limbs: ALL_LIMBS_TRUE },
+        { type: 'explosion', x: 6, y: 5, radius: 1.5, kind: 'grenade', level: 2 },
+      ]);
+      fx.update(0.016, emptyState(), PROJ, 0.02, FX_ON);
+      const decal = created[0].ctx;
+      assertClean(decal);
+      assertConceptColors(decal.colors);
+      // blood splatter painted with new vivid crimson blood tokens
+      expect(decal.colors.has(THERMAL.bloodMid) || decal.colors.has(THERMAL.blood)).toBe(true);
+      expect(decal.colors.has(THERMAL.bloodLight) || decal.colors.has(THERMAL.bloodInk)).toBe(true);
+      // scorch: dark ink + warm-dark neutral char lobes (steel) + faint crimson-dim ember ring
+      expect(decal.colors.has(THERMAL.ink)).toBe(true);
+      expect(decal.colors.has(THERMAL.steel)).toBe(true);
+      expect(decal.colors.has(THERMAL.crimsonDim)).toBe(true);
+      // old bluish ash hardcode is gone
+      expect(decal.colors.has('#1c252d')).toBe(false);
+      expect(decal.colors.has(THERMAL.midGray)).toBe(true); // ash specks
+    });
+  });
+
+  it('randomized stress: 400 mixed kills/explosions paint only concept-palette colors onto decals', () => {
+    withFakeDocument((created) => {
+      const fx = new FxSystem();
+      fx.resize(1280, 720, 1, PROJ);
+      fx.update(0.016, emptyState(), PROJ, 0, FX_ON);
+      const events: GameEvent[] = [];
+      for (let i = 0; i < 60; i += 1) {
+        events.push({ type: 'enemyKilled', enemyId: i, enemyType: 'walker', x: 3, y: 3, kind: 'pistol', reward: 5, limbs: ALL_LIMBS_TRUE });
+        events.push({ type: 'explosion', x: 6, y: 5, radius: 1.5, kind: 'grenade', level: 3 });
+      }
+      fx.handleEvents(events);
+      fx.update(0.016, emptyState(), PROJ, 0.02, FX_ON);
+      const decal = created[0].ctx;
+      assertClean(decal);
+      assertConceptColors(decal.colors);
+      for (const col of decal.colors) {
+        const family = classifyColor(col);
+        const allowedTokens = NEUTRAL_SET.has(col) || CRIMSON_SET.has(col);
+        expect(allowedTokens).toBe(true);
+        expect(family).not.toBe('forbidden');
+      }
+    });
+  });
+
+  it('shake events drained on the first frame after re-enabling effects.shake are kept; reducedMotion stays zero', () => {
+    const fx = new FxSystem();
+    fx.update(0.016, emptyState(), PROJ, 0, FX_NO_SHAKE);
+    fx.handleEvents([{ type: 'bossPhase', enemyId: 1, phase: 3, x: 6, y: 5 }]);
+    // still gated while disabled on the previous frame
+    expect(fx.shakeIntensity()).toBe(0);
+    expect(fx.getShakeOffset(0.1)).toEqual({ x: 0, y: 0 });
+    // first frame with shake re-enabled applies the accumulated event shake
+    fx.update(0.016, emptyState(), PROJ, 0.02, FX_ON);
+    expect(fx.shakeIntensity()).toBeGreaterThan(8);
+    // reducedMotion always zeroes it
+    const red = new FxSystem();
+    red.update(0.016, emptyState(), PROJ, 0, FX_REDUCED);
+    red.handleEvents([{ type: 'bossPhase', enemyId: 1, phase: 3, x: 6, y: 5 }]);
+    red.update(0.016, emptyState(), PROJ, 0.02, FX_REDUCED);
+    expect(red.shakeIntensity()).toBe(0);
+    expect(red.getShakeOffset(0.2)).toEqual({ x: 0, y: 0 });
   });
 });

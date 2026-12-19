@@ -676,13 +676,19 @@ export class Sfx {
     });
   }
 
-  /** Boss phase transition: huge roar + sub impact (longer/lower for phase 3). */
+  /**
+   * Boss phase transition: huge roar + sub impact with an added low metallic
+   * drone/siren character — an inharmonic ring pair (~156 + ~233 Hz, slow
+   * swell, ~1.2 s sustained decay) and a muted falling klaxon swell
+   * (~147→98 Hz). Phase 3 is lower and slightly longer than phase 2.
+   */
   bossPhase(phase: number, s: number): void {
     const p3 = typeof phase === 'number' && phase >= 3;
     const p = vary(1, 0.04, s);
     const lowMul = p3 ? 0.8 : 1;
     const tail = p3 ? 1.25 : 1;
-    this.play(p3 ? 1.6 : 1.2, (v) => {
+    this.play(p3 ? 1.5 : 1.3, (v) => {
+      // --- sub impact + roar (existing) ---
       v.tone({
         wave: 'sine',
         freq: 56 * lowMul * p,
@@ -721,6 +727,45 @@ export class Sfx {
         hold: 0.12,
         decay: 0.7 * tail,
         filter: { type: 'lowpass', freq: 760 * lowMul, freqEnd: 150 * lowMul, sweep: 0.6, q: 0.8 },
+      });
+
+      // --- added low metallic drone / siren character (new, quieter than the roar) ---
+      // Inharmonic metallic ring pair (~156 Hz + ~233 Hz) with a slow swell.
+      v.tone({
+        wave: 'triangle',
+        freq: 156 * lowMul,
+        freqEnd: 148 * lowMul,
+        sweep: 0.9,
+        gain: 0.08,
+        attack: 0.09,
+        hold: 0.2,
+        decay: 0.95,
+        filter: { type: 'lowpass', freq: 620 * lowMul, freqEnd: 420 * lowMul, sweep: 0.9, q: 1.8 },
+      });
+      v.tone({
+        wave: 'triangle',
+        freq: 233 * lowMul,
+        freqEnd: 220 * lowMul,
+        sweep: 0.8,
+        gain: 0.045,
+        attack: 0.08,
+        hold: 0.16,
+        decay: 0.84,
+        when: 0.02,
+        filter: { type: 'lowpass', freq: 820 * lowMul, freqEnd: 640 * lowMul, sweep: 0.8, q: 2 },
+      });
+      // Muted falling klaxon swell (saw ~147→98 Hz through a dark lowpass).
+      v.tone({
+        wave: 'sawtooth',
+        freq: 147 * lowMul * p,
+        freqEnd: 98 * lowMul * p,
+        sweep: 0.9,
+        gain: 0.135,
+        attack: 0.12,
+        hold: 0.25,
+        decay: 0.7 * tail,
+        when: 0.14,
+        filter: { type: 'lowpass', freq: 540 * lowMul, freqEnd: 300 * lowMul, sweep: 0.9, q: 1.3 },
       });
     });
   }
@@ -1138,11 +1183,17 @@ export class Sfx {
   /* Waves / abilities / stings                                        */
   /* ---------------------------------------------------------------- */
 
-  /** Wave start: low saw horn swell. Boss waves are lower, longer, ominous. */
+  /**
+   * Wave start: low saw horn swell. Boss waves keep the horn (lower, longer)
+   * and add a beat-frequency saw drone pair (~55 / 60.2 Hz), a low two-tone
+   * metal siren swell (147 → 196 Hz) and a brief inharmonic partial (~233 Hz)
+   * so a boss wave reads as an incoming threat klaxon. Total ~2.4 s.
+   */
   waveStart(isBoss: boolean, wave: number): void {
     const boss = !!isBoss;
     const f = boss ? 0.5 : 1;
-    this.play(boss ? 1.85 : 1.15, (v) => {
+    this.play(boss ? 2.4 : 1.15, (v) => {
+      // --- low saw horn swell (existing) ---
       v.tone({
         wave: 'sawtooth',
         freq: 146.8 * f,
@@ -1192,6 +1243,64 @@ export class Sfx {
         hold: boss ? 0.35 : 0.18,
         decay: boss ? 0.6 : 0.32,
         filter: { type: 'lowpass', freq: boss ? 420 : 620, q: 0.7 },
+      });
+
+      if (!boss) return;
+
+      // --- boss-only: beat-frequency sawtooth drone pair (55 / 60.2 Hz, ~5 Hz beat) ---
+      v.tone({
+        wave: 'sawtooth',
+        freq: 55,
+        gain: 0.1,
+        attack: 0.38,
+        hold: 0.95,
+        decay: 0.85,
+        when: 0.04,
+        filter: { type: 'lowpass', freq: 500, freqEnd: 580, sweep: 1.2, q: 1.5 },
+      });
+      v.tone({
+        wave: 'sawtooth',
+        freq: 60.2,
+        gain: 0.085,
+        attack: 0.42,
+        hold: 0.9,
+        decay: 0.8,
+        when: 0.07,
+        filter: { type: 'lowpass', freq: 520, freqEnd: 600, sweep: 1.2, q: 1.5 },
+      });
+      // --- boss-only: low two-tone metal siren swell (147 Hz then 196 Hz) ---
+      v.tone({
+        wave: 'sawtooth',
+        freq: 147,
+        gain: 0.09,
+        attack: 0.24,
+        hold: 0.3,
+        decay: 0.55,
+        when: 0.2,
+        filter: { type: 'lowpass', freq: 820, freqEnd: 700, sweep: 0.6, q: 1.3 },
+      });
+      v.tone({
+        wave: 'sawtooth',
+        freq: 196,
+        gain: 0.1,
+        attack: 0.22,
+        hold: 0.42,
+        decay: 0.68,
+        when: 1.0,
+        filter: { type: 'lowpass', freq: 920, freqEnd: 760, sweep: 0.7, q: 1.3 },
+      });
+      // --- boss-only: brief inharmonic metallic partial (~233 Hz, 0.26 s active) ---
+      v.tone({
+        wave: 'triangle',
+        freq: 233,
+        freqEnd: 227,
+        sweep: 0.16,
+        gain: 0.045,
+        attack: 0.02,
+        hold: 0.08,
+        decay: 0.16,
+        when: 1.0,
+        filter: { type: 'lowpass', freq: 1200, q: 1.4 },
       });
     });
   }
@@ -1384,75 +1493,116 @@ export class Sfx {
   /* UI                                                                */
   /* ---------------------------------------------------------------- */
 
+  /**
+   * UI palette: short sensor/console ticks and ack tones for the thermal pod
+   * feed. All four stay quiet (layer peaks ≤ 0.08), total ≤ 0.28 s and avoid
+   * 2–4 kHz tonal rings (the bandpass noise ticks are brief broadband ticks).
+   */
   ui(kind: SfxUiKind): void {
     if (kind === 'click') {
-      this.play(0.05, (v) => {
+      // Dry sensor tick: tight ~3.4 kHz bandpass transient + tiny falling blip.
+      this.play(0.04, (v) => {
         v.noise({
-          gain: 0.06,
-          attack: 0.001,
+          gain: 0.07,
+          attack: 0.0008,
           hold: 0.001,
-          decay: 0.016,
-          filter: { type: 'bandpass', freq: 2500, q: 2 },
+          decay: 0.014,
+          filter: { type: 'bandpass', freq: 3400, freqEnd: 3200, sweep: 0.014, q: 3.2 },
         });
         v.tone({
           wave: 'sine',
-          freq: 880,
-          freqEnd: 660,
+          freq: 1320,
+          freqEnd: 1120,
           sweep: 0.02,
-          gain: 0.035,
+          gain: 0.04,
           attack: 0.001,
           hold: 0.002,
-          decay: 0.018,
+          decay: 0.022,
         });
       });
       return;
     }
     if (kind === 'select') {
-      this.play(0.12, (v) => {
-        v.tone({ wave: 'triangle', freq: 520, gain: 0.075, attack: 0.002, hold: 0.01, decay: 0.045 });
+      // Sensor lock/ack: quick contact tick then a two-step rising blip (880 → 1320 Hz).
+      this.play(0.11, (v) => {
+        v.noise({
+          gain: 0.055,
+          attack: 0.0008,
+          hold: 0.001,
+          decay: 0.012,
+          filter: { type: 'bandpass', freq: 3200, freqEnd: 2900, sweep: 0.012, q: 3 },
+        });
         v.tone({
           wave: 'triangle',
-          freq: 780,
-          gain: 0.08,
+          freq: 880,
+          gain: 0.055,
+          attack: 0.002,
+          hold: 0.008,
+          decay: 0.035,
+          when: 0,
+        });
+        v.tone({
+          wave: 'sine',
+          freq: 1320,
+          gain: 0.06,
           attack: 0.002,
           hold: 0.012,
-          decay: 0.055,
-          when: 0.045,
+          decay: 0.05,
+          when: 0.035,
         });
       });
       return;
     }
     if (kind === 'error') {
-      this.play(0.24, (v) => {
+      // Muted denial: double low buzz (132 → 117 Hz through a lowpass) + short bandpass click.
+      this.play(0.22, (v) => {
+        v.noise({
+          gain: 0.035,
+          attack: 0.001,
+          hold: 0.001,
+          decay: 0.014,
+          filter: { type: 'bandpass', freq: 1600, freqEnd: 1200, sweep: 0.014, q: 2.2 },
+        });
         v.tone({
           wave: 'square',
           freq: 132,
-          gain: 0.075,
+          gain: 0.07,
           attack: 0.003,
-          hold: 0.055,
+          hold: 0.05,
           decay: 0.02,
           when: 0,
           linear: true,
-          filter: { type: 'lowpass', freq: 720, q: 1 },
+          filter: { type: 'lowpass', freq: 650, q: 1 },
         });
         v.tone({
           wave: 'square',
           freq: 117,
-          gain: 0.075,
+          gain: 0.07,
           attack: 0.003,
-          hold: 0.065,
+          hold: 0.06,
           decay: 0.03,
-          when: 0.1,
+          when: 0.095,
           linear: true,
-          filter: { type: 'lowpass', freq: 660, q: 1 },
+          filter: { type: 'lowpass', freq: 620, q: 1 },
         });
       });
       return;
     }
     if (kind === 'confirm') {
-      this.play(0.3, (v) => {
-        v.tone({ wave: 'sine', freq: 587.33, gain: 0.08, attack: 0.003, hold: 0.03, decay: 0.11, when: 0 });
-        v.tone({ wave: 'sine', freq: 880.0, gain: 0.085, attack: 0.003, hold: 0.035, decay: 0.16, when: 0.07 });
+      // Sensor confirm: two-note rising ack (660 → 990 Hz, soft 3 ms attack) +
+      // quiet fifth harmonic and a tiny high sensor tick.
+      this.play(0.28, (v) => {
+        v.tone({ wave: 'triangle', freq: 660, gain: 0.075, attack: 0.003, hold: 0.028, decay: 0.1, when: 0 });
+        v.tone({ wave: 'triangle', freq: 990, gain: 0.08, attack: 0.003, hold: 0.035, decay: 0.15, when: 0.07 });
+        v.tone({ wave: 'sine', freq: 1485, gain: 0.02, attack: 0.004, hold: 0.02, decay: 0.11, when: 0.07 });
+        v.noise({
+          gain: 0.028,
+          attack: 0.0008,
+          hold: 0.001,
+          decay: 0.012,
+          when: 0.07,
+          filter: { type: 'bandpass', freq: 3300, freqEnd: 3000, sweep: 0.012, q: 3 },
+        });
       });
     }
   }

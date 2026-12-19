@@ -1,6 +1,11 @@
 /**
- * Survivor defenders (잔열: AFTERHEAT) — procedural thermal-silhouette figures
- * that hold the base firing line.
+ * Survivor defenders (잔열: AFTERHEAT — 「열영상 포드 피드」 redesign).
+ *
+ * Survivors are the bright, warm-neutral human counterpoint to the infected
+ * horde: warm gray / off-white thermal silhouettes with soft body heat bloom,
+ * feathered organic edges, pale inner cores, mottled grain dabs and crisp
+ * human proportions. They carry NO crimson / rose / red — that language is
+ * reserved for infected heat spots and targeting/threat markers.
  *
  * Public API (consumed by CharacterRenderer.drawDefender):
  *   getDefenderStance(slot)       — per-slot posture / build / phase
@@ -12,9 +17,12 @@
  *   converts them to CSS px. The body is solved in local y-up body units with
  *   +x = forward (toward the rifle muzzle) and mirrored via scale(facing, -1).
  * - Nominal figure height is 1.0 body unit; on screen it is scaled to about
- *   `cmd.tilePx * 0.95` CSS px tall.
- * - No filter / shadowBlur / gradients / Path2D / external assets. Every layer
- *   is wrapped in its own save()/restore(), so ctx/glowCtx state is preserved.
+ *   `cmd.tilePx * cmd.actorScale * 0.95` CSS px tall. `actorScale` (default 1,
+ *   clamped 0.25..4) multiplies every pixel-scaled effect — figure, shadow,
+ *   halos, muzzle flash, shoulder height used for aim elevation.
+ * - No filter / shadowBlur / gradients / Path2D / external assets / per-frame
+ *   arrays. Every layer is wrapped in its own save()/restore(), so ctx and
+ *   glowCtx state is preserved.
  */
 
 import type { Vec2 } from '../game/types';
@@ -24,9 +32,11 @@ import {
   clamp01,
   drawGroundHalo,
   drawGroundShadow,
+  drawMottle,
   drawMuzzleFlash,
   fillDisc,
   strokeCapsule,
+  warmWhite,
 } from './characterDraw';
 
 /* ------------------------------------------------------------------ */
@@ -299,6 +309,10 @@ interface DefenderPose {
   muzzleX: number;
   muzzleY: number;
   flash: number;
+  /** Per-slot deterministic grain seed for mottled dabs. */
+  seed: number;
+  /** Subtle body-heat halo pulse (1 ± 0.035; damped by reducedMotion). */
+  halo: number;
 }
 
 function buildPose(
@@ -314,6 +328,7 @@ function buildPose(
   const ph = Number.isFinite(stance.phase) ? stance.phase : 0;
   const breath = Math.sin(t * 1.85 + ph) * motion;
   const sway = Math.sin(t * 0.9 + ph * 1.31 + 0.7) * motion;
+  const halo = 1 + 0.035 * Math.sin(t * 2.1 + ph + 0.4) * motion;
 
   const flash = clamp01(fireFlash);
   const build = clamp(stance.build, 0.85, 1.15);
@@ -446,94 +461,225 @@ function buildPose(
     muzzleX,
     muzzleY,
     flash,
+    seed: 5.3 + ph * 7.9,
+    halo,
   };
 }
 
 /* ------------------------------------------------------------------ */
-/* Drawing                                                             */
+/* Warm-neutral defender palette (NO crimson / rose / pink)            */
 /* ------------------------------------------------------------------ */
 
-// Greyscale thermal palette: bright white silhouette + darker grey gear hints.
-const C_BODY = '#f2f2f2';
-const C_BRIGHT = '#ffffff';
-const C_SECONDARY = '#d4d4d4';
-const C_FAR = '#b6b6b6';
-const C_FAR_DIM = '#9e9e9e';
-const C_VEST = '#7f7f7f';
-const C_DETAIL = '#8f8f8f';
-const C_DARK = '#666666';
+const C_BODY = '#e0dcd5'; // main warm-gray body mass — brighter than raised infected, below rim/white
+const C_BODY_LIGHT = '#ece9e2'; // lit body planes / pale cores (stays below rim tone)
+const C_RIM = '#f6f3ec'; // limited rim strokes: shoulder/head/helmet top + rifle top edges
+const C_GLINT = '#fffdf6'; // tiny warm-white glints only (chest lamp, headgear top, muzzle flash)
+const C_SECONDARY = '#c2beb7'; // secondary warm light gray (headgear, gear, far-limb core, stock)
+const C_MID = '#a5a29c'; // dim warm-gray gear / support-hand glove
+const C_FAR = '#9f9c96'; // far-side limb base
+const C_VEST = '#6f6d68'; // vest / plate carrier (kept dark for human detail contrast)
+const C_DARK = '#55534f'; // belt, grip, deep shadow parts
+const C_DETAIL = '#8a8781'; // straps, rails, pouches, scuffs
+
+const C_FEATHER = 'rgba(196,190,178,0.30)'; // soft warm organic edge under-stroke
+const C_FEATHER_DIM = 'rgba(168,164,156,0.24)';
+const C_SHADE = 'rgba(74,70,63,0.26)'; // soft inner torso shading
+const C_SHADE_SOFT = 'rgba(124,119,109,0.24)';
+const C_DAB_DARK = 'rgba(63,59,53,0.22)'; // mottled grain dabs
+const C_DAB_WARM = 'rgba(236,233,226,0.28)'; // warm-gray scuffs on dark gear (no pure white dabs)
+const C_DAB_LIGHT = 'rgba(246,243,236,0.28)'; // rim-tone dabs (not pure white)
+const C_VEST_SHADE = 'rgba(48,46,42,0.42)';
+const C_EYE = 'rgba(64,61,56,0.78)';
+const C_SUBTLE_EDGE = 'rgba(206,202,192,0.22)';
 
 const TAU = Math.PI * 2;
 
-function whiteA(a: number): string {
-  const v = Math.round(clamp01(a) * 1000) / 1000;
-  return `rgba(255,255,255,${v})`;
+/* ------------------------------------------------------------------ */
+/* Layered drawing primitives (local, zero allocations)                */
+/* ------------------------------------------------------------------ */
+
+/** Organic limb: warm feather under-stroke → body mass → pale lit core. */
+function layeredLimb(
+  ctx: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  width: number,
+  bodyColor: string,
+  coreColor: string,
+  dim = false,
+): void {
+  strokeCapsule(ctx, ax, ay, bx, by, width + 0.026, dim ? C_FEATHER_DIM : C_FEATHER);
+  strokeCapsule(ctx, ax, ay, bx, by, width, bodyColor);
+  const off = width * 0.11;
+  strokeCapsule(ctx, ax, ay + off, bx, by + off, width * 0.56, coreColor);
 }
+
+/** Joint / head disc: soft feather halo, body disc, offset pale core toward light (+y). */
+function layeredDisc(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  bodyColor: string,
+  coreColor: string,
+  dim = false,
+): void {
+  fillDisc(ctx, x, y, r + 0.013, dim ? C_FEATHER_DIM : C_FEATHER);
+  fillDisc(ctx, x, y, r, bodyColor);
+  fillDisc(ctx, x + r * 0.08, y + r * 0.2, r * 0.58, coreColor);
+}
+
+/** Scatter grain dabs along a limb capsule using one batched mottle pass. */
+function limbMottle(
+  ctx: CanvasRenderingContext2D,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
+  width: number,
+  seed: number,
+  count: number,
+  color: string,
+): void {
+  const mx = (ax + bx) * 0.5;
+  const my = (ay + by) * 0.5;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = Math.hypot(dx, dy);
+  if (!(len > 1e-4) || !Number.isFinite(len)) return;
+  drawMottle(
+    ctx,
+    mx,
+    my,
+    width * 0.36,
+    len * 0.4,
+    seed,
+    count,
+    Math.max(0.008, width * 0.16),
+    color,
+    Math.atan2(-dx, dy),
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Main layer                                                          */
+/* ------------------------------------------------------------------ */
 
 function drawDefenderMain(
   ctx: CanvasRenderingContext2D,
   pose: DefenderPose,
   base: { x: number; y: number },
-  tilePx: number,
+  scalePx: number,
 ): void {
   const build = pose.build;
-  const scale = (tilePx * HEIGHT_FACTOR) / NOMINAL_HEIGHT;
+  const tile = scalePx;
+  const scale = (tile * HEIGHT_FACTOR) / NOMINAL_HEIGHT;
+  const figureH = tile * HEIGHT_FACTOR;
+  const seed = pose.seed;
+
   ctx.save();
   try {
-    // Ground contact: dark shadow + soft thermal halo in screen space.
-    drawGroundShadow(ctx, base.x, base.y + tilePx * 0.02, tilePx * 0.23 * build, tilePx * 0.085, 0.9);
-    drawGroundHalo(ctx, base.x, base.y - tilePx * 0.005, tilePx * 0.34, tilePx * 0.14, 0.75);
+    // ---- Ground contact: dark shadow + layered warm contact halo ----
+    drawGroundShadow(ctx, base.x, base.y + tile * 0.02, tile * 0.24 * build, tile * 0.088, 0.95);
+    drawGroundHalo(ctx, base.x, base.y - tile * 0.005, tile * 0.38, tile * 0.155, 0.85);
+
+    // ---- Soft warm body heat halo behind the silhouette (low alpha, gentle steps) ----
+    const haloX = base.x - pose.facing * figureH * 0.025;
+    const haloY = base.y - figureH * 0.46 - pose.stanceY * figureH;
+    const halo = pose.halo;
+    ctx.fillStyle = warmWhite(0.03 * halo);
+    ctx.beginPath();
+    ctx.ellipse(haloX, haloY, figureH * 0.38 * halo, figureH * 0.5 * halo, 0, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = warmWhite(0.042 * halo);
+    ctx.beginPath();
+    ctx.ellipse(haloX, haloY, figureH * 0.23 * halo, figureH * 0.34 * halo, 0, 0, TAU);
+    ctx.fill();
 
     ctx.translate(base.x, base.y);
     ctx.scale(scale * pose.facing, -scale);
     ctx.translate(0, pose.stanceY);
 
-    // --- Far leg (front foot, dimmer for depth) ---
-    strokeCapsule(ctx, pose.hipFarX, pose.hipFarY, pose.kneeFarX, pose.kneeFarY, 0.082 * build, C_FAR);
-    strokeCapsule(ctx, pose.kneeFarX, pose.kneeFarY, pose.footFarX, pose.footFarY, 0.066 * build, C_FAR);
-    fillDisc(ctx, pose.kneeFarX, pose.kneeFarY, 0.043 * build, C_FAR);
+    // ================= Far leg (front foot; dimmer for depth) =================
+    layeredLimb(ctx, pose.hipFarX, pose.hipFarY, pose.kneeFarX, pose.kneeFarY, 0.082 * build, C_FAR, C_SECONDARY, true);
+    limbMottle(ctx, pose.hipFarX, pose.hipFarY, pose.kneeFarX, pose.kneeFarY, 0.082 * build, seed + 1.1, 2, C_DAB_DARK);
+    layeredLimb(ctx, pose.kneeFarX, pose.kneeFarY, pose.footFarX, pose.footFarY, 0.064 * build, C_FAR, C_SECONDARY, true);
+    limbMottle(ctx, pose.kneeFarX, pose.kneeFarY, pose.footFarX, pose.footFarY, 0.064 * build, seed + 2.3, 1, C_DAB_DARK);
+    layeredDisc(ctx, pose.kneeFarX, pose.kneeFarY, 0.041 * build, C_FAR, C_SECONDARY, true);
+    // Far boot: layered warm plates.
+    strokeCapsule(ctx, pose.footFarX - 0.022, pose.footFarY, pose.footFarX + 0.078, pose.footFarY + 0.012, 0.076, C_FEATHER_DIM);
+    strokeCapsule(ctx, pose.footFarX - 0.02, pose.footFarY, pose.footFarX + 0.075, pose.footFarY + 0.012, 0.06, C_FAR);
+    strokeCapsule(ctx, pose.footFarX - 0.012, pose.footFarY + 0.014, pose.footFarX + 0.07, pose.footFarY + 0.024, 0.026, C_SECONDARY);
+
+    // ================= Near leg (rear foot; bright, layered) =================
+    layeredLimb(ctx, pose.hipNearX, pose.hipNearY, pose.kneeNearX, pose.kneeNearY, 0.09 * build, C_BODY, C_BODY_LIGHT);
+    limbMottle(ctx, pose.hipNearX, pose.hipNearY, pose.kneeNearX, pose.kneeNearY, 0.09 * build, seed + 3.7, 3, C_DAB_DARK);
+    limbMottle(ctx, pose.hipNearX, pose.hipNearY, pose.kneeNearX, pose.kneeNearY, 0.07 * build, seed + 4.9, 2, C_DAB_LIGHT);
+    layeredLimb(ctx, pose.kneeNearX, pose.kneeNearY, pose.footNearX, pose.footNearY, 0.072 * build, C_BODY, C_BODY_LIGHT);
+    limbMottle(ctx, pose.kneeNearX, pose.kneeNearY, pose.footNearX, pose.footNearY, 0.072 * build, seed + 6.1, 2, C_DAB_DARK);
+    layeredDisc(ctx, pose.kneeNearX, pose.kneeNearY, 0.046 * build, C_BODY, C_BODY_LIGHT);
+    // Near boot with feather, body and warm rim light.
+    strokeCapsule(ctx, pose.footNearX - 0.024, pose.footNearY, pose.footNearX + 0.084, pose.footNearY + 0.012, 0.084, C_FEATHER);
+    strokeCapsule(ctx, pose.footNearX - 0.022, pose.footNearY, pose.footNearX + 0.082, pose.footNearY + 0.012, 0.068, C_BODY);
+    strokeCapsule(ctx, pose.footNearX - 0.012, pose.footNearY + 0.014, pose.footNearX + 0.076, pose.footNearY + 0.026, 0.024, C_RIM);
+    fillDisc(ctx, pose.footNearX + 0.07, pose.footNearY + 0.018, 0.022, C_BODY_LIGHT);
+
+    // ================= Far arm (support arm; dimmer, behind torso) =================
+    layeredLimb(ctx, pose.shoulderFarX, pose.shoulderFarY, pose.elbowFarX, pose.elbowFarY, 0.072 * build, C_FAR, C_SECONDARY, true);
+    limbMottle(ctx, pose.shoulderFarX, pose.shoulderFarY, pose.elbowFarX, pose.elbowFarY, 0.072 * build, seed + 7.3, 2, C_DAB_DARK);
+    layeredDisc(ctx, pose.elbowFarX, pose.elbowFarY, 0.036 * build, C_FAR, C_SECONDARY, true);
+    layeredLimb(ctx, pose.elbowFarX, pose.elbowFarY, pose.handFarX, pose.handFarY, 0.058 * build, C_FAR, C_SECONDARY, true);
+
+    // ================= Torso =================
+    layeredDisc(ctx, pose.pelvisX, pose.pelvisY, 0.086 * build, C_BODY, C_BODY_LIGHT);
+    // Soft feathered torso column + main warm body mass.
+    strokeCapsule(ctx, pose.pelvisX, pose.pelvisY + 0.015, pose.neckBaseX, pose.neckBaseY - 0.012, 0.202 * build, C_FEATHER);
+    strokeCapsule(ctx, pose.pelvisX, pose.pelvisY + 0.015, pose.neckBaseX, pose.neckBaseY - 0.012, 0.175 * build, C_BODY);
+    const tx = pose.torsoX;
+    const ty = pose.torsoY;
+    const bx = ty;
+    const by = -tx;
+    // Pale core along the lit (front) side of the torso.
     strokeCapsule(
       ctx,
-      pose.footFarX - 0.02,
-      pose.footFarY,
-      pose.footFarX + 0.075,
-      pose.footFarY + 0.012,
-      0.06,
-      C_FAR_DIM,
+      pose.pelvisX + 0.02 * build,
+      pose.pelvisY + ty * (pose.torsoLen * 0.16) + 0.012,
+      pose.neckBaseX + 0.016 * build,
+      pose.neckBaseY - 0.03,
+      0.1 * build,
+      C_BODY_LIGHT,
     );
-
-    // --- Near leg (rear foot, bright) ---
-    strokeCapsule(ctx, pose.hipNearX, pose.hipNearY, pose.kneeNearX, pose.kneeNearY, 0.09 * build, C_BODY);
-    strokeCapsule(ctx, pose.kneeNearX, pose.kneeNearY, pose.footNearX, pose.footNearY, 0.072 * build, C_BODY);
-    fillDisc(ctx, pose.kneeNearX, pose.kneeNearY, 0.047 * build, C_BODY);
+    // Soft inner torso shading along the back and under-rib (gives volume).
     strokeCapsule(
       ctx,
-      pose.footNearX - 0.022,
-      pose.footNearY,
-      pose.footNearX + 0.082,
-      pose.footNearY + 0.012,
-      0.068,
-      C_BRIGHT,
+      pose.pelvisX - 0.045 * build,
+      pose.pelvisY + 0.03,
+      pose.pelvisX + tx * (pose.torsoLen * 0.7) - 0.05 * build,
+      pose.pelvisY + ty * (pose.torsoLen * 0.7) - 0.005,
+      0.07 * build,
+      C_SHADE_SOFT,
     );
-
-    // --- Far arm (support arm, dimmer, behind the torso) ---
-    strokeCapsule(ctx, pose.shoulderFarX, pose.shoulderFarY, pose.elbowFarX, pose.elbowFarY, 0.072 * build, C_FAR);
-    strokeCapsule(ctx, pose.elbowFarX, pose.elbowFarY, pose.handFarX, pose.handFarY, 0.058 * build, C_FAR);
-    fillDisc(ctx, pose.elbowFarX, pose.elbowFarY, 0.037 * build, C_FAR);
-
-    // --- Torso ---
-    fillDisc(ctx, pose.pelvisX, pose.pelvisY, 0.088 * build, C_BODY);
-    // Main torso column (pelvis → neck base).
     strokeCapsule(
       ctx,
-      pose.pelvisX,
-      pose.pelvisY + 0.015,
-      pose.neckBaseX,
-      pose.neckBaseY - 0.012,
-      0.175 * build,
-      C_BODY,
+      pose.pelvisX - 0.055 * build,
+      pose.pelvisY + 0.02,
+      pose.pelvisX - 0.02 * build,
+      pose.pelvisY + 0.11,
+      0.045 * build,
+      C_SHADE,
     );
-    // Shoulder mass for a broad, human upper-body silhouette.
+    // Shoulder mass: feather + body + pale top light.
+    strokeCapsule(
+      ctx,
+      pose.shoulderNearX - 0.012,
+      pose.shoulderNearY - 0.002,
+      pose.shoulderFarX + 0.004,
+      pose.shoulderFarY + 0.004,
+      0.154 * build,
+      C_FEATHER,
+    );
     strokeCapsule(
       ctx,
       pose.shoulderNearX - 0.012,
@@ -543,28 +689,57 @@ function drawDefenderMain(
       0.125 * build,
       C_BODY,
     );
+    strokeCapsule(
+      ctx,
+      pose.shoulderNearX - 0.004,
+      pose.shoulderNearY + 0.022,
+      pose.shoulderFarX + 0.012,
+      pose.shoulderFarY + 0.032,
+      0.05 * build,
+      C_RIM,
+    );
 
-    // Vest / plate carrier panel (grey, follows torso axis) + belt + pouches.
-    const tx = pose.torsoX;
-    const ty = pose.torsoY;
-    const bx = ty;
-    const by = -tx;
+    // Torso mottled thermal grain (batched dabs, zero allocations).
+    const midTorsoX = pose.pelvisX + tx * (pose.torsoLen * 0.5);
+    const midTorsoY = pose.pelvisY + ty * (pose.torsoLen * 0.5);
+    const tRot = -Math.atan2(tx, ty);
+    drawMottle(ctx, midTorsoX - 0.012, midTorsoY - 0.008, 0.06 * build, pose.torsoLen * 0.36, seed + 11.3, 8, 0.012, C_DAB_DARK, tRot);
+    drawMottle(ctx, midTorsoX + 0.014, midTorsoY + 0.012, 0.046 * build, pose.torsoLen * 0.32, seed + 13.7, 6, 0.011, C_DAB_LIGHT, tRot);
+    drawMottle(ctx, pose.pelvisX - 0.036 * build, pose.pelvisY + 0.08, 0.035 * build, pose.torsoLen * 0.24, seed + 15.1, 4, 0.012, C_DAB_DARK, tRot);
+
+    // Vest / plate carrier: layered warm-grey panel with its own grain.
     const vest0X = pose.pelvisX + tx * (pose.torsoLen * 0.2);
     const vest0Y = pose.pelvisY + ty * (pose.torsoLen * 0.2);
     const vest1X = pose.pelvisX + tx * (pose.torsoLen * 0.82);
     const vest1Y = pose.pelvisY + ty * (pose.torsoLen * 0.82);
+    strokeCapsule(ctx, vest0X, vest0Y, vest1X, vest1Y, 0.128 * build, C_SUBTLE_EDGE);
     strokeCapsule(ctx, vest0X, vest0Y, vest1X, vest1Y, 0.108 * build, C_VEST);
-    // Plate highlight / chest lamp.
-    fillDisc(
-      ctx,
-      pose.pelvisX + tx * (pose.torsoLen * 0.66) + bx * 0.012,
-      pose.pelvisY + ty * (pose.torsoLen * 0.66) + by * 0.012,
-      0.021 * build,
-      C_BRIGHT,
-    );
-    // Belt across the waist.
+    // Back/inner shade strip and lit front edge.
+    strokeCapsule(ctx, vest0X - bx * 0.024 * build, vest0Y - by * 0.024 * build, vest1X - bx * 0.024 * build, vest1Y - by * 0.024 * build, 0.046 * build, C_VEST_SHADE);
+    strokeCapsule(ctx, vest0X + bx * 0.036 * build, vest0Y + by * 0.036 * build + 0.008, vest1X + bx * 0.036 * build, vest1Y + by * 0.036 * build + 0.008, 0.026 * build, C_DETAIL);
+    // Vest grain: light scuffs + dark pits.
+    const midVestX = pose.pelvisX + tx * (pose.torsoLen * 0.5);
+    const midVestY = pose.pelvisY + ty * (pose.torsoLen * 0.5);
+    drawMottle(ctx, midVestX, midVestY, 0.048 * build, pose.torsoLen * 0.28, seed + 17.9, 5, 0.012, C_DAB_LIGHT, tRot);
+    drawMottle(ctx, midVestX, midVestY, 0.05 * build, pose.torsoLen * 0.3, seed + 19.3, 5, 0.013, C_DAB_WARM, tRot);
+    // Chest lamp / plate glint with warm halo.
+    const lampX = pose.pelvisX + tx * (pose.torsoLen * 0.66) + bx * 0.012;
+    const lampY = pose.pelvisY + ty * (pose.torsoLen * 0.66) + by * 0.012;
+    fillDisc(ctx, lampX, lampY, 0.034 * build, warmWhite(0.22));
+    fillDisc(ctx, lampX, lampY, 0.018 * build, C_GLINT);
+
+    // Belt across the waist + layered pouches.
     const beltX = pose.pelvisX + tx * (pose.torsoLen * 0.12);
     const beltY = pose.pelvisY + ty * (pose.torsoLen * 0.12);
+    strokeCapsule(
+      ctx,
+      beltX - bx * 0.072 * build,
+      beltY - by * 0.072 * build,
+      beltX + bx * 0.072 * build,
+      beltY + by * 0.072 * build,
+      0.04,
+      C_FEATHER_DIM,
+    );
     strokeCapsule(
       ctx,
       beltX - bx * 0.07 * build,
@@ -574,44 +749,80 @@ function drawDefenderMain(
       0.034,
       C_DARK,
     );
-    // Belt pouches.
-    fillDisc(ctx, beltX + bx * 0.045 * build, beltY + by * 0.045 * build, 0.025 * build, C_DETAIL);
-    fillDisc(ctx, beltX - bx * 0.04 * build, beltY - by * 0.04 * build, 0.022 * build, C_DETAIL);
-
-    // --- Neck + head ---
     strokeCapsule(
       ctx,
-      pose.neckBaseX - 0.004,
-      pose.neckBaseY - 0.012,
-      pose.headX - 0.008,
-      pose.headY - 0.022,
-      0.06,
-      C_SECONDARY,
+      beltX - bx * 0.062 * build,
+      beltY - by * 0.062 * build + 0.01,
+      beltX + bx * 0.062 * build,
+      beltY + by * 0.062 * build + 0.01,
+      0.012,
+      C_DETAIL,
     );
+    layeredDisc(ctx, beltX + bx * 0.046 * build, beltY + by * 0.046 * build, 0.024 * build, C_DARK, C_DETAIL);
+    layeredDisc(ctx, beltX - bx * 0.04 * build, beltY - by * 0.04 * build, 0.022 * build, C_DARK, C_DETAIL);
+
+    // ================= Neck + head =================
+    layeredLimb(ctx, pose.neckBaseX - 0.004, pose.neckBaseY - 0.012, pose.headX - 0.008, pose.headY - 0.022, 0.058, C_SECONDARY, C_BODY);
+    // Under-jaw shade.
+    strokeCapsule(ctx, pose.neckBaseX + 0.008, pose.neckBaseY + 0.012, pose.headX + 0.01, pose.headY - 0.036, 0.03, C_SHADE);
+    // Feathered skull: feather → body → lit crown → cheek shade → jaw → brow rim.
+    fillDisc(ctx, pose.headX, pose.headY, pose.headR + 0.016, C_FEATHER);
     fillDisc(ctx, pose.headX, pose.headY, pose.headR, C_BODY);
-    // Forward jaw/face mass so the profile reads as a human head.
-    fillDisc(ctx, pose.headX + 0.026, pose.headY - 0.02, pose.headR * 0.6, C_BODY);
+    fillDisc(ctx, pose.headX + 0.008, pose.headY + 0.014, pose.headR * 0.78, C_BODY_LIGHT);
+    fillDisc(ctx, pose.headX - 0.02, pose.headY - 0.018, pose.headR * 0.45, C_SHADE_SOFT);
+    fillDisc(ctx, pose.headX + 0.026, pose.headY - 0.02, pose.headR * 0.6, C_BODY_LIGHT);
+    fillDisc(ctx, pose.headX + 0.016, pose.headY + 0.032, pose.headR * 0.28, C_RIM);
 
     if (pose.headgear === 0) {
-      // Helmet: dome + forward brim + chin strap + dark visor seam.
-      fillDisc(ctx, pose.headX - 0.004, pose.headY + 0.016, 0.08, C_BRIGHT);
-      strokeCapsule(ctx, pose.headX + 0.032, pose.headY + 0.014, pose.headX + 0.108, pose.headY + 0.004, 0.03, C_SECONDARY);
-      strokeCapsule(ctx, pose.headX + 0.016, pose.headY + 0.002, pose.headX + 0.06, pose.headY - 0.004, 0.02, C_DETAIL);
-      strokeCapsule(ctx, pose.headX - 0.036, pose.headY - 0.04, pose.headX - 0.01, pose.headY - 0.068, 0.022, C_DETAIL);
+      // Helmet: layered dome, brim, dark visor seam, chin strap, grain.
+      fillDisc(ctx, pose.headX - 0.004, pose.headY + 0.016, 0.097, C_FEATHER);
+      fillDisc(ctx, pose.headX - 0.004, pose.headY + 0.014, 0.083, C_SECONDARY);
+      fillDisc(ctx, pose.headX - 0.002, pose.headY + 0.022, 0.074, C_BODY);
+      fillDisc(ctx, pose.headX + 0.002, pose.headY + 0.034, 0.056, C_BODY_LIGHT);
+      fillDisc(ctx, pose.headX + 0.004, pose.headY + 0.05, 0.034, C_RIM);
+      fillDisc(ctx, pose.headX + 0.008, pose.headY + 0.058, 0.015, C_GLINT);
+      // Layered brim.
+      strokeCapsule(ctx, pose.headX + 0.03, pose.headY + 0.016, pose.headX + 0.11, pose.headY + 0.006, 0.042, C_FEATHER);
+      strokeCapsule(ctx, pose.headX + 0.03, pose.headY + 0.014, pose.headX + 0.108, pose.headY + 0.004, 0.03, C_SECONDARY);
+      strokeCapsule(ctx, pose.headX + 0.036, pose.headY + 0.024, pose.headX + 0.104, pose.headY + 0.014, 0.013, C_RIM);
+      // Dark visor seam + chin strap.
+      strokeCapsule(ctx, pose.headX + 0.016, pose.headY + 0.002, pose.headX + 0.06, pose.headY - 0.004, 0.02, C_VEST);
+      strokeCapsule(ctx, pose.headX - 0.036, pose.headY - 0.04, pose.headX - 0.01, pose.headY - 0.068, 0.024, C_DETAIL);
+      drawMottle(ctx, pose.headX - 0.002, pose.headY + 0.028, 0.06, 0.04, seed + 23.1, 4, 0.008, C_DAB_DARK, 0);
+      drawMottle(ctx, pose.headX - 0.002, pose.headY + 0.028, 0.05, 0.03, seed + 24.7, 3, 0.007, C_DAB_LIGHT, 0);
     } else if (pose.headgear === 1) {
-      // Cap: flatter crown + bill.
-      fillDisc(ctx, pose.headX - 0.006, pose.headY + 0.028, 0.068, C_BRIGHT);
-      strokeCapsule(ctx, pose.headX + 0.03, pose.headY + 0.028, pose.headX + 0.122, pose.headY + 0.012, 0.028, C_BODY);
-      fillDisc(ctx, pose.headX + 0.026, pose.headY + 0.028, 0.026, C_BRIGHT);
+      // Cap: layered crown, bill, seam shade, button glint, grain.
+      fillDisc(ctx, pose.headX - 0.006, pose.headY + 0.03, 0.086, C_FEATHER);
+      fillDisc(ctx, pose.headX - 0.006, pose.headY + 0.028, 0.072, C_SECONDARY);
+      fillDisc(ctx, pose.headX - 0.004, pose.headY + 0.034, 0.063, C_BODY);
+      fillDisc(ctx, pose.headX + 0.004, pose.headY + 0.046, 0.034, C_RIM);
+      fillDisc(ctx, pose.headX + 0.006, pose.headY + 0.058, 0.013, C_GLINT);
+      strokeCapsule(ctx, pose.headX + 0.03, pose.headY + 0.03, pose.headX + 0.128, pose.headY + 0.014, 0.04, C_FEATHER);
+      strokeCapsule(ctx, pose.headX + 0.03, pose.headY + 0.028, pose.headX + 0.122, pose.headY + 0.012, 0.028, C_SECONDARY);
+      strokeCapsule(ctx, pose.headX + 0.04, pose.headY + 0.038, pose.headX + 0.116, pose.headY + 0.023, 0.012, C_BODY_LIGHT);
+      strokeCapsule(ctx, pose.headX - 0.018, pose.headY + 0.006, pose.headX + 0.04, pose.headY + 0.004, 0.018, C_VEST);
+      drawMottle(ctx, pose.headX - 0.004, pose.headY + 0.04, 0.05, 0.028, seed + 26.3, 3, 0.008, C_DAB_DARK, 0);
     } else {
-      // Hood: thick cowl, dark opening ring, bright face inside.
-      strokeCapsule(ctx, pose.neckBaseX - 0.03, pose.neckBaseY - 0.004, pose.headX - 0.038, pose.headY + 0.008, 0.09, C_SECONDARY);
-      fillDisc(ctx, pose.headX - 0.012, pose.headY + 0.014, 0.098, C_BODY);
-      fillDisc(ctx, pose.headX + 0.02, pose.headY - 0.002, 0.07, '#737373');
-      fillDisc(ctx, pose.headX + 0.032, pose.headY - 0.008, 0.047, C_BRIGHT);
+      // Hood: layered cowl, dark opening ring, warm bright face inside.
+      strokeCapsule(ctx, pose.neckBaseX - 0.03, pose.neckBaseY - 0.004, pose.headX - 0.038, pose.headY + 0.008, 0.12, C_FEATHER);
+      strokeCapsule(ctx, pose.neckBaseX - 0.03, pose.neckBaseY - 0.004, pose.headX - 0.038, pose.headY + 0.008, 0.092, C_SECONDARY);
+      strokeCapsule(ctx, pose.neckBaseX - 0.026, pose.neckBaseY + 0.006, pose.headX - 0.042, pose.headY + 0.018, 0.05, C_BODY);
+      fillDisc(ctx, pose.headX - 0.012, pose.headY + 0.014, 0.113, C_FEATHER);
+      fillDisc(ctx, pose.headX - 0.012, pose.headY + 0.014, 0.098, C_SECONDARY);
+      fillDisc(ctx, pose.headX - 0.018, pose.headY + 0.02, 0.09, C_BODY);
+      fillDisc(ctx, pose.headX - 0.032, pose.headY + 0.036, 0.058, C_BODY_LIGHT);
+      fillDisc(ctx, pose.headX + 0.02, pose.headY - 0.002, 0.07, C_VEST);
+      fillDisc(ctx, pose.headX + 0.023, pose.headY - 0.003, 0.06, C_DARK);
+      fillDisc(ctx, pose.headX + 0.032, pose.headY - 0.008, 0.049, C_BODY_LIGHT);
+      fillDisc(ctx, pose.headX + 0.042, pose.headY + 0.006, 0.03, C_RIM);
+      fillDisc(ctx, pose.headX + 0.048, pose.headY + 0.012, 0.013, C_GLINT);
+      // Small eye-shadow slit inside the hood opening.
+      strokeCapsule(ctx, pose.headX + 0.04, pose.headY - 0.014, pose.headX + 0.076, pose.headY - 0.012, 0.013, C_EYE);
+      drawMottle(ctx, pose.headX - 0.02, pose.headY + 0.03, 0.06, 0.06, seed + 27.7, 5, 0.009, C_DAB_DARK, 0);
+      drawMottle(ctx, pose.headX - 0.02, pose.headY + 0.03, 0.05, 0.05, seed + 29.1, 4, 0.008, C_DAB_LIGHT, 0);
     }
 
-    // --- Rifle (stock → receiver → handguard → barrel) ---
+    // ================= Rifle (warm layered metal / polymer) =================
     const L = pose.rifleLen;
     const ca = Math.cos(pose.rifleAngle);
     const sa = Math.sin(pose.rifleAngle);
@@ -619,11 +830,23 @@ function drawDefenderMain(
     const uy = ca;
     const sx = pose.stockX;
     const sy = pose.stockY;
+    // Soft warm bloom under the whole rifle.
+    strokeCapsule(ctx, sx, sy, pose.muzzleX, pose.muzzleY, 0.082, warmWhite(0.1));
 
-    // Stock with a darker inlay so it reads as a stock, not a bar.
+    // Stock: feather, body, lit top edge, darker inlay.
     const stX = sx + ca * (L * 0.26);
     const stY = sy + sa * (L * 0.26);
+    strokeCapsule(ctx, sx, sy, stX, stY, 0.072, C_FEATHER);
     strokeCapsule(ctx, sx, sy, stX, stY, 0.058, C_SECONDARY);
+    strokeCapsule(
+      ctx,
+      sx + ca * (L * 0.03) + ux * 0.014,
+      sy + sa * (L * 0.03) + uy * 0.014,
+      stX + ux * 0.014,
+      stY + uy * 0.014,
+      0.022,
+      C_RIM,
+    );
     strokeCapsule(
       ctx,
       sx + ca * (L * 0.07) - ux * 0.005,
@@ -633,56 +856,126 @@ function drawDefenderMain(
       0.022,
       C_DETAIL,
     );
-    // Receiver (bright, slightly thicker).
+
+    // Receiver: under-glow, body, top highlight, underside shade.
     const rcX = sx + ca * (L * 0.52);
     const rcY = sy + sa * (L * 0.52);
-    strokeCapsule(ctx, stX, stY, rcX, rcY, 0.07, C_BRIGHT);
-    // Handguard.
+    strokeCapsule(ctx, stX, stY, rcX, rcY, 0.062, C_FEATHER);
+    strokeCapsule(ctx, stX, stY, rcX, rcY, 0.052, C_BODY);
+    strokeCapsule(
+      ctx,
+      stX + ca * 0.02 + ux * 0.017,
+      stY + sa * 0.02 + uy * 0.017,
+      rcX + ux * 0.017,
+      rcY + uy * 0.017,
+      0.018,
+      C_RIM,
+    );
+    strokeCapsule(ctx, stX - ux * 0.018, stY - uy * 0.018, rcX - ux * 0.018, rcY - uy * 0.018, 0.016, C_SHADE);
+
+    // Handguard: feather, body, lit top edge.
     const hgX = sx + ca * (L * 0.76);
     const hgY = sy + sa * (L * 0.76);
-    strokeCapsule(ctx, rcX, rcY, hgX, hgY, 0.052, C_BODY);
-    // Barrel + muzzle nub.
-    strokeCapsule(ctx, hgX, hgY, pose.muzzleX, pose.muzzleY, 0.028, C_BRIGHT);
-    fillDisc(ctx, pose.muzzleX, pose.muzzleY, 0.022, C_BRIGHT);
-    // Magazine (protrudes down from the receiver, slight forward cant).
+    strokeCapsule(ctx, rcX, rcY, hgX, hgY, 0.062, C_FEATHER);
+    strokeCapsule(ctx, rcX, rcY, hgX, hgY, 0.05, C_SECONDARY);
+    strokeCapsule(
+      ctx,
+      rcX + ux * 0.015,
+      rcY + uy * 0.015,
+      hgX + ux * 0.015,
+      hgY + uy * 0.015,
+      0.017,
+      C_BODY_LIGHT,
+    );
+
+    // Barrel + muzzle brake with warm glint.
+    strokeCapsule(ctx, hgX, hgY, pose.muzzleX, pose.muzzleY, 0.028, C_BODY_LIGHT);
+    strokeCapsule(
+      ctx,
+      hgX + ux * 0.006,
+      hgY + uy * 0.006,
+      pose.muzzleX + ux * 0.006,
+      pose.muzzleY + uy * 0.006,
+      0.011,
+      C_RIM,
+    );
+    fillDisc(ctx, pose.muzzleX, pose.muzzleY, 0.032, C_FEATHER);
+    fillDisc(ctx, pose.muzzleX, pose.muzzleY, 0.022, C_BODY);
+    fillDisc(ctx, pose.muzzleX + ux * 0.005, pose.muzzleY + uy * 0.005, 0.01, C_RIM);
+
+    // Magazine (protrudes down, slight forward cant): feather + body + edge wear.
     const mgX = sx + ca * (L * 0.4);
     const mgY = sy + sa * (L * 0.4);
-    strokeCapsule(ctx, mgX, mgY, mgX + ca * 0.02 - ux * 0.095, mgY + sa * 0.02 - uy * 0.095, 0.044, C_DETAIL);
-    // Pistol grip (down/back from receiver).
+    const mg2X = mgX + ca * 0.02 - ux * 0.095;
+    const mg2Y = mgY + sa * 0.02 - uy * 0.095;
+    strokeCapsule(ctx, mgX, mgY, mg2X, mg2Y, 0.054, C_FEATHER_DIM);
+    strokeCapsule(ctx, mgX, mgY, mg2X, mg2Y, 0.044, C_VEST);
+    strokeCapsule(
+      ctx,
+      mgX + ca * 0.01 - ux * 0.012,
+      mgY + sa * 0.01 - uy * 0.012,
+      mg2X - ux * 0.012,
+      mg2Y - uy * 0.012,
+      0.014,
+      C_DETAIL,
+    );
+
+    // Pistol grip + rubber texture dot.
     const pgX = sx + ca * (L * 0.3);
     const pgY = sy + sa * (L * 0.3);
     strokeCapsule(ctx, pgX, pgY, pgX - ca * 0.012 - ux * 0.06, pgY - sa * 0.012 - uy * 0.06, 0.036, C_DARK);
-    // Optic / sight rail above the receiver.
+    fillDisc(ctx, pgX - ca * 0.008 - ux * 0.045, pgY - sa * 0.008 - uy * 0.045, 0.011, C_DETAIL);
+
+    // Optic / sight rail + glint + front sight post.
     strokeCapsule(
       ctx,
       sx + ca * (L * 0.33) + ux * 0.052,
       sy + sa * (L * 0.33) + uy * 0.052,
       sx + ca * (L * 0.45) + ux * 0.052,
       sy + sa * (L * 0.45) + uy * 0.052,
-      0.028,
+      0.03,
       C_DARK,
     );
-    // Front sight post.
-    fillDisc(ctx, sx + ca * (L * 0.72) + ux * 0.042, sy + sa * (L * 0.72) + uy * 0.042, 0.017, C_BRIGHT);
+    strokeCapsule(
+      ctx,
+      sx + ca * (L * 0.34) + ux * 0.062,
+      sy + sa * (L * 0.34) + uy * 0.062,
+      sx + ca * (L * 0.43) + ux * 0.062,
+      sy + sa * (L * 0.43) + uy * 0.062,
+      0.012,
+      C_DETAIL,
+    );
+    fillDisc(ctx, sx + ca * (L * 0.41) + ux * 0.056, sy + sa * (L * 0.41) + uy * 0.056, 0.011, C_RIM);
+    fillDisc(ctx, sx + ca * (L * 0.72) + ux * 0.042, sy + sa * (L * 0.72) + uy * 0.042, 0.016, C_RIM);
 
-    // Support hand wraps the handguard (on top of the rifle).
-    fillDisc(ctx, pose.handFarX, pose.handFarY, 0.034 * build, C_FAR);
+    // Support hand wraps the handguard (layered, dimmed far-hand tone).
+    fillDisc(ctx, pose.handFarX, pose.handFarY, 0.045 * build, C_FEATHER_DIM);
+    fillDisc(ctx, pose.handFarX, pose.handFarY, 0.033 * build, C_MID);
+    fillDisc(ctx, pose.handFarX + 0.008, pose.handFarY + 0.01, 0.019 * build, C_SECONDARY);
 
-    // --- Near arm (trigger arm) ---
-    fillDisc(ctx, pose.shoulderNearX, pose.shoulderNearY, 0.048 * build, C_BODY);
-    strokeCapsule(ctx, pose.shoulderNearX, pose.shoulderNearY, pose.elbowNearX, pose.elbowNearY, 0.078 * build, C_BODY);
-    fillDisc(ctx, pose.elbowNearX, pose.elbowNearY, 0.04 * build, C_BODY);
-    strokeCapsule(ctx, pose.elbowNearX, pose.elbowNearY, pose.handNearX, pose.handNearY, 0.062 * build, C_BODY);
-    fillDisc(ctx, pose.handNearX, pose.handNearY, 0.037 * build, C_BRIGHT);
+    // ================= Near arm (trigger arm; layered, rim-lit) =================
+    layeredDisc(ctx, pose.shoulderNearX, pose.shoulderNearY, 0.046 * build, C_BODY, C_BODY_LIGHT);
+    fillDisc(ctx, pose.shoulderNearX + 0.012, pose.shoulderNearY + 0.02, 0.02 * build, C_RIM);
+    // Upper arm.
+    layeredLimb(ctx, pose.shoulderNearX, pose.shoulderNearY, pose.elbowNearX, pose.elbowNearY, 0.078 * build, C_BODY, C_BODY_LIGHT);
+    limbMottle(ctx, pose.shoulderNearX, pose.shoulderNearY, pose.elbowNearX, pose.elbowNearY, 0.078 * build, seed + 31.3, 2, C_DAB_DARK);
+    layeredDisc(ctx, pose.elbowNearX, pose.elbowNearY, 0.039 * build, C_BODY, C_BODY_LIGHT);
+    layeredLimb(ctx, pose.elbowNearX, pose.elbowNearY, pose.handNearX, pose.handNearY, 0.062 * build, C_BODY, C_BODY_LIGHT);
+    limbMottle(ctx, pose.elbowNearX, pose.elbowNearY, pose.handNearX, pose.handNearY, 0.062 * build, seed + 33.7, 2, C_DAB_DARK);
+    // Trigger hand gripping the pistol grip.
+    fillDisc(ctx, pose.handNearX, pose.handNearY, 0.048 * build, C_FEATHER);
+    fillDisc(ctx, pose.handNearX, pose.handNearY, 0.036 * build, C_BODY_LIGHT);
+    fillDisc(ctx, pose.handNearX + 0.009, pose.handNearY + 0.012, 0.018 * build, C_RIM);
 
-    // --- Muzzle flash (only while fireFlash > 0) ---
+    // ================= Muzzle flash (only while fireFlash > 0) =================
     const flash = pose.flash;
     if (flash > 0.002) {
       const fx = pose.muzzleX + ca * 0.02 * flash;
       const fy = pose.muzzleY + sa * 0.02 * flash;
-      // Small soft halo around the muzzle (two faint stacked discs, no gradient).
-      fillDisc(ctx, fx, fy, 0.078 + 0.125 * flash, whiteA(0.05 * flash));
-      fillDisc(ctx, fx, fy, 0.046 + 0.075 * flash, whiteA(0.075 * flash));
+      // Stacked soft warm halo discs around the muzzle (no gradient).
+      fillDisc(ctx, fx, fy, 0.16 + 0.24 * flash, warmWhite(0.035 * flash));
+      fillDisc(ctx, fx, fy, 0.105 + 0.18 * flash, warmWhite(0.06 * flash));
+      fillDisc(ctx, fx, fy, 0.06 + 0.1 * flash, warmWhite(0.1 * flash));
       drawMuzzleFlash(ctx, fx, fy, pose.rifleAngle, 0.085 + 0.105 * flash, flash);
     }
   } catch {
@@ -692,59 +985,97 @@ function drawDefenderMain(
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* Glow layer (warm-white simplified silhouette)                       */
+/* ------------------------------------------------------------------ */
+
 function drawDefenderGlow(
   glow: CanvasRenderingContext2D,
   pose: DefenderPose,
   base: { x: number; y: number },
-  tilePx: number,
+  scalePx: number,
 ): void {
   const build = pose.build;
-  const scale = (tilePx * HEIGHT_FACTOR) / NOMINAL_HEIGHT;
-  const far = 'rgba(255,255,255,0.52)';
-  const mid = 'rgba(255,255,255,0.66)';
-  const hot = 'rgba(255,255,255,0.82)';
+  const tile = scalePx;
+  const scale = (tile * HEIGHT_FACTOR) / NOMINAL_HEIGHT;
+  const figureH = tile * HEIGHT_FACTOR;
+  // Slightly raised body/torso glow (+6%) keeps the warm halo readable now that
+  // the main body is brighter; ground pool, body bloom, flash and halo discs unchanged.
+  const far = warmWhite(0.46);
+  const near = warmWhite(0.59);
+  const torsoCol = warmWhite(0.62);
+  const hot = warmWhite(0.75);
   glow.save();
   try {
-    // Soft bloom pad on the ground so the firing line lifts off dark terrain.
-    glow.fillStyle = 'rgba(255,255,255,0.2)';
+    // Warm contact pool on the ground (broad, low-alpha skirt).
+    glow.fillStyle = warmWhite(0.16);
     glow.beginPath();
-    glow.ellipse(base.x, base.y, tilePx * 0.36, tilePx * 0.15, 0, 0, TAU);
+    glow.ellipse(base.x, base.y, tile * 0.4, tile * 0.16, 0, 0, TAU);
+    glow.fill();
+    // Soft body-heat bloom behind the torso.
+    const haloY = base.y - figureH * 0.46 - pose.stanceY * figureH;
+    glow.fillStyle = warmWhite(0.055 * pose.halo);
+    glow.beginPath();
+    glow.ellipse(
+      base.x - pose.facing * figureH * 0.02,
+      haloY,
+      figureH * 0.29 * pose.halo,
+      figureH * 0.41 * pose.halo,
+      0,
+      0,
+      TAU,
+    );
     glow.fill();
 
     glow.translate(base.x, base.y);
     glow.scale(scale * pose.facing, -scale);
     glow.translate(0, pose.stanceY);
 
-    // Far leg / far arm are slightly dimmer.
+    // Far leg / far arm dimmer.
     strokeCapsule(glow, pose.hipFarX, pose.hipFarY, pose.kneeFarX, pose.kneeFarY, 0.1 * build, far);
     strokeCapsule(glow, pose.kneeFarX, pose.kneeFarY, pose.footFarX, pose.footFarY, 0.085 * build, far);
     strokeCapsule(glow, pose.shoulderFarX, pose.shoulderFarY, pose.elbowFarX, pose.elbowFarY, 0.085 * build, far);
     strokeCapsule(glow, pose.elbowFarX, pose.elbowFarY, pose.handFarX, pose.handFarY, 0.075 * build, far);
 
     // Near leg.
-    strokeCapsule(glow, pose.hipNearX, pose.hipNearY, pose.kneeNearX, pose.kneeNearY, 0.11 * build, mid);
-    strokeCapsule(glow, pose.kneeNearX, pose.kneeNearY, pose.footNearX, pose.footNearY, 0.09 * build, mid);
+    strokeCapsule(glow, pose.hipNearX, pose.hipNearY, pose.kneeNearX, pose.kneeNearY, 0.11 * build, near);
+    strokeCapsule(glow, pose.kneeNearX, pose.kneeNearY, pose.footNearX, pose.footNearY, 0.09 * build, near);
 
-    // Torso column + shoulder bar.
-    strokeCapsule(glow, pose.pelvisX, pose.pelvisY, pose.neckBaseX, pose.neckBaseY, 0.21 * build, mid);
-    strokeCapsule(glow, pose.shoulderNearX, pose.shoulderNearY, pose.shoulderFarX, pose.shoulderFarY, 0.14 * build, mid);
-    // Neck + head.
-    strokeCapsule(glow, pose.neckBaseX, pose.neckBaseY, pose.headX, pose.headY, 0.085, mid);
-    fillDisc(glow, pose.headX, pose.headY, 0.088, hot);
-    // Rifle as one stroke stock → muzzle.
-    strokeCapsule(glow, pose.stockX, pose.stockY, pose.muzzleX, pose.muzzleY, 0.075, mid);
+    // Torso column + brighter inner core + shoulder bar.
+    strokeCapsule(glow, pose.pelvisX, pose.pelvisY, pose.neckBaseX, pose.neckBaseY, 0.21 * build, torsoCol);
+    strokeCapsule(
+      glow,
+      pose.pelvisX + 0.012,
+      pose.pelvisY + 0.05,
+      pose.neckBaseX + 0.006,
+      pose.neckBaseY - 0.05,
+      0.095 * build,
+      warmWhite(0.3),
+    );
+    strokeCapsule(glow, pose.shoulderNearX, pose.shoulderNearY, pose.shoulderFarX, pose.shoulderFarY, 0.14 * build, torsoCol);
+
+    // Neck + head with a brighter centre.
+    strokeCapsule(glow, pose.neckBaseX, pose.neckBaseY, pose.headX, pose.headY, 0.085, torsoCol);
+    fillDisc(glow, pose.headX, pose.headY, 0.09, hot);
+    fillDisc(glow, pose.headX + 0.01, pose.headY + 0.012, 0.05, warmWhite(0.34));
+
+    // Rifle: soft bloom stroke + brighter core stroke, stock → muzzle.
+    strokeCapsule(glow, pose.stockX, pose.stockY, pose.muzzleX, pose.muzzleY, 0.1, warmWhite(0.28));
+    strokeCapsule(glow, pose.stockX, pose.stockY, pose.muzzleX, pose.muzzleY, 0.07, near);
+
     // Near arm.
-    strokeCapsule(glow, pose.shoulderNearX, pose.shoulderNearY, pose.elbowNearX, pose.elbowNearY, 0.09 * build, mid);
-    strokeCapsule(glow, pose.elbowNearX, pose.elbowNearY, pose.handNearX, pose.handNearY, 0.075 * build, mid);
+    strokeCapsule(glow, pose.shoulderNearX, pose.shoulderNearY, pose.elbowNearX, pose.elbowNearY, 0.09 * build, torsoCol);
+    strokeCapsule(glow, pose.elbowNearX, pose.elbowNearY, pose.handNearX, pose.handNearY, 0.075 * build, torsoCol);
 
-    // Muzzle flash disc (no dark details on the glow layer).
+    // Muzzle flash discs (warm white; grow with fireFlash).
     const flash = pose.flash;
     if (flash > 0.002) {
       const ca = Math.cos(pose.rifleAngle);
       const sa = Math.sin(pose.rifleAngle);
       const fx = pose.muzzleX + ca * 0.03 * flash;
       const fy = pose.muzzleY + sa * 0.03 * flash;
-      fillDisc(glow, fx, fy, 0.09 + 0.15 * flash, whiteA(0.55 + 0.35 * flash));
+      fillDisc(glow, fx, fy, 0.17 + 0.25 * flash, warmWhite(0.18 * flash));
+      fillDisc(glow, fx, fy, 0.09 + 0.15 * flash, warmWhite(0.5 + 0.32 * flash));
     }
   } catch {
     // Never let the glow pass break the frame.
@@ -756,6 +1087,13 @@ function drawDefenderGlow(
 /**
  * Draw one survivor defender at `anchor` (tile coords) aiming at `aimPoint`
  * (tile coords or null). `fireFlash` (0..1) drives recoil + muzzle flash.
+ *
+ * `cmd.actorScale` (optional, default 1) multiplies the effective tile pixel
+ * size for the figure, shadow/halo, muzzle flash, and shoulder height used in
+ * the aim elevation; the aim direction itself still comes from
+ * project(anchor) / project(aimPoint). Non-finite or non-positive values fall
+ * back to 1; positive values are clamped to 0.25..4.
+ *
  * Safe against null glowCtx, NaN inputs, out-of-range slots and odd project
  * results; never throws. Preserves ctx / glowCtx state (balanced save/restore
  * per layer).
@@ -776,24 +1114,31 @@ export function drawDefenderFigure(
     const base = project(anchor.x, anchor.y, 0);
     if (!base || !Number.isFinite(base.x) || !Number.isFinite(base.y)) return;
 
-    const tilePx = Number.isFinite(cmd.tilePx) && cmd.tilePx > 0 ? clamp(cmd.tilePx, 8, 512) : 64;
+    const rawTile: unknown = cmd.tilePx;
+    const tilePx = typeof rawTile === 'number' && Number.isFinite(rawTile) && rawTile > 0 ? clamp(rawTile, 8, 512) : 64;
+    // Optional actor scale: NaN / 0 / negative / missing → 1; positive → clamp 0.25..4.
+    const rawActor: unknown = (cmd as { actorScale?: unknown }).actorScale;
+    const actorScale =
+      typeof rawActor === 'number' && Number.isFinite(rawActor) && rawActor > 0 ? clamp(rawActor, 0.25, 4) : 1;
+    const effTilePx = tilePx * actorScale;
+
     const stance = getDefenderStance(slot);
-    // Standing shoulder height above the anchor, in CSS px.
-    const shoulderHeightPx = tilePx * HEIGHT_FACTOR * 0.72;
+    // Standing shoulder height above the anchor, in CSS px (scales with actorScale).
+    const shoulderHeightPx = effTilePx * HEIGHT_FACTOR * 0.72;
     const aim = computeDefenderAim(anchor, aimPoint, project, base, shoulderHeightPx, -1);
     const time = Number.isFinite(cmd.time) ? cmd.time : 0;
     const reducedMotion = cmd.reducedMotion === true;
     const pose = buildPose(stance, aim, time, reducedMotion, fireFlash);
 
     try {
-      drawDefenderMain(cmd.ctx, pose, base, tilePx);
+      drawDefenderMain(cmd.ctx, pose, base, effTilePx);
     } catch {
       // Ignore main-layer failure so the glow layer can still draw.
     }
     const glow = cmd.glowCtx;
     if (glow) {
       try {
-        drawDefenderGlow(glow, pose, base, tilePx);
+        drawDefenderGlow(glow, pose, base, effTilePx);
       } catch {
         // Ignore glow-layer failure.
       }

@@ -440,26 +440,57 @@ describe('proportions and figure height', () => {
     expect(seen.size).toBe(5);
   });
 
-  it('encodes grotesque per-type silhouettes', () => {
+  it('encodes human-proportioned, fleshy silhouettes with small heads', () => {
     const w = getRigProportions('walker');
     const r = getRigProportions('runner');
     const b = getRigProportions('brute');
     const s = getRigProportions('screamer');
     const c = getRigProportions('colossus');
+    const all = [w, r, b, s, c];
 
-    // walker: dislocated, drooping left shoulder
+    // Human-ish limb ratios everywhere (no insect forearms or stringy limbs).
+    for (const p of all) {
+      expect(p.foreArmL / p.upperArmL).toBeGreaterThan(0.8);
+      expect(p.foreArmL / p.upperArmL).toBeLessThan(1.3);
+      expect(p.foreArmR / p.upperArmR).toBeGreaterThan(0.8);
+      expect(p.foreArmR / p.upperArmR).toBeLessThan(1.3);
+      expect(p.shinL / p.thighL).toBeGreaterThan(0.7);
+      expect(p.shinL / p.thighL).toBeLessThan(1.25);
+      expect(p.armWidthL).toBeGreaterThanOrEqual(0.06);
+      expect(p.legWidthL).toBeGreaterThanOrEqual(0.07);
+    }
+
+    // Small heads relative to thick torsos/shoulders.
+    expect(w.headSize).toBeGreaterThanOrEqual(0.1);
+    expect(w.headSize).toBeLessThanOrEqual(0.13);
+    expect(w.headWidth).toBeLessThanOrEqual(0.105);
+    expect(w.torsoWidth / w.headSize).toBeGreaterThanOrEqual(1.9);
+    expect(w.shoulderWidth / w.headSize).toBeGreaterThan(0.5);
+    expect(r.headSize).toBeLessThanOrEqual(0.105);
+    expect(r.headSize).toBeLessThan(w.headSize);
+    expect(b.headSize).toBeLessThanOrEqual(0.135);
+    expect(b.torsoWidth / b.headSize).toBeGreaterThanOrEqual(3);
+    expect(s.headSize).toBeGreaterThanOrEqual(0.14);
+    expect(c.headSize).toBeGreaterThanOrEqual(0.15);
+    expect(c.headSize).toBeLessThanOrEqual(0.17);
+    expect(c.torsoWidth / c.headSize).toBeGreaterThanOrEqual(3.5);
+    for (const p of all) expect(p.headSize).toBeLessThanOrEqual(0.17);
+
+    // walker: dislocated, drooping left shoulder on a hunched human frame
     expect(w.shoulderLiftL).toBeLessThan(-0.04);
     expect(w.shoulderLiftL).toBeLessThan(w.shoulderLiftR - 0.05);
 
-    // runner: long forearms hanging below the knees, smaller torso/head
+    // runner: human long arms (hands hang just below the knees), thick forearms, small torso/head
     expect(r.foreArmL).toBeGreaterThan(r.shinL);
     expect(r.foreArmR).toBeGreaterThan(r.shinR);
+    expect(r.foreArmL).toBeLessThan(r.upperArmL * 1.3); // no 1.6x spider forearm
+    expect(r.armWidthL).toBeGreaterThanOrEqual(0.07);
     expect(r.pelvisY + r.torsoLength - (r.upperArmL + r.foreArmL)).toBeLessThan(r.pelvisY - r.thighL);
     expect(r.torsoLength).toBeLessThan(w.torsoLength);
     expect(r.headSize).toBeLessThan(w.headSize);
     expect(r.torsoWidth).toBeLessThan(w.torsoWidth);
 
-    // brute: asymmetric swollen right arm/shoulder, huge chest, heavy legs
+    // brute: asymmetric swollen right arm/shoulder, huge chest, heavy thick legs
     expect(b.upperArmR).toBeGreaterThan(b.upperArmL * 1.4);
     expect(b.foreArmR).toBeGreaterThan(b.foreArmL * 1.4);
     expect(b.armWidthR).toBeGreaterThan(b.armWidthL * 1.4);
@@ -468,12 +499,14 @@ describe('proportions and figure height', () => {
     expect(b.torsoWidth).toBeGreaterThan(w.torsoWidth * 1.5);
     expect(b.torsoLength).toBeGreaterThan(w.torsoLength * 1.4);
     expect(b.thighL + b.shinL).toBeGreaterThan(w.thighL + w.shinL + 0.08);
+    expect(b.legWidthR).toBeGreaterThan(w.legWidthR * 1.35);
 
-    // screamer: long thin neck, thin torso, oversized jaw-heavy head
+    // screamer: long thin neck, narrow torso, jaw-heavy head (largest non-boss head)
     expect(s.neckLength).toBeGreaterThan(w.neckLength * 2);
     expect(s.torsoWidth).toBeLessThan(w.torsoWidth);
     expect(s.headSize).toBeGreaterThan(w.headSize);
     expect(s.headWidth).toBeGreaterThan(w.headWidth);
+    expect(s.headSize).toBeGreaterThan(r.headSize);
 
     // colossus: massive torso/arms/legs/head/neck
     const massive: (keyof RigProportions)[] = [
@@ -1154,11 +1187,173 @@ describe('RigAnimator', () => {
     expect(maxPoseDiff(crawlBoth, crawlLeft)).toBeGreaterThan(0.05);
     expect(crawlLeft.skeleton.handL.y).toBeLessThan(crawlLeft.skeleton.shoulderL.y);
 
+    // Human crawl: hands stay under / just ahead of the shoulders and brace on the floor,
+    // while the torso stays nearly horizontal.
+    const crawlProbe = new RigAnimator(31, 'walker', 'normal');
+    let crawlReach = 0;
+    let crawlLowHand = Infinity;
+    let crawlHighHand = -Infinity;
+    let crawlTiltOff = 0;
+    runFrames(crawlProbe, planFor('walker', { limbs: limbs({ leftLeg: false, rightLeg: false }) }), 2.0, {
+      collect: (an) => {
+        const sk = an.skeleton;
+        crawlReach = Math.max(crawlReach, sk.handR.x - sk.shoulderR.x, sk.handL.x - sk.shoulderL.x);
+        crawlLowHand = Math.min(crawlLowHand, sk.handR.y, sk.handL.y);
+        crawlHighHand = Math.max(crawlHighHand, sk.handR.y, sk.handL.y);
+        crawlTiltOff = Math.max(crawlTiltOff, Math.abs(an.pose.torso - Math.PI / 2));
+      },
+    });
+    expect(crawlReach).toBeGreaterThan(0.04); // arms pump forward under the shoulders...
+    expect(crawlReach).toBeLessThan(0.16); // ...but never stretch into a far spider reach
+    expect(crawlLowHand).toBeLessThan(0.05); // palms scrape the floor
+    expect(crawlLowHand).toBeGreaterThan(-0.1);
+    expect(crawlHighHand).toBeLessThan(0.16);
+    expect(crawlTiltOff).toBeLessThan(0.3); // torso dragged nearly horizontal
+
     // Writhe: flat torso, flailing jaw, stays low.
     const writhe = settled('walker', { ...planFor('walker', { limbs: { ...NONE } }) }, 31, 1.2);
     expect(writhe.plan.writhe).toBe(true);
     expect(writhe.pose.torso).toBeGreaterThan(1.1);
     expect(writhe.pose.rootY).toBeLessThan(0.22);
+  });
+
+  it('human quadruped reads as a person on all fours: hips high, hands under shoulders, knees tucked', () => {
+    interface QuadMetrics {
+      avgRootY: number;
+      avgTorso: number;
+      torsoLo: number;
+      torsoHi: number;
+      /** min(pelvis.y - spine.y): positive means hips stay above shoulders. */
+      minHipOverShoulder: number;
+      minHandY: number;
+      maxHandY: number;
+      maxHandAhead: number;
+      minElbowY: number;
+      minFootY: number;
+      maxFootY: number;
+      maxKneeAboveFoot: number;
+      avgHeadRelY: number;
+      avgHeadRelX: number;
+      maxHeadRelY: number;
+      jawAvg: number;
+      jawMax: number;
+    }
+    const probeQuad = (type: EnemyType, patch: Partial<RigEnemyInput> = {}): QuadMetrics => {
+      const plan = planFor(type, patch);
+      expect(plan.locomotion, type).toBe('quad');
+      const a = new RigAnimator(31, type, 'normal');
+      let n = 0;
+      const m: QuadMetrics = {
+        avgRootY: 0,
+        avgTorso: 0,
+        torsoLo: 9,
+        torsoHi: -9,
+        minHipOverShoulder: 9,
+        minHandY: 9,
+        maxHandY: -9,
+        maxHandAhead: -9,
+        minElbowY: 9,
+        minFootY: 9,
+        maxFootY: -9,
+        maxKneeAboveFoot: 0,
+        avgHeadRelY: 0,
+        avgHeadRelX: 0,
+        maxHeadRelY: -9,
+        jawAvg: 0,
+        jawMax: -9,
+      };
+      runFrames(a, plan, 3.0, {
+        collect: (an) => {
+          const p = an.pose;
+          const sk = an.skeleton;
+          m.avgRootY += p.rootY;
+          m.avgTorso += p.torso;
+          m.torsoLo = Math.min(m.torsoLo, p.torso);
+          m.torsoHi = Math.max(m.torsoHi, p.torso);
+          m.minHipOverShoulder = Math.min(m.minHipOverShoulder, sk.pelvis.y - sk.spine.y);
+          m.minHandY = Math.min(m.minHandY, sk.handL.y, sk.handR.y);
+          m.maxHandY = Math.max(m.maxHandY, sk.handL.y, sk.handR.y);
+          m.maxHandAhead = Math.max(m.maxHandAhead, sk.handL.x - sk.shoulderL.x, sk.handR.x - sk.shoulderR.x);
+          m.minElbowY = Math.min(m.minElbowY, sk.elbowL.y, sk.elbowR.y);
+          m.minFootY = Math.min(m.minFootY, sk.footL.y, sk.footR.y);
+          m.maxFootY = Math.max(m.maxFootY, sk.footL.y, sk.footR.y);
+          m.maxKneeAboveFoot = Math.max(m.maxKneeAboveFoot, sk.kneeL.y - sk.footL.y, sk.kneeR.y - sk.footR.y);
+          m.avgHeadRelY += sk.headCenter.y - sk.spine.y;
+          m.avgHeadRelX += sk.headCenter.x - sk.spine.x;
+          m.maxHeadRelY = Math.max(m.maxHeadRelY, sk.headCenter.y - sk.spine.y);
+          m.jawAvg += p.jaw;
+          m.jawMax = Math.max(m.jawMax, p.jaw);
+          n++;
+        },
+      });
+      m.avgRootY /= n;
+      m.avgTorso /= n;
+      m.avgHeadRelY /= n;
+      m.avgHeadRelX /= n;
+      m.jawAvg /= n;
+      expect(validateAnimator(a)).toEqual([]);
+      return m;
+    };
+
+    const runner = probeQuad('runner');
+    const walkerE = probeQuad('walker', { enraged: true });
+    const bruteE = probeQuad('brute', { enraged: true });
+    const screamerE = probeQuad('screamer', { enraged: true });
+    const colossusP2 = probeQuad('colossus', { bossPhase: 2, enraged: true });
+    const colossusP3 = probeQuad('colossus', { bossPhase: 3, enraged: true });
+
+    // Every quadruped is a crouched human on all fours, never a long-legged spider.
+    const quads: Array<[string, QuadMetrics]> = [
+      ['runner', runner],
+      ['walkerE', walkerE],
+      ['bruteE', bruteE],
+      ['screamerE', screamerE],
+      ['colossusP2', colossusP2],
+      ['colossusP3', colossusP3],
+    ];
+    for (const [name, m] of quads) {
+      expect(m.minHipOverShoulder, name).toBeGreaterThan(0.025); // pelvis above spine: hips high, chest low
+      expect(m.minHandY, name).toBeGreaterThan(-0.02);
+      expect(m.minHandY, name).toBeLessThan(0.05); // hands touch the ground
+      expect(m.maxHandY, name).toBeLessThan(0.12);
+      expect(m.maxHandAhead, name).toBeLessThan(0.14); // hands under / just ahead of shoulders
+      expect(m.minElbowY, name).toBeGreaterThan(-0.05); // elbows tucked, never through the floor
+      expect(m.minFootY, name).toBeGreaterThan(-0.02);
+      expect(m.maxFootY, name).toBeLessThan(0.12);
+      expect(m.maxKneeAboveFoot, name).toBeGreaterThan(0.1); // knees folded above planted feet
+      expect(m.avgTorso, name).toBeGreaterThan(1.6); // chest pitched forward/down, not upright
+      expect(m.avgHeadRelY, name).toBeLessThan(0.02); // head hung low, never reared tall
+    }
+
+    // Runner: hips ~0.76x pelvisY, steep bucking spine, small head driven low.
+    expect(runner.avgRootY).toBeGreaterThan(0.28);
+    expect(runner.avgRootY).toBeLessThan(0.34);
+    expect(runner.torsoLo).toBeGreaterThan(1.75);
+    expect(runner.torsoHi - runner.torsoLo).toBeGreaterThan(0.16);
+    expect(runner.avgHeadRelY).toBeLessThan(-0.04);
+    expect(runner.maxHeadRelY).toBeLessThan(0.0);
+
+    // Enraged walker: low crouch, hands scraping the floor close to the shoulders.
+    expect(walkerE.avgRootY).toBeLessThan(0.33);
+    expect(walkerE.minHandY).toBeLessThan(0.05);
+    expect(walkerE.maxHandAhead).toBeLessThan(0.12);
+
+    // Brute: heavier hips, broad hunched frame, knuckles dragging on the floor.
+    expect(bruteE.avgRootY).toBeGreaterThan(walkerE.avgRootY + 0.06);
+    expect(bruteE.avgTorso).toBeLessThan(runner.avgTorso - 0.12);
+    expect(bruteE.minHandY).toBeLessThan(0.05);
+
+    // Screamer: long neck stays low and forward, swaying, jaw gaping — not a reared spider.
+    expect(screamerE.avgHeadRelY).toBeLessThan(0.0);
+    expect(screamerE.maxHeadRelY).toBeLessThan(0.02);
+    expect(screamerE.avgHeadRelX).toBeGreaterThan(0.18);
+    expect(screamerE.avgHeadRelX).toBeGreaterThan(runner.avgHeadRelX + 0.1);
+    expect(screamerE.jawAvg).toBeGreaterThan(0.7);
+    expect(screamerE.jawMax).toBeGreaterThan(0.85);
+
+    // Colossus phase 3: lower and more frantic than phase 2.
+    expect(colossusP3.avgRootY).toBeLessThan(colossusP2.avgRootY - 0.01);
+    expect(colossusP3.jawAvg).toBeGreaterThan(colossusP2.jawAvg + 0.05);
   });
 
   it('attack cycle follows attackInterval and resets when not attacking', () => {
@@ -1225,63 +1420,69 @@ describe('RigAnimator', () => {
       return { lo, hi, plan, anim: a };
     };
 
-    // forehead (walker): rears back, then slams head/teeth forward-down with a lunge.
+    // forehead (walker): rears back, then slams head/teeth forward-down with a deep lunge.
     const fore = extremes('walker');
     expect(fore.plan.attackStyle).toBe('forehead');
-    expect(fore.lo.torso).toBeLessThan(-0.05);
-    expect(fore.hi.torso).toBeGreaterThan(0.6);
-    expect(fore.hi.neck).toBeGreaterThan(0.75);
-    expect(fore.hi.rootX - fore.lo.rootX).toBeGreaterThan(0.17);
-    expect(fore.hi.rootX).toBeGreaterThan(0.1);
+    expect(fore.lo.torso).toBeLessThan(-0.2);
+    expect(fore.hi.torso).toBeGreaterThan(1.0);
+    expect(fore.hi.neck).toBeGreaterThan(1.1);
+    expect(fore.hi.rootX - fore.lo.rootX).toBeGreaterThan(0.3);
+    expect(fore.hi.rootX).toBeGreaterThan(0.2);
 
-    // bite (runner): wide gape during wind-up, jaw snaps shut on the lunge.
+    // bite (runner): wide gape during wind-up, jaw snaps shut on a long head lunge.
     const bite = extremes('runner');
     expect(bite.plan.attackStyle).toBe('bite');
-    expect(bite.hi.jaw).toBeGreaterThan(0.9);
-    expect(bite.lo.jaw).toBeLessThan(0.12);
-    expect(bite.hi.neck - bite.lo.neck).toBeGreaterThan(0.65);
-    expect(bite.hi.rootX).toBeGreaterThan(0.1);
-    expect(bite.hi.torso).toBeGreaterThan(1.35);
+    expect(bite.hi.jaw).toBeGreaterThan(0.95);
+    expect(bite.lo.jaw).toBeLessThan(0.08);
+    expect(bite.hi.neck - bite.lo.neck).toBeGreaterThan(1.0);
+    expect(bite.hi.rootX).toBeGreaterThan(0.17);
+    expect(bite.hi.torso).toBeGreaterThan(1.55);
 
-    // elbow (brute): huge right arm hoisted overhead, then elbow driven down-forward.
+    // elbow (brute): huge right arm hoisted high overhead, then elbow driven down-forward.
     const elbow = extremes('brute');
     expect(elbow.plan.attackStyle).toBe('elbow');
-    expect(elbow.hi.upperArmR).toBeGreaterThan(1.85);
-    expect(elbow.lo.upperArmR).toBeLessThan(-1.2);
-    expect(elbow.hi.foreArmR).toBeGreaterThan(2.4);
-    expect(elbow.lo.foreArmR).toBeLessThan(-1.7);
-    expect(elbow.hi.rootX).toBeGreaterThan(0.11);
-    expect(elbow.hi.torso).toBeGreaterThan(0.75);
+    expect(elbow.hi.upperArmR).toBeGreaterThan(2.15);
+    expect(elbow.lo.upperArmR).toBeLessThan(-1.0);
+    expect(elbow.hi.foreArmR).toBeGreaterThan(2.8);
+    expect(elbow.lo.foreArmR).toBeLessThan(-1.85);
+    expect(elbow.hi.rootX).toBeGreaterThan(0.2);
+    expect(elbow.hi.torso).toBeGreaterThan(1.1);
+    expect(elbow.lo.torso).toBeLessThan(0.35);
 
     // jaw (screamer): unhinged jaw then long neck whips forward and clamps shut.
     const jaw = extremes('screamer');
     expect(jaw.plan.attackStyle).toBe('jaw');
-    expect(jaw.hi.jaw).toBeGreaterThan(0.95);
-    expect(jaw.lo.jaw).toBeLessThan(0.12);
-    expect(jaw.hi.neck).toBeGreaterThan(1.2);
-    expect(jaw.hi.neck - jaw.lo.neck).toBeGreaterThan(1.4);
-    expect(jaw.hi.rootX).toBeGreaterThan(0.1);
+    expect(jaw.hi.jaw).toBeGreaterThan(0.99);
+    expect(jaw.lo.jaw).toBeLessThan(0.08);
+    expect(jaw.hi.neck).toBeGreaterThan(1.55);
+    expect(jaw.hi.neck - jaw.lo.neck).toBeGreaterThan(1.9);
+    expect(jaw.hi.rootX).toBeGreaterThan(0.19);
+    expect(jaw.lo.torso).toBeLessThan(-0.1);
+    expect(jaw.hi.torso).toBeGreaterThan(0.7);
 
-    // slam (colossus): both arms raised, then crushed down together.
+    // slam (colossus): both arms raised high, then crushed down together with the whole body.
     const slam = extremes('colossus');
     expect(slam.plan.attackStyle).toBe('slam');
-    expect(slam.hi.upperArmL).toBeGreaterThan(1.9);
-    expect(slam.hi.upperArmR).toBeGreaterThan(1.7);
+    expect(slam.hi.upperArmL).toBeGreaterThan(2.2);
+    expect(slam.hi.upperArmR).toBeGreaterThan(2.05);
     expect(slam.lo.upperArmL).toBeLessThan(-1.2);
     expect(slam.lo.upperArmR).toBeLessThan(-1.2);
-    expect(slam.hi.rootX).toBeGreaterThan(0.12);
-    expect(slam.hi.torso).toBeGreaterThan(0.8);
+    expect(slam.hi.rootX).toBeGreaterThan(0.2);
+    expect(slam.hi.rootX - slam.lo.rootX).toBeGreaterThan(0.28);
+    expect(slam.hi.torso).toBeGreaterThan(1.05);
+    expect(slam.lo.torso).toBeLessThan(-0.05);
     expect(validateAnimator(slam.anim)).toEqual([]);
 
     // Missing right arm: the brute's 'elbow' attack is driven by the remaining left arm, not thin air.
     const leftElbow = extremes('brute', { limbs: limbs({ rightArm: false }) });
     expect(leftElbow.plan.attackStyle).toBe('elbow');
-    expect(leftElbow.hi.upperArmL).toBeGreaterThan(1.85);
-    expect(leftElbow.lo.upperArmL).toBeLessThan(-1.2);
-    expect(leftElbow.hi.foreArmL).toBeGreaterThan(2.4);
-    expect(leftElbow.lo.foreArmL).toBeLessThan(-1.7);
-    expect(leftElbow.hi.rootX).toBeGreaterThan(0.11);
-    expect(leftElbow.hi.torso).toBeGreaterThan(0.75);
+    expect(leftElbow.hi.upperArmL).toBeGreaterThan(2.15);
+    expect(leftElbow.lo.upperArmL).toBeLessThan(-1.0);
+    expect(leftElbow.hi.foreArmL).toBeGreaterThan(2.8);
+    expect(leftElbow.lo.foreArmL).toBeLessThan(-1.85);
+    expect(leftElbow.hi.rootX).toBeGreaterThan(0.2);
+    expect(leftElbow.hi.torso).toBeGreaterThan(1.1);
+    expect(leftElbow.lo.torso).toBeLessThan(0.35);
     expect(validateAnimator(leftElbow.anim)).toEqual([]);
 
     // Armless: slam/elbow fall back to bite (jaw snap).
@@ -1375,13 +1576,17 @@ describe('RigAnimator', () => {
       a.update(frameInput(screamPlan, t, dt, { moving: false }));
     }
     expect(a.scream).toBeGreaterThan(0.97);
-    expect(a.pose.jaw).toBeGreaterThan(0.93);
-    expect(a.pose.torso).toBeLessThan(-0.2);
-    expect(a.pose.neck).toBeLessThan(-0.35);
-    expect(a.pose.shrugL).toBeGreaterThan(0.03);
-    expect(a.pose.shrugR).toBeGreaterThan(0.03);
-    expect(a.pose.upperArmR).toBeGreaterThan(1.8);
-    expect(a.skeleton.headCenter.y).toBeGreaterThan(a.skeleton.spine.y + 0.08);
+    expect(a.pose.jaw).toBeGreaterThan(0.97);
+    expect(a.pose.torso).toBeLessThan(-0.3);
+    expect(a.pose.neck).toBeLessThan(-0.45);
+    expect(a.pose.shrugL).toBeGreaterThan(0.05);
+    expect(a.pose.shrugR).toBeGreaterThan(0.05);
+    // Arms flung wide behind the arched back.
+    expect(a.pose.upperArmR).toBeGreaterThan(2.3);
+    expect(a.pose.upperArmL).toBeLessThan(-2.75);
+    // Neck thrown back past vertical: skull and head centre sit behind the spine.
+    expect(a.skeleton.head.x).toBeLessThan(a.skeleton.spine.x - 0.05);
+    expect(a.skeleton.headCenter.x).toBeLessThan(a.skeleton.spine.x - 0.1);
 
     // Release: envelope decays back and normal posture returns.
     const movePlan = planFor('screamer');
@@ -1425,8 +1630,10 @@ describe('RigAnimator', () => {
     runFrames(c, crawlScream, 1.0, { moving: false });
     expect(c.scream).toBeGreaterThan(0.95);
     expect(c.pose.rootY).toBeLessThan(0.24);
-    expect(c.pose.jaw).toBeGreaterThan(0.9);
-    expect(c.pose.neck).toBeLessThan(-0.3);
+    expect(c.pose.jaw).toBeGreaterThan(0.95);
+    expect(c.pose.neck).toBeLessThan(-0.45);
+    expect(c.pose.upperArmR).toBeGreaterThan(2.4);
+    expect(c.pose.upperArmL).toBeLessThan(-2.7);
 
     // invalid duration falls back to a sane hold
     const d = new RigAnimator(74, 'screamer', 'normal');
@@ -1631,21 +1838,40 @@ describe('RigAnimator', () => {
       let minY = Infinity;
       let maxY = -Infinity;
       let torsoPath = 0;
+      let motionPath = 0;
       let prevTorso = 0;
+      let prevY = 0;
+      let prevX = 0;
+      let prevNeck = 0;
+      let prevJaw = 0;
       let frame = 0;
       runFrames(a, plan, 3.0, {
         collect: (an) => {
-          minTorso = Math.min(minTorso, an.pose.torso);
-          maxTorso = Math.max(maxTorso, an.pose.torso);
-          minY = Math.min(minY, an.pose.rootY);
-          maxY = Math.max(maxY, an.pose.rootY);
-          if (frame > 0) torsoPath += Math.abs(an.pose.torso - prevTorso);
-          prevTorso = an.pose.torso;
+          const p = an.pose;
+          minTorso = Math.min(minTorso, p.torso);
+          maxTorso = Math.max(maxTorso, p.torso);
+          minY = Math.min(minY, p.rootY);
+          maxY = Math.max(maxY, p.rootY);
+          if (frame > 0) {
+            torsoPath += Math.abs(p.torso - prevTorso);
+            // Overall body violence: torso buck + vertical/horizontal lurch + neck/jaw snap.
+            motionPath +=
+              Math.abs(p.torso - prevTorso) +
+              Math.abs(p.rootY - prevY) * 4 +
+              Math.abs(p.rootX - prevX) * 4 +
+              Math.abs(p.neck - prevNeck) * 1.5 +
+              Math.abs(p.jaw - prevJaw);
+          }
+          prevTorso = p.torso;
+          prevY = p.rootY;
+          prevX = p.rootX;
+          prevNeck = p.neck;
+          prevJaw = p.jaw;
           frame++;
         },
       });
       expect(validateAnimator(a)).toEqual([]);
-      return { plan, minTorso, maxTorso, minY, maxY, torsoPath };
+      return { plan, minTorso, maxTorso, minY, maxY, torsoPath, motionPath };
     };
     const p1 = sample(1);
     const p2 = sample(2);
@@ -1660,11 +1886,15 @@ describe('RigAnimator', () => {
 
     expect(p1.maxTorso).toBeLessThan(0.6);
     expect(p1.minY).toBeGreaterThan(0.55);
-    expect(p2.minTorso).toBeGreaterThan(0.9); // near-horizontal charge
+    expect(p2.minTorso).toBeGreaterThan(1.6); // chest pitched steeply down-forward (human quadruped)
     expect(p2.maxY).toBeLessThan(p1.minY - 0.05); // visibly lower than phase 1
+    expect(p3.maxY).toBeLessThan(p2.maxY); // phase 3 rides even lower
     expect(p3.maxY).toBeLessThan(p1.minY - 0.05);
     expect(p2.torsoPath).toBeGreaterThan(p1.torsoPath * 1.3);
-    expect(p3.torsoPath).toBeGreaterThan(p2.torsoPath * 1.12); // phase 3 wilder / faster
+    // Phase 3 is wilder/faster overall (torso buck + body lurch + neck/jaw snap), even though
+    // its steeper human hunch leaves less room for torso-only rotation than phase 2.
+    expect(p3.motionPath).toBeGreaterThan(p2.motionPath * 1.12);
+    expect(p3.motionPath).toBeGreaterThan(p1.motionPath * 1.5);
   });
 
   it('keeps feet on the ground for bipeds and hands reaching the ground for quadrupeds/crawlers', () => {
@@ -1723,6 +1953,511 @@ describe('RigAnimator', () => {
           expect(minRoot, `${type}/${s.name} pelvis height`).toBeGreaterThan(0.1);
         }
         expect(validateAnimator(a)).toEqual([]);
+      }
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Per-individual seeded variety (R2-C03)                              */
+/* ------------------------------------------------------------------ */
+
+describe('per-individual seeded variety (R2-C03)', () => {
+  const WALK_MOVE = planFor('walker');
+  const WALK_IDLE = planFor('walker');
+  const CRAWL = planFor('walker', { limbs: limbs({ leftLeg: false, rightLeg: false }) });
+  const WRITHE = planFor('walker', { limbs: { ...NONE } });
+
+  const spreadRange = (arr: number[]): number => Math.max(...arr) - Math.min(...arr);
+  const spreadRatio = (arr: number[]): number => Math.max(...arr) / Math.max(1e-6, Math.min(...arr));
+
+  it('seeded reach trait: ~35-45% reach with one arm at chest height, disabled in attack/stun', () => {
+    let reach = 0;
+    let reachL = 0;
+    let reachR = 0;
+    let nonReach = 0;
+    let reachId = -1;
+    let minReachAhead = Infinity;
+    let maxReachAhead = -Infinity;
+    let minHandRelY = Infinity;
+    let maxHandRelY = -Infinity;
+    let nonReachMaxAhead = -Infinity;
+    let nonReachAsymMin = Infinity;
+    let otherArmMaxAhead = -Infinity;
+
+    for (let id = 0; id < 80; id++) {
+      const a = new RigAnimator(id, 'walker', 'normal');
+      runFrames(a, WALK_MOVE, 2.5, { moving: true });
+      const sk = a.skeleton;
+      const dxR = sk.handR.x - sk.shoulderR.x;
+      const dxL = sk.handL.x - sk.shoulderL.x;
+      const ahead = Math.max(dxR, dxL);
+      if (ahead > 0.26) {
+        reach++;
+        if (reachId < 0) reachId = id;
+        const isR = dxR > dxL;
+        if (isR) reachR++;
+        else reachL++;
+        minReachAhead = Math.min(minReachAhead, ahead);
+        maxReachAhead = Math.max(maxReachAhead, ahead);
+        const hy = isR ? sk.handR.y - sk.shoulderR.y : sk.handL.y - sk.shoulderL.y;
+        minHandRelY = Math.min(minHandRelY, hy);
+        maxHandRelY = Math.max(maxHandRelY, hy);
+        otherArmMaxAhead = Math.max(otherArmMaxAhead, isR ? dxL : dxR);
+      } else {
+        nonReach++;
+        nonReachMaxAhead = Math.max(nonReachMaxAhead, ahead);
+        nonReachAsymMin = Math.min(
+          nonReachAsymMin,
+          Math.max(Math.abs(a.pose.upperArmL - a.pose.upperArmR), Math.abs(a.pose.foreArmL - a.pose.foreArmR)),
+        );
+      }
+    }
+
+    expect(reach).toBeGreaterThanOrEqual(28); // 35-45% of 80 ids
+    expect(reach).toBeLessThanOrEqual(36);
+    expect(nonReach).toBe(80 - reach);
+    expect(reachL).toBeGreaterThanOrEqual(8);
+    expect(reachR).toBeGreaterThanOrEqual(8);
+    expect(minReachAhead).toBeGreaterThan(0.3); // clear reaching silhouette at game scale
+    expect(maxReachAhead).toBeLessThan(0.46);
+    expect(minHandRelY).toBeGreaterThan(-0.25); // hand at chest/shoulder height, not dragged low
+    expect(maxHandRelY).toBeLessThan(0.15);
+    expect(maxHandRelY - minHandRelY).toBeLessThan(0.4);
+    expect(otherArmMaxAhead).toBeLessThan(0.24); // only one arm reaches
+    expect(nonReachMaxAhead).toBeLessThan(0.2); // non-reachers keep dangling/swinging arms
+    expect(nonReachAsymMin).toBeGreaterThan(0.05); // yet stay lopsided/asymmetric
+    expect(reachId).toBeGreaterThanOrEqual(0);
+
+    // Reach also shows while idling and survives reducedMotion (only jitter is damped).
+    const idle = new RigAnimator(reachId, 'walker', 'normal');
+    runFrames(idle, WALK_IDLE, 1.5, { moving: false });
+    const idleAhead = Math.max(
+      idle.skeleton.handR.x - idle.skeleton.shoulderR.x,
+      idle.skeleton.handL.x - idle.skeleton.shoulderL.x,
+    );
+    expect(idleAhead).toBeGreaterThan(0.28);
+    const rm = new RigAnimator(reachId, 'walker', 'normal');
+    runFrames(rm, WALK_MOVE, 2.5, { moving: true, reducedMotion: true });
+    const rmAhead = Math.max(rm.skeleton.handR.x - rm.skeleton.shoulderR.x, rm.skeleton.handL.x - rm.skeleton.shoulderL.x);
+    expect(rmAhead).toBeGreaterThan(0.28);
+
+    // Suppressed during attacks (the attack overlay drives the arms) and while stunned.
+    const atk = new RigAnimator(reachId, 'walker', 'normal');
+    const atkPlan = planFor('walker', { moveState: 'attacking', attackBarricadeId: 5 });
+    let atkMaxAhead = -Infinity;
+    runFrames(atk, atkPlan, 2.0, {
+      moving: false,
+      collect: (an) => {
+        atkMaxAhead = Math.max(
+          atkMaxAhead,
+          an.skeleton.handR.x - an.skeleton.shoulderR.x,
+          an.skeleton.handL.x - an.skeleton.shoulderL.x,
+        );
+      },
+    });
+    expect(atkMaxAhead).toBeLessThan(0.2);
+    const stun = new RigAnimator(reachId, 'walker', 'normal');
+    let stunMaxAhead = -Infinity;
+    runFrames(stun, decideRigPlan(makeEnemy('walker', { stunTimer: 9, moveState: 'stunned' }), false), 1.5, {
+      moving: false,
+      collect: (an) => {
+        stunMaxAhead = Math.max(
+          stunMaxAhead,
+          an.skeleton.handR.x - an.skeleton.shoulderR.x,
+          an.skeleton.handL.x - an.skeleton.shoulderL.x,
+        );
+      },
+    });
+    expect(stunMaxAhead).toBeLessThan(0.15);
+    expect(validateAnimator(atk)).toEqual([]);
+    expect(validateAnimator(stun)).toEqual([]);
+
+    // Screamers and brutes also get seeded reachers (their own arm proportions).
+    for (const type of ['screamer', 'brute'] as const) {
+      let count = 0;
+      for (let id = 0; id < 40; id++) {
+        const a = new RigAnimator(id, type, 'normal');
+        runFrames(a, planFor(type), 2.0, { moving: true });
+        if (Math.max(a.skeleton.handR.x - a.skeleton.shoulderR.x, a.skeleton.handL.x - a.skeleton.shoulderL.x) > 0.26) count++;
+      }
+      expect(count, type).toBeGreaterThan(4);
+      expect(count, type).toBeLessThan(24);
+    }
+  });
+
+  it('seeded stride, cadence, hunch and lateral sway vary clearly between same-type ids', () => {
+    const torsoMeans: number[] = [];
+    const torsoRanges: number[] = [];
+    const footTravels: number[] = [];
+    const thighAmps: number[] = [];
+    const swayAmps: number[] = [];
+    const crossings: number[] = [];
+    for (let id = 0; id < 24; id++) {
+      const a = new RigAnimator(id, 'walker', 'normal');
+      let tSum = 0;
+      let tLo = Infinity;
+      let tHi = -Infinity;
+      let fLo = Infinity;
+      let fHi = -Infinity;
+      let thLo = Infinity;
+      let thHi = -Infinity;
+      let xLo = Infinity;
+      let xHi = -Infinity;
+      let cross = 0;
+      let prevSg = 0;
+      let n = 0;
+      runFrames(a, WALK_MOVE, 6.0, {
+        moving: true,
+        collect: (an) => {
+          const p = an.pose;
+          const sk = an.skeleton;
+          tSum += p.torso;
+          tLo = Math.min(tLo, p.torso);
+          tHi = Math.max(tHi, p.torso);
+          fLo = Math.min(fLo, sk.footR.x);
+          fHi = Math.max(fHi, sk.footR.x);
+          thLo = Math.min(thLo, p.thighR);
+          thHi = Math.max(thHi, p.thighR);
+          xLo = Math.min(xLo, p.rootX);
+          xHi = Math.max(xHi, p.rootX);
+          // Cadence: the right foot passes its hip twice per stride cycle.
+          const rel = sk.footR.x - (p.rootX + a.proportions.hipWidth * 0.5);
+          const sg = rel >= 0 ? 1 : -1;
+          if (n > 0 && sg !== prevSg) cross++;
+          prevSg = sg;
+          n++;
+        },
+      });
+      torsoMeans.push(tSum / n);
+      torsoRanges.push(tHi - tLo);
+      footTravels.push(fHi - fLo);
+      thighAmps.push(thHi - thLo);
+      swayAmps.push(xHi - xLo);
+      crossings.push(cross);
+      expect(validateAnimator(a)).toEqual([]);
+    }
+    expect(spreadRange(torsoMeans)).toBeGreaterThan(0.1); // individual hunch amounts
+    expect(spreadRatio(torsoRanges)).toBeGreaterThan(1.25); // body-bob amplitude
+    expect(spreadRange(footTravels)).toBeGreaterThan(0.04); // stride length differs
+    expect(spreadRatio(thighAmps)).toBeGreaterThan(1.15); // thigh swing differs
+    expect(spreadRatio(swayAmps)).toBeGreaterThan(1.25); // lateral lurch differs
+    expect(Math.max(...crossings)).toBeGreaterThan(Math.min(...crossings)); // cadence differs (±6-8%)
+    expect(spreadRatio(crossings)).toBeGreaterThanOrEqual(1.2);
+  });
+
+  it('quad and crawl silhouettes vary across ids while staying human-grounded', () => {
+    // Runner quad: hip height, forearm reach, hind-leg stride and head height differ per id.
+    const qRoot: number[] = [];
+    const qAhead: number[] = [];
+    const qThigh: number[] = [];
+    const qHead: number[] = [];
+    let qMinHip = Infinity;
+    let qMinHand = Infinity;
+    let qMaxHand = -Infinity;
+    let qMinFoot = Infinity;
+    let qMaxFoot = -Infinity;
+    let qMinElbow = Infinity;
+    for (let id = 0; id < 24; id++) {
+      const a = new RigAnimator(id, 'runner', 'normal');
+      let rSum = 0;
+      let ah = -Infinity;
+      let thLo = Infinity;
+      let thHi = -Infinity;
+      let hd = 0;
+      let n = 0;
+      runFrames(a, planFor('runner'), 2.4, {
+        moving: true,
+        collect: (an) => {
+          const p = an.pose;
+          const sk = an.skeleton;
+          rSum += p.rootY;
+          ah = Math.max(ah, sk.handR.x - sk.shoulderR.x, sk.handL.x - sk.shoulderL.x);
+          thLo = Math.min(thLo, p.thighR);
+          thHi = Math.max(thHi, p.thighR);
+          hd += sk.headCenter.y - sk.spine.y;
+          qMinHip = Math.min(qMinHip, sk.pelvis.y - sk.spine.y);
+          qMinHand = Math.min(qMinHand, sk.handL.y, sk.handR.y);
+          qMaxHand = Math.max(qMaxHand, sk.handL.y, sk.handR.y);
+          qMinFoot = Math.min(qMinFoot, sk.footL.y, sk.footR.y);
+          qMaxFoot = Math.max(qMaxFoot, sk.footL.y, sk.footR.y);
+          qMinElbow = Math.min(qMinElbow, sk.elbowL.y, sk.elbowR.y);
+          n++;
+        },
+      });
+      qRoot.push(rSum / n);
+      qAhead.push(ah);
+      qThigh.push(thHi - thLo);
+      qHead.push(hd / n);
+      expect(validateAnimator(a)).toEqual([]);
+    }
+    expect(spreadRange(qRoot)).toBeGreaterThan(0.015); // individual hip height
+    expect(spreadRatio(qAhead)).toBeGreaterThan(1.25); // some stretch further ahead
+    expect(spreadRange(qThigh)).toBeGreaterThan(0.1); // hind-leg stride amplitude
+    expect(spreadRange(qHead)).toBeGreaterThan(0.01); // head lift/drop preference
+    expect(qMinHip).toBeGreaterThan(0.03); // hips still high above shoulders
+    expect(qMinHand).toBeGreaterThan(-0.02);
+    expect(qMinHand).toBeLessThan(0.05);
+    expect(qMaxHand).toBeLessThan(0.12);
+    expect(qMinFoot).toBeGreaterThan(-0.02);
+    expect(qMaxFoot).toBeLessThan(0.12);
+    expect(qMinElbow).toBeGreaterThan(-0.05); // elbows tucked, never through the floor
+
+    // Crawl: torso tilt, forward reach, lateral surge and hip height vary per id.
+    const cRoot: number[] = [];
+    const cAhead: number[] = [];
+    const cTilt: number[] = [];
+    const cSway: number[] = [];
+    let cMinHand = Infinity;
+    let cMaxHand = -Infinity;
+    let cMaxAhead = -Infinity;
+    for (let id = 0; id < 24; id++) {
+      const a = new RigAnimator(id, 'walker', 'normal');
+      let rSum = 0;
+      let ah = -Infinity;
+      let tLo = Infinity;
+      let tHi = -Infinity;
+      let xLo = Infinity;
+      let xHi = -Infinity;
+      let n = 0;
+      runFrames(a, CRAWL, 2.4, {
+        moving: true,
+        collect: (an) => {
+          const p = an.pose;
+          const sk = an.skeleton;
+          rSum += p.rootY;
+          ah = Math.max(ah, sk.handR.x - sk.shoulderR.x, sk.handL.x - sk.shoulderL.x);
+          tLo = Math.min(tLo, p.torso);
+          tHi = Math.max(tHi, p.torso);
+          xLo = Math.min(xLo, p.rootX);
+          xHi = Math.max(xHi, p.rootX);
+          cMinHand = Math.min(cMinHand, sk.handL.y, sk.handR.y);
+          cMaxHand = Math.max(cMaxHand, sk.handL.y, sk.handR.y);
+          n++;
+        },
+      });
+      cRoot.push(rSum / n);
+      cAhead.push(ah);
+      cTilt.push(tHi - tLo);
+      cSway.push(xHi - xLo);
+      cMaxAhead = Math.max(cMaxAhead, ah);
+      expect(validateAnimator(a)).toEqual([]);
+    }
+    expect(spreadRange(cRoot)).toBeGreaterThan(0.008);
+    expect(spreadRange(cAhead)).toBeGreaterThan(0.03);
+    expect(cMaxAhead).toBeGreaterThan(0.11); // some crawlers periodically stretch further forward
+    expect(cMaxAhead).toBeLessThan(0.2);
+    expect(spreadRange(cTilt)).toBeGreaterThan(0.015);
+    expect(spreadRange(cSway)).toBeGreaterThan(0.02);
+    expect(cMinHand).toBeGreaterThan(-0.03);
+    expect(cMinHand).toBeLessThan(0.05);
+    expect(cMaxHand).toBeLessThan(0.14);
+  });
+
+  it('writhe adds seed-varied side-to-side roll and flail while creeping less than armed crawl', () => {
+    const wRanges: number[] = [];
+    const cRanges: number[] = [];
+    const torsoRanges: number[] = [];
+    const jawRanges: number[] = [];
+    let sumCov = 0;
+    for (let id = 0; id < 16; id++) {
+      const w = new RigAnimator(id, 'walker', 'normal');
+      const ts: number[] = [];
+      const ns: number[] = [];
+      const js: number[] = [];
+      let xLo = Infinity;
+      let xHi = -Infinity;
+      let yLo = Infinity;
+      let yHi = -Infinity;
+      let tLo = Infinity;
+      let tHi = -Infinity;
+      runFrames(w, WRITHE, 8.0, {
+        moving: true,
+        collect: (an) => {
+          const p = an.pose;
+          xLo = Math.min(xLo, p.rootX);
+          xHi = Math.max(xHi, p.rootX);
+          yLo = Math.min(yLo, p.rootY);
+          yHi = Math.max(yHi, p.rootY);
+          tLo = Math.min(tLo, p.torso);
+          tHi = Math.max(tHi, p.torso);
+          ts.push(p.torso);
+          ns.push(p.neck);
+          js.push(p.jaw);
+        },
+      });
+      const mt = ts.reduce((s, v) => s + v, 0) / ts.length;
+      const mn = ns.reduce((s, v) => s + v, 0) / ns.length;
+      let cov = 0;
+      for (let i = 0; i < ts.length; i++) cov += (ts[i] - mt) * (ns[i] - mn);
+      sumCov += cov / ts.length;
+      wRanges.push(xHi - xLo);
+      torsoRanges.push(tHi - tLo);
+      jawRanges.push(Math.max(...js) - Math.min(...js));
+      expect(yLo).toBeGreaterThanOrEqual(0.1);
+      expect(yHi).toBeLessThan(0.25);
+      expect(validateAnimator(w)).toEqual([]);
+      // Armed crawl of the same individual still sweeps a wider lateral path.
+      const c = new RigAnimator(id, 'walker', 'normal');
+      let cxLo = Infinity;
+      let cxHi = -Infinity;
+      runFrames(c, CRAWL, 8.0, {
+        moving: true,
+        collect: (an) => {
+          cxLo = Math.min(cxLo, an.pose.rootX);
+          cxHi = Math.max(cxHi, an.pose.rootX);
+        },
+      });
+      cRanges.push(cxHi - cxLo);
+      expect(wRanges[id]).toBeLessThan(cRanges[id]);
+    }
+    expect(sumCov).toBeLessThan(0); // torso roll and neck counter-roll are anti-correlated overall
+    expect(spreadRange(torsoRanges)).toBeGreaterThan(0.1); // every body squirms differently
+    expect(spreadRange(wRanges)).toBeGreaterThan(0.02); // lateral writhe amplitude varies
+    expect(Math.min(...jawRanges)).toBeGreaterThan(0.4); // maw flails for every individual
+    expect(Math.max(...jawRanges)).toBeGreaterThan(0.6);
+  });
+
+  it('different ids of the same type diverge strongly at the same instant; same id stays exact', () => {
+    const collect = (type: EnemyType, plan: RigPlan, moving: boolean, time: number, count: number) => {
+      const poses: number[][] = [];
+      const joints: number[][] = [];
+      const signatures = new Set<string>();
+      for (let id = 0; id < count; id++) {
+        const a = new RigAnimator(id, type, 'normal');
+        runFrames(a, plan, time, { moving });
+        const pv = RIG_POSE_KEYS.map((k) => a.pose[k]);
+        poses.push(pv);
+        signatures.add(pv.map((v) => v.toFixed(2)).join(','));
+        joints.push(a.skeleton.joints.flatMap((j) => [j.x, j.y]));
+      }
+      let maxPose = 0;
+      let maxJoint = 0;
+      for (let i = 0; i < count; i++) {
+        for (let j = i + 1; j < count; j++) {
+          for (let k = 0; k < poses[i].length; k++) maxPose = Math.max(maxPose, Math.abs(poses[i][k] - poses[j][k]));
+          for (let k = 0; k < joints[i].length; k++) maxJoint = Math.max(maxJoint, Math.abs(joints[i][k] - joints[j][k]));
+        }
+      }
+      return { maxPose, maxJoint, unique: signatures.size };
+    };
+
+    const walkerIdle = collect('walker', WALK_IDLE, false, 1.37, 16);
+    expect(walkerIdle.maxPose).toBeGreaterThan(1.2);
+    expect(walkerIdle.maxJoint).toBeGreaterThan(0.18);
+    expect(walkerIdle.unique).toBeGreaterThanOrEqual(14);
+    const walkerMove = collect('walker', WALK_MOVE, true, 1.37, 16);
+    expect(walkerMove.maxPose).toBeGreaterThan(1.2);
+    expect(walkerMove.maxJoint).toBeGreaterThan(0.2);
+    expect(walkerMove.unique).toBeGreaterThanOrEqual(14);
+    const runnerQuad = collect('runner', planFor('runner'), true, 1.37, 16);
+    expect(runnerQuad.maxPose).toBeGreaterThan(0.5);
+    expect(runnerQuad.maxJoint).toBeGreaterThan(0.12);
+    expect(runnerQuad.unique).toBeGreaterThanOrEqual(14);
+    const crawl = collect('walker', CRAWL, true, 1.37, 16);
+    expect(crawl.maxPose).toBeGreaterThan(0.4);
+    expect(crawl.maxJoint).toBeGreaterThan(0.1);
+    expect(crawl.unique).toBeGreaterThanOrEqual(14);
+    const writhe = collect('walker', WRITHE, true, 1.37, 16);
+    expect(writhe.maxPose).toBeGreaterThan(0.5);
+    expect(writhe.maxJoint).toBeGreaterThan(0.15);
+    const drag = collect('walker', planFor('walker', { limbs: limbs({ leftLeg: false }) }), true, 1.37, 16);
+    expect(drag.maxPose).toBeGreaterThan(0.6);
+    expect(drag.maxJoint).toBeGreaterThan(0.12);
+
+    // Exact determinism for the same id is preserved.
+    const a1 = new RigAnimator(5, 'walker', 'normal');
+    const a2 = new RigAnimator(5, 'walker', 'normal');
+    runFrames(a1, WALK_MOVE, 2.0, { moving: true });
+    runFrames(a2, WALK_MOVE, 2.0, { moving: true });
+    for (const k of RIG_POSE_KEYS) expect(a2.pose[k]).toBe(a1.pose[k]);
+    for (let i = 0; i < RIG_JOINT_COUNT; i++) {
+      expect(a2.skeleton.joints[i].x).toBe(a1.skeleton.joints[i].x);
+      expect(a2.skeleton.joints[i].y).toBe(a1.skeleton.joints[i].y);
+    }
+  });
+
+  it('sampled ids across all types and locomotion modes stay finite, grounded and in-envelope', () => {
+    const plansFor = (type: EnemyType): RigPlan[] => [
+      planFor(type, {
+        limbs: type === 'runner' || type === 'colossus' ? limbs({ leftArm: false, rightArm: false }) : limbs({}),
+      }), // biped
+      planFor(type, type === 'colossus' ? { bossPhase: 2, enraged: true } : { enraged: true }), // quad
+      planFor(type, { limbs: limbs({ leftLeg: false, rightLeg: false }) }), // crawl
+      planFor(type, { limbs: limbs({ leftLeg: false }) }), // drag
+      planFor(type, { limbs: { ...NONE } }), // writhe
+      decideRigPlan(makeEnemy(type, { stunTimer: 4 }), false), // stunned
+    ];
+    const sampleIds = [0, 3, 7, 11, 19, 27, 42, 58, 73];
+    for (const type of ENEMY_TYPES) {
+      for (const id of sampleIds) {
+        const plans = plansFor(type);
+        for (let pi = 0; pi < plans.length; pi++) {
+          const plan = plans[pi];
+          const anim = new RigAnimator(id, type, 'normal');
+          const bipedPlan = plan.locomotion === 'biped' && plan.action === 'move';
+          const quadPlan = plan.locomotion === 'quad' && plan.action === 'move';
+          const crawlPlan = plan.locomotion === 'crawl' && !plan.writhe && plan.action === 'move';
+          let minHipOverSh = Infinity;
+          let minHand = Infinity;
+          let maxHand = -Infinity;
+          let minFoot = Infinity;
+          let maxFoot = -Infinity;
+          let maxAhead = -Infinity;
+          let minElbow = Infinity;
+          runFrames(anim, plan, 1.4, {
+            moving: pi % 2 === 0,
+            collect: (an) => {
+              const sk = an.skeleton;
+              const errs = validateAnimator(an);
+              if (errs.length) throw new Error(`${type}/${id}/${plan.locomotion}: ${errs[0]}`);
+              if (bipedPlan || quadPlan || crawlPlan) {
+                if (plan.hasLeftArm) {
+                  minHand = Math.min(minHand, sk.handL.y);
+                  maxHand = Math.max(maxHand, sk.handL.y);
+                  maxAhead = Math.max(maxAhead, sk.handL.x - sk.shoulderL.x);
+                  minElbow = Math.min(minElbow, sk.elbowL.y);
+                }
+                if (plan.hasRightArm) {
+                  minHand = Math.min(minHand, sk.handR.y);
+                  maxHand = Math.max(maxHand, sk.handR.y);
+                  maxAhead = Math.max(maxAhead, sk.handR.x - sk.shoulderR.x);
+                  minElbow = Math.min(minElbow, sk.elbowR.y);
+                }
+                if (plan.hasLeftLeg) {
+                  minFoot = Math.min(minFoot, sk.footL.y);
+                  maxFoot = Math.max(maxFoot, sk.footL.y);
+                }
+                if (plan.hasRightLeg) {
+                  minFoot = Math.min(minFoot, sk.footR.y);
+                  maxFoot = Math.max(maxFoot, sk.footR.y);
+                }
+                if (quadPlan || crawlPlan) minHipOverSh = Math.min(minHipOverSh, sk.pelvis.y - sk.spine.y);
+              }
+            },
+          });
+          if (bipedPlan && plan.action === 'move') {
+            expect(minFoot, `${type}/${id} biped foot low`).toBeGreaterThan(-0.07);
+            expect(maxFoot, `${type}/${id} biped foot high`).toBeLessThan(0.16);
+            expect(maxFoot, `${type}/${id} biped foot lift`).toBeGreaterThan(0.01);
+          }
+          if (quadPlan) {
+            expect(minHipOverSh, `${type}/${id} quad hips`).toBeGreaterThan(0.025);
+            expect(minHand, `${type}/${id} quad hand low`).toBeGreaterThan(-0.02);
+            expect(minHand, `${type}/${id} quad hand ground`).toBeLessThan(0.05);
+            expect(maxHand, `${type}/${id} quad hand high`).toBeLessThan(0.12);
+            expect(maxAhead, `${type}/${id} quad ahead`).toBeLessThan(0.2);
+            expect(minFoot, `${type}/${id} quad foot low`).toBeGreaterThan(-0.02);
+            expect(maxFoot, `${type}/${id} quad foot high`).toBeLessThan(0.13);
+            expect(minElbow, `${type}/${id} quad elbow`).toBeGreaterThan(-0.05);
+          }
+          if (crawlPlan) {
+            expect(minHand, `${type}/${id} crawl hand low`).toBeGreaterThan(-0.03);
+            expect(minHand, `${type}/${id} crawl hand ground`).toBeLessThan(0.05);
+            expect(maxHand, `${type}/${id} crawl hand high`).toBeLessThan(0.15);
+            expect(maxAhead, `${type}/${id} crawl ahead`).toBeLessThan(0.2);
+          }
+        }
       }
     }
   });

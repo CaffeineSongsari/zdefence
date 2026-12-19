@@ -98,7 +98,7 @@ export function imageStats(file, regions) {
   return result;
 }
 
-if (import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
+if (process.argv[1] && import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) {
   const dir = process.argv[2];
   const names = process.argv.slice(3);
   for (const name of names) {

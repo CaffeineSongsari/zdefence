@@ -328,13 +328,21 @@ async function canvasStats(p) {
     const h = c.height;
     if (!w || !h) return { error: 'zero backing size', width: w, height: h };
     const data = ctx.getImageData(0, 0, w, h).data;
-    const stepX = Math.max(1, Math.floor(w / 160));
-    const stepY = Math.max(1, Math.floor(h / 90));
+    const stepX = Math.max(1, Math.floor(w / 240));
+    const stepY = Math.max(1, Math.floor(h / 135));
     const colors = new Set();
+    const gridSum = new Array(16 * 9).fill(0);
+    const gridN = new Array(16 * 9).fill(0);
     let n = 0;
     let opaque = 0;
     let sum = 0;
     let sumSq = 0;
+    let bright120 = 0;
+    let bright170 = 0;
+    let white180 = 0;
+    let dark30 = 0;
+    let red = 0;
+    let hash = 0;
     for (let y = 0; y < h; y += stepY) {
       for (let x = 0; x < w; x += stepX) {
         const i = (y * w + x) * 4;
@@ -347,7 +355,17 @@ async function canvasStats(p) {
         if (a > 250) opaque += 1;
         sum += lum;
         sumSq += lum * lum;
+        if (lum > 120) bright120 += 1;
+        if (lum > 170) bright170 += 1;
+        if (r > 180 && g > 180 && b > 180) white180 += 1;
+        if (lum < 30) dark30 += 1;
+        if (r > 150 && r > g * 1.5 && r > b * 1.4) red += 1;
         colors.add(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+        const gx = Math.min(15, Math.floor((x * 16) / w));
+        const gy = Math.min(8, Math.floor((y * 9) / h));
+        gridSum[gy * 16 + gx] += lum;
+        gridN[gy * 16 + gx] += 1;
+        hash = (Math.imul(hash, 31) + (((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4))) >>> 0;
       }
     }
     const mean = sum / n;
@@ -365,8 +383,259 @@ async function canvasStats(p) {
       mean: +mean.toFixed(2),
       variance: +variance.toFixed(2),
       distinct: colors.size,
+      bright120: +(bright120 / n).toFixed(4),
+      bright170: +(bright170 / n).toFixed(4),
+      white180: +(white180 / n).toFixed(4),
+      dark30: +(dark30 / n).toFixed(4),
+      red: +(red / n).toFixed(4),
+      hash,
+      grid: gridSum.map((value, index) => +(value / Math.max(1, gridN[index])).toFixed(1)),
     };
   });
+}
+
+function gridDiff(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) return Infinity;
+  let sum = 0;
+  for (let i = 0; i < a.length; i += 1) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+
+function isShowcaseCanvasRich(stats) {
+  // Title showcase horde + reticle + grain produce high variance/distinct colors and
+  // a clear pool of bright pixels at both 1280x720 and 1920x1080 (far above the flat prep scene).
+  return (
+    !!stats &&
+    !stats.error &&
+    stats.alphaRatio > 0.98 &&
+    stats.variance > 500 &&
+    stats.distinct > 150 &&
+    stats.bright120 > 0.04 &&
+    stats.bright170 > 0.004
+  );
+}
+
+const OVERLAY_SNAP_EXPR = `(() => {
+  const d = window.__afterheatDebug;
+  if (!d || typeof d.getOverlay !== 'function') return { error: 'getOverlay unavailable' };
+  const o = d.getOverlay();
+  if (!o) return { error: 'getOverlay returned null' };
+  return {
+    attractMode: o.attractMode === true,
+    attractRaw: o.attractMode === undefined ? '__undefined__' : o.attractMode,
+    activeTool: o.activeTool === undefined ? '__undefined__' : o.activeTool,
+    activeAbility: o.activeAbility === undefined ? '__undefined__' : o.activeAbility,
+    hoverCell: o.hoverCell === undefined ? '__undefined__' : o.hoverCell,
+    pointerWorld: o.pointerWorld === undefined ? '__undefined__' : o.pointerWorld,
+    selected: o.selected === undefined ? '__undefined__' : o.selected,
+    validCellsCount: Array.isArray(o.validCells) ? o.validCells.length : -1,
+    pathPreviewNull: o.pathPreview === null,
+    pathPreview: o.pathPreview
+      ? {
+          routes: Array.isArray(o.pathPreview.routes) ? o.pathPreview.routes.length : -1,
+          breachCells: Array.isArray(o.pathPreview.breachCells) ? o.pathPreview.breachCells.length : -1,
+          routeLength: typeof o.pathPreview.routeLength === 'number' ? o.pathPreview.routeLength : null,
+        }
+      : null,
+    showPathPreview: o.showPathPreview === true,
+    effects: o.effects || null,
+  };
+})()`;
+const overlaySnapshot = (p) => p.evaluate(OVERLAY_SNAP_EXPR);
+
+function isAttractOverlayEmpty(ov) {
+  return (
+    !!ov &&
+    !ov.error &&
+    ov.attractMode === true &&
+    ov.activeTool === null &&
+    ov.activeAbility === null &&
+    ov.hoverCell === null &&
+    ov.pointerWorld === null &&
+    ov.selected === null &&
+    ov.validCellsCount === 0 &&
+    ov.pathPreviewNull === true &&
+    ov.showPathPreview === false
+  );
+}
+
+function isPrepOverlayNoTool(ov) {
+  return (
+    !!ov &&
+    !ov.error &&
+    ov.attractMode === false &&
+    ov.activeTool === null &&
+    ov.activeAbility === null &&
+    ov.selected === null &&
+    ov.validCellsCount === 0 &&
+    ov.pathPreviewNull === false &&
+    ov.showPathPreview === true &&
+    !!ov.pathPreview &&
+    ov.pathPreview.routes > 0 &&
+    ov.pathPreview.routeLength > 0
+  );
+}
+
+function isFreshPreviewState(st) {
+  return (
+    !!st &&
+    st.phase === 'prep' &&
+    st.wave === 1 &&
+    st.scrap === 220 &&
+    st.endless === false &&
+    Array.isArray(st.barricades) &&
+    st.barricades.length === 0 &&
+    Array.isArray(st.towers) &&
+    st.towers.length === 0 &&
+    Array.isArray(st.enemies) &&
+    st.enemies.length === 0 &&
+    st.waveRuntime === null &&
+    !!st.stats &&
+    st.stats.kills === 0 &&
+    st.stats.enemiesBreached === 0
+  );
+}
+
+const TELEMETRY_EXPR = `(() => {
+  const root = document.querySelector('#ui-root .telemetry') || document.querySelector('.telemetry');
+  if (!root) return { exists: false };
+  const cs = getComputedStyle(root);
+  const r = root.getBoundingClientRect();
+  const text = (id) => { const el = root.querySelector('#' + id); return el ? (el.textContent || '').trim() : null; };
+  const allNone = (el) => Array.from(el.querySelectorAll('*')).every((node) => getComputedStyle(node).pointerEvents === 'none');
+  const frame = document.querySelector('.feed-frame');
+  const frameCs = frame ? getComputedStyle(frame) : null;
+  const frameRect = frame ? frame.getBoundingClientRect() : null;
+  return {
+    exists: true,
+    hidden: root.hidden === true,
+    ariaHidden: root.getAttribute('aria-hidden'),
+    pointerEvents: cs.pointerEvents,
+    childPointerEventsNone: allNone(root),
+    display: cs.display,
+    visibility: cs.visibility,
+    opacity: cs.opacity,
+    rect: { x: +r.left.toFixed(1), y: +r.top.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) },
+    visible: !root.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.01 && r.width > 0.5 && r.height > 0.5,
+    values: {
+      nav: text('tm-nav'), pt: text('tm-pt'), fov: text('tm-fov'), rng: text('tm-rng'), time: text('tm-time'),
+      temp: text('tm-temp'), cam: text('tm-cam'), navPct: text('tm-navpct'), spd: text('tm-spd'), alt: text('tm-alt'),
+      dest: text('tm-dest'), ctrl: text('tm-ctrl'), stab: text('tm-stab'), lat: text('tm-lat'), lon: text('tm-lon'), dp: text('tm-dp'),
+    },
+    frame: frame
+      ? {
+          exists: true,
+          ariaHidden: frame.getAttribute('aria-hidden'),
+          pointerEvents: frameCs.pointerEvents,
+          childPointerEventsNone: allNone(frame),
+          display: frameCs.display,
+          rect: { x: +frameRect.left.toFixed(1), y: +frameRect.top.toFixed(1), w: +frameRect.width.toFixed(1), h: +frameRect.height.toFixed(1) },
+        }
+      : { exists: false },
+  };
+})()`;
+const telemetryInfo = (p) => p.evaluate(TELEMETRY_EXPR);
+
+function telemetryVisibleOk(tm) {
+  return (
+    !!tm &&
+    tm.exists === true &&
+    tm.hidden === false &&
+    tm.visible === true &&
+    tm.display !== 'none' &&
+    tm.ariaHidden === 'true' &&
+    tm.pointerEvents === 'none' &&
+    tm.childPointerEventsNone === true &&
+    tm.rect.w > 0 &&
+    tm.rect.h > 0
+  );
+}
+
+function telemetryHiddenOk(tm) {
+  return !!tm && tm.exists === true && tm.hidden === true && tm.visible === false && tm.ariaHidden === 'true';
+}
+
+async function hitAtTelemetry(p, fallback = { x: 120, y: 70 }) {
+  return p.evaluateFn((fb) => {
+    const root = document.querySelector('#ui-root .telemetry') || document.querySelector('.telemetry');
+    const block = root ? root.querySelector('.telemetry__block--tl') || root : null;
+    let x = fb.x;
+    let y = fb.y;
+    if (block) {
+      const r = block.getBoundingClientRect();
+      if (r.width > 0.5 && r.height > 0.5) {
+        x = r.left + r.width / 2;
+        y = r.top + r.height / 2;
+      }
+    }
+    const el = document.elementFromPoint(x, y);
+    return {
+      x: +x.toFixed(1),
+      y: +y.toFixed(1),
+      hitId: el ? el.id || '' : null,
+      hitTag: el ? el.tagName : null,
+      hitClass: el && typeof el.className === 'string' ? el.className : '',
+    };
+  }, fallback);
+}
+
+async function hitAtPoint(p, x, y) {
+  return p.evaluateFn(
+    (px, py) => {
+      const el = document.elementFromPoint(px, py);
+      return {
+        x: px,
+        y: py,
+        hitId: el ? el.id || '' : null,
+        hitTag: el ? el.tagName : null,
+        hitClass: el && typeof el.className === 'string' ? el.className : '',
+      };
+    },
+    x,
+    y,
+  );
+}
+
+async function titleButtonsInfo(p, selectors) {
+  return p.evaluateFn(
+    (sels) =>
+      sels.map((sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return { sel, exists: false };
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const shown =
+          !el.hidden &&
+          cs.display !== 'none' &&
+          cs.visibility !== 'hidden' &&
+          cs.visibility !== 'collapse' &&
+          parseFloat(cs.opacity) > 0.01 &&
+          r.width > 0.5 &&
+          r.height > 0.5;
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        return {
+          sel,
+          exists: true,
+          shown,
+          cx: +cx.toFixed(1),
+          cy: +cy.toFixed(1),
+          hitSelf: !!hit && (hit === el || el.contains(hit)),
+          hitId: hit ? hit.id || '' : null,
+          hitTag: hit ? hit.tagName : null,
+        };
+      }),
+    selectors,
+  );
+}
+
+function titleButtonsOk(rows) {
+  return (
+    Array.isArray(rows) &&
+    rows.length > 0 &&
+    rows.every((row) => row && row.exists === true && row.shown === true && row.hitSelf === true)
+  );
 }
 
 async function overflowInfo(p) {
@@ -511,18 +780,44 @@ const WAVE_1_CLEAR_REWARD = 50; // WAVE_CLEAR_BASE_REWARD (40) + WAVE_CLEAR_REWA
 async function runScenario(p) {
   /* ---------------------------------------------------------------- */
   section('1. Title screen');
+  // Wait a few frames so the title showcase horde + reticle are settled before sampling/capturing.
+  await p.nextFrames(6);
+  await delay(140);
   let s = await snapshot(p);
   const titleDom = await p.dom('#title-screen');
   const contDom = await p.dom('#btn-title-continue');
   const newDom = await p.dom('#btn-title-new');
+  const titleHeadDom = await p.dom('#title-heading');
   check(
     'screen is title (debug getScreen/getUi/ui.screen)',
     s.screen === 'title' && s.ui.screen === 'title',
     { screen: s.screen, uiScreen: s.ui.screen },
   );
   check('#title-screen visible', titleDom.visible, titleDom);
+  check(
+    'redesigned title heading shows 잔열 / AFTERHEAT',
+    titleHeadDom.visible && /잔열/.test(titleHeadDom.text) && /AFTERHEAT/.test(titleHeadDom.text),
+    titleHeadDom,
+  );
   check('#btn-title-continue hidden on fresh profile', !contDom.visible && contDom.hidden === true, contDom);
   check('#btn-title-new visible', newDom.visible, newDom);
+  const titleButtons1 = await titleButtonsInfo(p, ['#btn-title-new', '#btn-title-settings', '#btn-title-help']);
+  check(
+    'title buttons (#btn-title-new / #btn-title-settings / #btn-title-help) visible and not covered',
+    titleButtonsOk(titleButtons1),
+    titleButtons1,
+  );
+  const ovTitle1 = await overlaySnapshot(p);
+  check(
+    'title overlay: attractMode === true and all gameplay overlay fields empty',
+    isAttractOverlayEmpty(ovTitle1),
+    ovTitle1,
+  );
+  check(
+    'title getState() is preview state (wave 1, scrap 220, no buildings/enemies/runtime)',
+    isFreshPreviewState(s.state),
+    { phase: s.state.phase, wave: s.state.wave, scrap: s.state.scrap, barricades: s.state.barricades.length, towers: s.state.towers.length, enemies: s.state.enemies.length, waveRuntime: s.state.waveRuntime },
+  );
   check(
     'fresh profile: no run save (getSave null, storage empty, hasSave false)',
     s.save === null && s.rawSave === null && s.ui.hasSave === false,
@@ -555,9 +850,47 @@ async function runScenario(p) {
     canvas1,
   );
   check(
-    'title canvas rendered non-blank (opaque pixels + luminance variance + distinct colors)',
-    canvas1.alphaRatio > 0.98 && canvas1.variance > 25 && canvas1.distinct > 20,
+    'title canvas rendered non-blank with rich showcase feed (opaque, high variance/distinct, bright coverage)',
+    isShowcaseCanvasRich(canvas1),
     canvas1,
+  );
+  await delay(320);
+  const canvas1b = await canvasStats(p);
+  const titleAnimDiff = gridDiff(canvas1.grid, canvas1b.grid);
+  check(
+    'title canvas animates over ~300ms (showcase/grain sample changes)',
+    canvas1.hash !== canvas1b.hash || titleAnimDiff > 0.25,
+    { hashA: canvas1.hash, hashB: canvas1b.hash, gridDiff: +titleAnimDiff.toFixed(3), brightA: canvas1.bright170, brightB: canvas1b.bright170 },
+  );
+  const tmTitle = await telemetryInfo(p);
+  check(
+    'title .telemetry present (aria-hidden, pointer-events:none on self+children, live #tm-nav/#tm-rng/#tm-time)',
+    tmTitle.exists === true &&
+      tmTitle.hidden === false &&
+      tmTitle.ariaHidden === 'true' &&
+      tmTitle.pointerEvents === 'none' &&
+      tmTitle.childPointerEventsNone === true &&
+      /^(HOLD|TRACK)$/.test(tmTitle.values.nav || '') &&
+      /^\[RNG .+\]$/.test(tmTitle.values.rng || '') &&
+      /^\d{2}:\d{2}:\d{2}$/.test(tmTitle.values.time || ''),
+    tmTitle,
+  );
+  check(
+    'title .feed-frame exists with pointer-events:none on self+children and full-viewport coverage',
+    tmTitle.frame.exists === true &&
+      tmTitle.frame.ariaHidden === 'true' &&
+      tmTitle.frame.pointerEvents === 'none' &&
+      tmTitle.frame.childPointerEventsNone === true &&
+      tmTitle.frame.rect.w >= 1279 &&
+      tmTitle.frame.rect.h >= 719,
+    tmTitle.frame,
+  );
+  const telHitTitle = await hitAtTelemetry(p);
+  const frameHitTitle = await hitAtPoint(p, 640, 7);
+  check(
+    'telemetry corner + feed-frame top bar do not block canvas input on title (elementFromPoint === #game-canvas)',
+    telHitTitle.hitId === 'game-canvas' && frameHitTitle.hitId === 'game-canvas',
+    { telemetry: telHitTitle, feedFrame: frameHitTitle },
   );
   const ov1 = await overflowInfo(p);
   check('no page overflow at 1280x720 (title)', ov1.ok, ov1);
@@ -636,10 +969,54 @@ async function runScenario(p) {
   await p.nextFrames(2);
   check('settings interaction created no run save and stayed on title', s.save === null && s.rawSave === null && s.ui.hasSave === false && s.screen === 'title', { save: s.save, hasSave: s.ui.hasSave, screen: s.screen });
 
+  // #btn-title-help still opens the controls modal and closes cleanly.
+  await p.clickSelector('#btn-title-help');
+  await p.waitFor("window.__afterheatDebug.getUi().modal === 'help'", 3000, "#btn-title-help sets ui.modal === 'help'");
+  await p.waitVisible('#modal-help');
+  await p.nextFrames(2);
+  const helpDom = await p.evaluateFn(() => {
+    const shown = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return false;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+    };
+    const help = document.querySelector('#modal-help');
+    return {
+      modal: window.__afterheatDebug.getUi().modal,
+      helpVisible: shown('#modal-help'),
+      settingsVisible: shown('#modal-settings'),
+      pauseVisible: shown('#modal-pause'),
+      rows: help ? help.querySelectorAll('.help-table tbody tr').length : 0,
+      title: document.querySelector('#modal-help-title')?.textContent.trim(),
+    };
+  });
+  check(
+    '#btn-title-help opens help modal (visible, other modals hidden, controls table present)',
+    helpDom.modal === 'help' && helpDom.helpVisible && !helpDom.settingsVisible && !helpDom.pauseVisible && helpDom.rows >= 8 && helpDom.title === '조작법',
+    helpDom,
+  );
+  await p.clickSelector('#modal-help .modal__foot [data-action="close-modal"]');
+  await p.waitFor("window.__afterheatDebug.getUi().modal === null", 3000, 'help modal closed via footer button');
+  await p.nextFrames(2);
+  const helpClosed = await p.dom('#modal-help');
+  s = await snapshot(p);
+  check(
+    'closing help modal hides #modal-help and stays on title with no save',
+    !helpClosed.visible && s.screen === 'title' && s.save === null && s.ui.hasSave === false,
+    { helpVisible: helpClosed.visible, screen: s.screen, hasSave: s.ui.hasSave },
+  );
+
   /* ---------------------------------------------------------------- */
   section('3. New game + tutorial');
   const beforeNew = await snapshot(p);
   check('tutorial not visible on title before first play', beforeNew.ui.tutorialVisible === false && beforeNew.ui.meta.tutorialSeen === false, { tutorialVisible: beforeNew.ui.tutorialVisible, meta: beforeNew.ui.meta });
+  await p.nextFrames(4);
+  await delay(120);
+  const titleBeforeNew = await canvasStats(p);
+  const ovBeforeNew = await overlaySnapshot(p);
+  check('title overlay still attractMode before #btn-title-new', isAttractOverlayEmpty(ovBeforeNew), ovBeforeNew);
   await p.clickSelector('#btn-title-new');
   await p.waitFor("(() => { const d = window.__afterheatDebug; return d.getScreen() === 'playing' && d.getUi().screen === 'playing' && d.getState().phase === 'prep'; })()", 5000, "playing + prep after clicking #btn-title-new");
   await p.waitFor('window.__afterheatDebug.getUi().tutorialVisible === true', 2500, 'ui.tutorialVisible === true on first play');
@@ -647,16 +1024,41 @@ async function runScenario(p) {
   await p.nextFrames(2);
 
   s = await snapshot(p);
+  const ovNewGame = await overlaySnapshot(p);
+  check(
+    'new game transition: overlay attractMode false, showPathPreview true, pathPreview non-null, no tool/validCells',
+    isPrepOverlayNoTool(ovNewGame) && ovNewGame.attractMode === false && ovNewGame.showPathPreview === true && ovNewGame.validCellsCount === 0,
+    ovNewGame,
+  );
+  const titleAfterNew = await p.dom('#title-screen');
+  check('new game transition: title DOM hidden (#title-screen hidden + not visible)', titleAfterNew.hidden === true && !titleAfterNew.visible, titleAfterNew);
+  const prepCanvasNew = await canvasStats(p);
+  const titleToPrepDiff = gridDiff(titleBeforeNew.grid, prepCanvasNew.grid);
+  check(
+    'new game canvas changed from title showcase to rendered world (real world non-blank)',
+    prepCanvasNew.alphaRatio > 0.98 &&
+      prepCanvasNew.variance > 80 &&
+      prepCanvasNew.distinct > 50 &&
+      prepCanvasNew.hash !== titleBeforeNew.hash &&
+      titleToPrepDiff > 5 &&
+      (titleBeforeNew.variance > prepCanvasNew.variance * 1.3 || titleBeforeNew.bright170 > prepCanvasNew.bright170 * 2),
+    {
+      title: { variance: titleBeforeNew.variance, distinct: titleBeforeNew.distinct, bright170: titleBeforeNew.bright170, mean: titleBeforeNew.mean },
+      prep: { variance: prepCanvasNew.variance, distinct: prepCanvasNew.distinct, bright170: prepCanvasNew.bright170, mean: prepCanvasNew.mean },
+      gridDiff: +titleToPrepDiff.toFixed(3),
+    },
+  );
   check('new game starts in prep phase, wave 1, scrap 220, non-endless', s.state.phase === 'prep' && s.state.wave === 1 && s.state.scrap === 220 && s.state.endless === false, { phase: s.state.phase, wave: s.state.wave, scrap: s.state.scrap, endless: s.state.endless });
   check('fresh run: 0 barricades, 0 towers, full base HP, zero stats', s.state.barricades.length === 0 && s.state.towers.length === 0 && s.state.base.hp === s.state.base.maxHp && s.state.base.hp > 0 && s.state.stats.kills === 0 && s.state.stats.enemiesBreached === 0, { barricades: s.state.barricades.length, towers: s.state.towers.length, base: s.state.base, stats: s.state.stats });
   const hudDom = await p.dom('#hud-layer');
   const prepDock = await p.dom('#prep-dock');
-  const titleAfterNew = await p.dom('#title-screen');
   const tutPanel = await p.dom('#tutorial-panel');
   check('HUD shown, prep dock shown, title hidden', hudDom.visible && !hudDom.hidden && prepDock.visible && !titleAfterNew.visible, { hud: hudDom.visible, prepDock: prepDock.visible, titleVisible: titleAfterNew.visible });
   const hudWave = await p.dom('#hud-wave');
   const hudScrap = await p.dom('#hud-scrap');
   check('HUD wave/scrap text shows 01 / 220', hudWave.text === '01' && hudScrap.text === '220', { wave: hudWave.text, scrap: hudScrap.text });
+  const waveTotalPrep1 = await p.dom('#wave-total');
+  check('prep wave 1 HUD preview shows wave 1 total 13 (#wave-total "총 13")', waveTotalPrep1.text === '총 13', { waveTotal: waveTotalPrep1.text });
   check('#tutorial-panel visible on first play', tutPanel.visible && s.ui.tutorialVisible === true, { panelVisible: tutPanel.visible, tutorialVisible: s.ui.tutorialVisible });
   check('autosave created at new game (wave 1, scrap 220, version 1) in debug + localStorage', !!s.save && s.save.version === 1 && s.save.wave === 1 && s.save.scrap === 220 && !!s.lsSave && s.lsSave.wave === 1 && s.lsSave.scrap === 220 && s.ui.hasSave === true, { save: s.save && { version: s.save.version, wave: s.save.wave, scrap: s.save.scrap }, lsWave: s.lsSave && s.lsSave.wave, hasSave: s.ui.hasSave });
 
@@ -669,6 +1071,25 @@ async function runScenario(p) {
   check('meta.tutorialSeen true in debug UI and localStorage zdefence.meta.v1', s.ui.meta.tutorialSeen === true && !!s.lsMeta && s.lsMeta.tutorialSeen === true, { uiMeta: s.ui.meta, lsMeta: s.lsMeta });
   check('save still wave 1 after dismissing tutorial', !!s.save && s.save.wave === 1 && !!s.lsSave && s.lsSave.wave === 1, { wave: s.save && s.save.wave });
 
+  // Prep telemetry is visible and reflects live state; its corner hit-tests through to the canvas.
+  const tmPrep1 = await telemetryInfo(p);
+  check(
+    'prep wave 1 telemetry visible with live values (HOLD / WG-01 / WG-01C / PREP / bracket RNG)',
+    telemetryVisibleOk(tmPrep1) &&
+      tmPrep1.values.nav === 'HOLD' &&
+      tmPrep1.values.pt === 'WG-01' &&
+      tmPrep1.values.lat === 'WG-01C' &&
+      tmPrep1.values.ctrl === 'PREP' &&
+      /^\[RNG .+\]$/.test(tmPrep1.values.rng || ''),
+    tmPrep1,
+  );
+  const prepTelHit = await hitAtTelemetry(p);
+  check(
+    'prep telemetry overlay does not block canvas (top-left telemetry block hit-tests to #game-canvas)',
+    prepTelHit.hitId === 'game-canvas',
+    { hit: prepTelHit, telemetry: { display: tmPrep1.display, rect: tmPrep1.rect } },
+  );
+
   /* ---------------------------------------------------------------- */
   section('4. Prep build (barricade + pistol via real clicks)');
   const barricadeCells = await p.evaluate("window.__afterheatDebug.getValidCells('barricade')");
@@ -680,6 +1101,12 @@ async function runScenario(p) {
   await p.nextFrames(2);
   const barCard = await p.dom('[data-tool="barricade"]');
   check('barricade tool card shows selected (aria-pressed=true + .is-selected)', barCard.ariaPressed === 'true' && barCard.classes.includes('is-selected'), { pressed: barCard.ariaPressed, classes: barCard.classes });
+  const ovBarTool = await overlaySnapshot(p);
+  check(
+    'prep overlay reflects selected barricade tool (attractMode false, activeTool barricade, validCells > 0, pathPreview on)',
+    ovBarTool.attractMode === false && ovBarTool.activeTool === 'barricade' && ovBarTool.validCellsCount > 0 && ovBarTool.showPathPreview === true && ovBarTool.pathPreviewNull === false,
+    ovBarTool,
+  );
 
   const bTarget = await cellPoint(p, bCell);
   check('findCellClient(valid barricade cell) returns a canvas-visible point', !!bTarget.pt && Number.isFinite(bTarget.pt.x) && Number.isFinite(bTarget.pt.y) && !!bTarget.hit && bTarget.hit.id === 'game-canvas', { cell: bCell, pt: bTarget.pt, hit: bTarget.hit });
@@ -765,6 +1192,12 @@ async function runScenario(p) {
   await p.nextFrames(2);
   const barCardAfter = await p.dom('[data-tool="barricade"]');
   check('right click clears tool selection (activeTool null, card aria-pressed=false)', barCardAfter.ariaPressed === 'false' && !barCardAfter.classes.includes('is-selected'), { pressed: barCardAfter.ariaPressed, classes: barCardAfter.classes });
+  const ovAfterCancel = await overlaySnapshot(p);
+  check(
+    'prep overlay cleared after right click (activeTool null, validCells 0, pathPreview still on)',
+    ovAfterCancel.attractMode === false && ovAfterCancel.activeTool === null && ovAfterCancel.validCellsCount === 0 && ovAfterCancel.showPathPreview === true && ovAfterCancel.pathPreviewNull === false,
+    ovAfterCancel,
+  );
 
   /* ---------------------------------------------------------------- */
   section('5. Wave 1 combat (real simulation)');
@@ -774,7 +1207,7 @@ async function runScenario(p) {
   s = await snapshot(p);
   check('Enter starts wave 1 combat (phase combat, wave 1, screen playing)', s.state.phase === 'combat' && s.state.wave === 1 && s.ui.screen === 'playing', { phase: s.state.phase, wave: s.state.wave, screen: s.ui.screen });
   const rt1 = s.state.waveRuntime;
-  check('waveStart runtime exists: wave 1 with 10 scheduled enemies (total > 0, entries == total)', !!rt1 && rt1.wave === 1 && rt1.total === 10 && rt1.entries.length === 10 && rt1.total === rt1.entries.length, rt1 && { wave: rt1.wave, total: rt1.total, entries: rt1.entries.length, elapsed: rt1.elapsed });
+  check('waveStart runtime exists: wave 1 with 13 scheduled enemies (total === 13, entries == total)', !!rt1 && rt1.wave === 1 && rt1.total === 13 && rt1.entries.length === 13 && rt1.total === rt1.entries.length, rt1 && { wave: rt1.wave, total: rt1.total, entries: rt1.entries.length, elapsed: rt1.elapsed });
   const combatDock = await p.dom('#combat-dock');
   const prepDockCombat = await p.dom('#prep-dock');
   check('combat dock shown and prep dock hidden during combat', combatDock.visible && !prepDockCombat.visible, { combatDock: combatDock.visible, prepDock: prepDockCombat.visible });
@@ -795,7 +1228,7 @@ async function runScenario(p) {
     const bannerKicker = await p.dom('#wave-banner-kicker');
     const bannerTitle = await p.dom('#wave-banner-title');
     const bannerSub = await p.dom('#wave-banner-sub');
-    check('waveStart banner shows WAVE 01 with wave name and enemy count', /WAVE\s*0?1\b/.test(bannerKicker.text) && bannerTitle.text.length > 0 && /10/.test(bannerSub.text), { kicker: bannerKicker.text, title: bannerTitle.text, sub: bannerSub.text, tone: banner.dataTone });
+    check('waveStart banner shows WAVE 01 with wave name and 13개체 count', /WAVE\s*0?1\b/.test(bannerKicker.text) && bannerTitle.text.length > 0 && /13개체/.test(bannerSub.text), { kicker: bannerKicker.text, title: bannerTitle.text, sub: bannerSub.text, tone: banner.dataTone });
   }
 
   await p.pressKey('f', 'KeyF', 70);
@@ -808,6 +1241,72 @@ async function runScenario(p) {
     classes: (await p.dom('#btn-speed')).classes,
   };
   check('F key sets speed 2 (#speed-label "2x", #btn-speed active)', speed2.speed === 2 && speed2.label === '2x' && (speed2.pressed === 'true' || speed2.classes.includes('is-active')), speed2);
+
+  await p.waitFor('window.__afterheatDebug.getState().enemies.length > 0', 4000, 'wave 1 enemies spawned for combat telemetry');
+  await p.nextFrames(2);
+  const combatTelemetry1 = await p.evaluateFn(() => {
+    const d = window.__afterheatDebug;
+    const st = d.getState();
+    const o = d.getOverlay();
+    const root = document.querySelector('#ui-root .telemetry') || document.querySelector('.telemetry');
+    const cs = root ? getComputedStyle(root) : null;
+    const txt = (id) => {
+      const el = document.querySelector(id);
+      return el ? (el.textContent || '').trim() : null;
+    };
+    return {
+      phase: st.phase,
+      wave: st.wave,
+      enemies: st.enemies.length,
+      nav: txt('#tm-nav'),
+      pt: txt('#tm-pt'),
+      lat: txt('#tm-lat'),
+      rng: txt('#tm-rng'),
+      ctrl: txt('#tm-ctrl'),
+      cam: txt('#tm-cam'),
+      spd: txt('#tm-spd'),
+      dest: txt('#tm-dest'),
+      telemetryHidden: root ? root.hidden === true : null,
+      telemetryDisplay: cs ? cs.display : null,
+      overlay: o
+        ? {
+            attractMode: o.attractMode === true,
+            activeTool: o.activeTool,
+            activeAbility: o.activeAbility,
+            selected: o.selected,
+            validCellsCount: Array.isArray(o.validCells) ? o.validCells.length : -1,
+            pathPreviewNull: o.pathPreview === null,
+            showPathPreview: o.showPathPreview === true,
+          }
+        : null,
+    };
+  });
+  check(
+    'wave 1 combat overlay: attractMode false, no tool/validCells, path preview + pathPreview cleared',
+    !!combatTelemetry1.overlay &&
+      combatTelemetry1.overlay.attractMode === false &&
+      combatTelemetry1.overlay.activeTool === null &&
+      combatTelemetry1.overlay.selected === null &&
+      combatTelemetry1.overlay.validCellsCount === 0 &&
+      combatTelemetry1.overlay.pathPreviewNull === true &&
+      combatTelemetry1.overlay.showPathPreview === false,
+    combatTelemetry1.overlay,
+  );
+  check(
+    'combat telemetry visible and tracks live state (TRACK / WG-01 / WG-01C / CMBT / LIVE / 2.0X / numeric RNG)',
+    combatTelemetry1.enemies > 0 &&
+      combatTelemetry1.telemetryHidden === false &&
+      combatTelemetry1.telemetryDisplay !== 'none' &&
+      combatTelemetry1.nav === 'TRACK' &&
+      combatTelemetry1.pt === 'WG-01' &&
+      combatTelemetry1.lat === 'WG-01C' &&
+      combatTelemetry1.ctrl === 'CMBT' &&
+      combatTelemetry1.cam === '02 // LIVE' &&
+      combatTelemetry1.spd === '2.0X' &&
+      /^\[RNG \d+\.\d+\]$/.test(combatTelemetry1.rng || '') &&
+      /^\d+T$/.test(combatTelemetry1.dest || ''),
+    combatTelemetry1,
+  );
 
   const waitStart = Date.now();
   await p.waitFor('(() => { const st = window.__afterheatDebug.getState(); return st.stats.kills > 0 || st.stats.enemiesBreached > 0; })()', 25000, 'real combat casualty (kills > 0 or breaches > 0)');
@@ -987,6 +1486,8 @@ async function runScenario(p) {
   const pauseDom = await p.dom('#modal-pause');
   const layerPause = await p.dom('#modal-layer');
   check('#modal-pause visible inside #modal-layer, ui.paused true', pauseDom.visible && layerPause.visible && (await p.evaluate('window.__afterheatDebug.getUi().paused')) === true, { pauseVisible: pauseDom.visible, layerVisible: layerPause.visible });
+  const tmPauseModal = await telemetryInfo(p);
+  check('telemetry hidden while pause modal is open (hidden true, not visible)', telemetryHiddenOk(tmPauseModal), tmPauseModal);
 
   await p.clickSelector('#modal-pause [data-action="settings"]');
   await p.waitFor("window.__afterheatDebug.getUi().modal === 'settings'", 3000, 'settings opened from pause modal');
@@ -1023,30 +1524,126 @@ async function runScenario(p) {
   await delay(350);
   const tAfterClose = await p.evaluate('window.__afterheatDebug.getState().totalTime');
   check('simulation resumed after closing pause modal (totalTime advances)', tAfterClose > tBeforeClose, { before: tBeforeClose, after: tAfterClose });
+  const tmAfterPauseModal = await telemetryInfo(p);
+  check(
+    'telemetry visible again after pause modal closes (live bracket RNG + values)',
+    telemetryVisibleOk(tmAfterPauseModal) && /^\[RNG .+\]$/.test(tmAfterPauseModal.values.rng || '') && /^(HOLD|TRACK)$/.test(tmAfterPauseModal.values.nav || ''),
+    tmAfterPauseModal,
+  );
 
   /* ---------------------------------------------------------------- */
-  section('7. Wave clear -> prep wave 2');
+  section('7. Wave 1 natural clear -> prep wave 2');
   s = await snapshot(p);
-  check('still in wave 1 combat right before skipCombatWave()', s.state.phase === 'combat' && s.state.wave === 1 && s.ui.screen === 'playing', { phase: s.state.phase, wave: s.state.wave, enemies: s.state.enemies.length });
-  check('kills recorded before skipping', s.state.stats.kills > 0, s.state.stats);
-  const scrapBeforeSkip = s.state.scrap;
-  const skipped = await p.evaluate('window.__afterheatDebug.skipCombatWave()');
-  check('skipCombatWave() returned true', skipped === true, skipped);
-  await p.waitFor("(() => { const d = window.__afterheatDebug; const st = d.getState(); const ui = d.getUi(); return ui.screen === 'playing' && st.phase === 'prep' && st.wave === 2; })()", 5000, 'prep wave 2 after skipCombatWave');
-  await p.waitFor("(() => { const sv = window.__afterheatDebug.getSave(); return !!sv && sv.wave === 2; })()", 3000, 'autosave wave 2 after wave clear');
+  check('still in wave 1 combat right before natural clear (no skipCombatWave)', s.state.phase === 'combat' && s.state.wave === 1 && s.ui.screen === 'playing' && s.state.enemies.length > 0, { phase: s.state.phase, wave: s.state.wave, enemies: s.state.enemies.length });
+  check('kills recorded before natural clear', s.state.stats.kills > 0, s.state.stats);
+  const scrapBeforeClear = s.state.scrap;
+  // Keep playing for real: toggle 2x via F and wait for the wave to clear naturally.
+  await p.pressKey('f', 'KeyF', 70);
+  await p.waitFor('window.__afterheatDebug.getUi().speed === 2', 2000, 'F key sets speed 2 for natural wave 1 clear');
+  await p.nextFrames(2);
+  const speedClear = {
+    speed: await p.evaluate('window.__afterheatDebug.getUi().speed'),
+    label: (await p.dom('#speed-label')).text,
+  };
+  check('speed set to 2x for natural wave 1 clear (#speed-label "2x")', speedClear.speed === 2 && speedClear.label === '2x', speedClear);
+  const naturalClearStart = Date.now();
+  let naturalClearErr = null;
+  try {
+    await p.waitFor(
+      "(() => { const st = window.__afterheatDebug.getState(); return st.phase === 'prep' && st.wave === 2 && st.enemies.length === 0 && st.waveRuntime === null; })()",
+      85000,
+      'wave 1 clears naturally -> prep wave 2 (no skip)',
+    );
+  } catch (err) {
+    naturalClearErr = err.message;
+  }
+  const naturalClearMs = Date.now() - naturalClearStart;
+  if (naturalClearErr) {
+    const diag = await snapshot(p);
+    check(
+      'wave 1 clears naturally without skipCombatWave (prep wave 2, no enemies/waveRuntime)',
+      false,
+      {
+        error: naturalClearErr,
+        elapsedMs: naturalClearMs,
+        state: { phase: diag.state.phase, wave: diag.state.wave, enemies: diag.state.enemies.length, baseHp: diag.state.base.hp, stats: diag.state.stats, rt: diag.state.waveRuntime && { total: diag.state.waveRuntime.total, killed: diag.state.waveRuntime.killed, breached: diag.state.waveRuntime.breached, nextIndex: diag.state.waveRuntime.nextIndex, elapsed: diag.state.waveRuntime.elapsed } },
+      },
+    );
+    throw new Error(`natural wave 1 clear failed after ${naturalClearMs}ms: ${naturalClearErr}`);
+  }
+  check('wave 1 clears naturally without skipCombatWave (prep wave 2, no enemies/waveRuntime)', true, { elapsedMs: naturalClearMs });
+
+  let clearBannerVisible = false;
+  let clearBannerErr = null;
+  try {
+    await p.waitFor(
+      "(() => { const el = document.querySelector('#wave-banner'); if (!el) return false; const cs = getComputedStyle(el); return el.classList.contains('is-visible') && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.01; })()",
+      1500,
+      'wave clear banner visible',
+    );
+    clearBannerVisible = true;
+  } catch (err) {
+    clearBannerErr = err.message;
+  }
+  if (clearBannerVisible) {
+    const bannerEl = await p.evaluateFn(() => {
+      const el = document.querySelector('#wave-banner');
+      return {
+        kicker: document.querySelector('#wave-banner-kicker')?.textContent.trim(),
+        title: document.querySelector('#wave-banner-title')?.textContent.trim(),
+        sub: document.querySelector('#wave-banner-sub')?.textContent.trim(),
+        tone: el ? el.dataset.tone : null,
+      };
+    });
+    check(
+      'natural wave 1 clear banner shows WAVE 01 CLEAR, reward +50 and next wave 2',
+      /WAVE\s*0?1\s*CLEAR/.test(bannerEl.kicker || '') &&
+        /웨이브\s*1/.test(bannerEl.title || '') &&
+        /\+50/.test(bannerEl.sub || '') &&
+        /2/.test(bannerEl.sub || '') &&
+        bannerEl.tone === 'success',
+      bannerEl,
+    );
+  } else {
+    check('natural wave 1 clear banner appears', false, clearBannerErr);
+  }
+
+  await p.waitFor("(() => { const sv = window.__afterheatDebug.getSave(); return !!sv && sv.wave === 2; })()", 3000, 'autosave wave 2 after natural wave 1 clear');
   await p.waitFor("(() => { const el = document.querySelector('#hud-wave'); return !!el && el.textContent.trim() === '02' && !document.querySelector('#prep-dock').hidden; })()", 3000, 'HUD updates to prep wave 02');
   await p.nextFrames(2);
   s = await snapshot(p);
-  check('wave clear transitions to prep wave 2 (playing, prep, wave 2, non-endless)', s.ui.screen === 'playing' && s.state.phase === 'prep' && s.state.wave === 2 && s.state.endless === false, { screen: s.ui.screen, phase: s.state.phase, wave: s.state.wave, endless: s.state.endless });
+  check('natural wave 1 clear transitions to prep wave 2 (playing, prep, wave 2, non-endless, no enemies/waveRuntime)', s.ui.screen === 'playing' && s.state.phase === 'prep' && s.state.wave === 2 && s.state.endless === false && s.state.enemies.length === 0 && s.state.waveRuntime === null, { screen: s.ui.screen, phase: s.state.phase, wave: s.state.wave, endless: s.state.endless, enemies: s.state.enemies.length, waveRuntime: s.state.waveRuntime, elapsedMs: naturalClearMs });
+  console.log(
+    `  note natural wave 1 clear took ${naturalClearMs}ms real (2x): kills=${s.state.stats.kills}, breaches=${s.state.stats.enemiesBreached}, scrap=${scrapBeforeClear} -> ${s.state.scrap}`,
+  );
+  check(
+    'natural wave 1 clear accounted for all 13 enemies via real kills/breaches (kills > 0, kills + breaches === 13)',
+    s.state.stats.kills > 0 && s.state.stats.kills + s.state.stats.enemiesBreached === 13,
+    { kills: s.state.stats.kills, breaches: s.state.stats.enemiesBreached, scrap: s.state.scrap, elapsedMs: naturalClearMs },
+  );
   check('meta.bestWave >= 1 in debug UI and localStorage', s.ui.meta.bestWave >= 1 && !!s.lsMeta && s.lsMeta.bestWave >= 1, { uiMeta: s.ui.meta, lsMeta: s.lsMeta });
-  check('save exists for wave 2 (getSave + localStorage) and equals current scrap', !!s.save && s.save.wave === 2 && s.save.scrap === s.state.scrap && !!s.lsSave && s.lsSave.wave === 2 && s.lsSave.scrap === s.state.scrap, { save: s.save && { wave: s.save.wave, scrap: s.save.scrap, barricades: s.save.barricades.length, towers: s.save.towers.length }, lsSave: s.lsSave && { wave: s.lsSave.wave, scrap: s.lsSave.scrap }, stateScrap: s.state.scrap });
-  check(`scrap includes wave 1 clear reward (+${WAVE_1_CLEAR_REWARD}; ${scrapBeforeSkip} -> ${s.state.scrap})`, s.state.scrap >= scrapBeforeSkip + WAVE_1_CLEAR_REWARD, { before: scrapBeforeSkip, after: s.state.scrap, expectedMin: scrapBeforeSkip + WAVE_1_CLEAR_REWARD });
+  check('meta.totalKills persisted from real wave 1 kills (ui + localStorage >= stats.kills)', s.ui.meta.totalKills >= s.state.stats.kills && !!s.lsMeta && s.lsMeta.totalKills === s.ui.meta.totalKills, { metaKills: s.ui.meta.totalKills, stateKills: s.state.stats.kills, lsMeta: s.lsMeta });
+  check('save exists for wave 2 (getSave + localStorage) and equals current scrap/defenses', !!s.save && s.save.wave === 2 && s.save.scrap === s.state.scrap && s.save.barricades.length === 1 && s.save.towers.length === 1 && !!s.lsSave && s.lsSave.wave === 2 && s.lsSave.scrap === s.state.scrap, { save: s.save && { wave: s.save.wave, scrap: s.save.scrap, barricades: s.save.barricades.length, towers: s.save.towers.length, kills: s.save.stats.kills }, lsSave: s.lsSave && { wave: s.lsSave.wave, scrap: s.lsSave.scrap }, stateScrap: s.state.scrap });
+  check(`scrap includes wave 1 clear reward (+${WAVE_1_CLEAR_REWARD}; ${scrapBeforeClear} -> ${s.state.scrap})`, s.state.scrap >= scrapBeforeClear + WAVE_1_CLEAR_REWARD, { before: scrapBeforeClear, after: s.state.scrap, expectedMin: scrapBeforeClear + WAVE_1_CLEAR_REWARD });
   check('interaction state cleared after wave clear (tool/ability/selection/base panel)', s.ui.activeTool === null && s.ui.activeAbility === null && s.ui.selected === null && s.ui.basePanelOpen === false, { activeTool: s.ui.activeTool, activeAbility: s.ui.activeAbility, selected: s.ui.selected, basePanelOpen: s.ui.basePanelOpen });
-  check('defenses retained into prep wave 2 (1 barricade, 1 pistol tower)', s.state.barricades.length === 1 && s.state.towers.length === 1 && s.state.towers[0].type === 'pistol' && s.state.enemies.length === 0, { barricades: s.state.barricades.length, towers: s.state.towers.length, enemies: s.state.enemies.length });
+  check('defenses retained into prep wave 2 (1 barricade, 1 pistol tower)', s.state.barricades.length === 1 && s.state.towers.length === 1 && s.state.towers[0].type === 'pistol' && s.state.barricades[0].cell.x === bCell.x && s.state.barricades[0].cell.y === bCell.y, { barricades: s.state.barricades.map((b) => ({ cell: b.cell, hp: b.hp, maxHp: b.maxHp })), towers: s.state.towers.map((t) => ({ type: t.type, cell: t.cell })) });
   const endAfterClear = await p.dom('#end-overlay');
   const prepDock2 = await p.dom('#prep-dock');
   const combatDock2 = await p.dom('#combat-dock');
   check('prep dock shown, combat dock hidden, end overlay hidden in prep wave 2', prepDock2.visible && !combatDock2.visible && !endAfterClear.visible, { prepDock: prepDock2.visible, combatDock: combatDock2.visible, endOverlay: endAfterClear.visible });
+  const tmPrep2 = await telemetryInfo(p);
+  check(
+    'prep wave 2 telemetry visible with HOLD / WG-02 / WG-02C / PREP',
+    telemetryVisibleOk(tmPrep2) &&
+      tmPrep2.values.nav === 'HOLD' &&
+      tmPrep2.values.pt === 'WG-02' &&
+      tmPrep2.values.lat === 'WG-02C' &&
+      tmPrep2.values.ctrl === 'PREP' &&
+      /^\[RNG .+\]$/.test(tmPrep2.values.rng || ''),
+    tmPrep2,
+  );
+  const waveTotalPrep2 = await p.dom('#wave-total');
+  check('prep wave 2 HUD preview shows wave 2 total 17 (#wave-total "총 17")', waveTotalPrep2.text === '총 17', { waveTotal: waveTotalPrep2.text });
   await p.screenshot('04-prep-wave2-1280x720', 1280, 720);
 
   // FB-07 (R4-03): in prep, Space pause blocks tool hotkeys/buttons, canvas placement/selection/base clicks.
@@ -1118,11 +1715,19 @@ async function runScenario(p) {
   section('8. Reload + continue (persistence)');
   await p.reload();
   await waitForBoot(p);
-  await p.nextFrames(2);
+  await p.nextFrames(5);
+  await delay(120);
   s = await snapshot(p);
   const contAfterReload = await p.dom('#btn-title-continue');
   const newAfterReload = await p.dom('#btn-title-new');
   check('after reload: title screen shown with #btn-title-continue visible and #btn-title-new visible', s.screen === 'title' && contAfterReload.visible && !contAfterReload.hidden && newAfterReload.visible, { screen: s.screen, continueVisible: contAfterReload.visible, continueHidden: contAfterReload.hidden, newVisible: newAfterReload.visible });
+  const ovReloadTitle = await overlaySnapshot(p);
+  check('after reload at title: overlay attractMode true + gameplay overlay fields empty', isAttractOverlayEmpty(ovReloadTitle), ovReloadTitle);
+  check(
+    'after reload at title: getState() is fresh preview state while save holds wave 2',
+    isFreshPreviewState(s.state) && s.ui.hasSave === true && !!s.save && s.save.wave === 2,
+    { preview: { phase: s.state.phase, wave: s.state.wave, scrap: s.state.scrap, barricades: s.state.barricades.length, towers: s.state.towers.length, enemies: s.state.enemies.length, waveRuntime: s.state.waveRuntime }, hasSave: s.ui.hasSave, saveWave: s.save && s.save.wave },
+  );
   check('after reload: ui.hasSave true, getSave().wave === 2, localStorage save wave 2', s.ui.hasSave === true && !!s.save && s.save.wave === 2 && !!s.lsSave && s.lsSave.wave === 2, { hasSave: s.ui.hasSave, saveWave: s.save && s.save.wave, lsWave: s.lsSave && s.lsSave.wave });
   check('after reload: meta.tutorialSeen still true (ui + localStorage) and bestWave >= 1', s.ui.meta.tutorialSeen === true && !!s.lsMeta && s.lsMeta.tutorialSeen === true && s.ui.meta.bestWave >= 1 && s.lsMeta.bestWave >= 1, { uiMeta: s.ui.meta, lsMeta: s.lsMeta });
   check(
@@ -1133,18 +1738,287 @@ async function runScenario(p) {
   const metaBestDom = await p.dom('#meta-best');
   const metaClearsDom = await p.dom('#meta-clears');
   check('title meta DOM reflects persisted record (best W1, clears 0)', metaBestDom.text === `W${s.ui.meta.bestWave}` && metaBestDom.text === 'W1' && metaClearsDom.text === '0', { best: metaBestDom.text, clears: metaClearsDom.text, meta: s.ui.meta });
+  const canvasReloadTitle = await canvasStats(p);
+  check('after reload at title: canvas renders rich showcase feed (non-blank, variance/distinct/bright coverage)', isShowcaseCanvasRich(canvasReloadTitle), canvasReloadTitle);
+  const tmReloadTitle = await telemetryInfo(p);
+  check(
+    'after reload at title: telemetry DOM present (aria-hidden, pointer-events:none, live values) + feed-frame pointer-events:none',
+    tmReloadTitle.exists === true &&
+      tmReloadTitle.ariaHidden === 'true' &&
+      tmReloadTitle.pointerEvents === 'none' &&
+      tmReloadTitle.childPointerEventsNone === true &&
+      /^(HOLD|TRACK)$/.test(tmReloadTitle.values.nav || '') &&
+      /^\[RNG .+\]$/.test(tmReloadTitle.values.rng || '') &&
+      /^\d{2}:\d{2}:\d{2}$/.test(tmReloadTitle.values.time || '') &&
+      tmReloadTitle.frame.exists === true &&
+      tmReloadTitle.frame.pointerEvents === 'none' &&
+      tmReloadTitle.frame.childPointerEventsNone === true,
+    tmReloadTitle,
+  );
 
   await p.clickSelector('#btn-title-continue');
   await p.waitFor("(() => { const d = window.__afterheatDebug; const st = d.getState(); return d.getScreen() === 'playing' && st.phase === 'prep' && st.wave === 2; })()", 5000, 'continue resumes playing prep wave 2');
   await p.nextFrames(3);
   s = await snapshot(p);
+  const ovContinue1 = await overlaySnapshot(p);
   check('continue resumes playing prep wave 2', s.ui.screen === 'playing' && s.state.phase === 'prep' && s.state.wave === 2, { screen: s.ui.screen, phase: s.state.phase, wave: s.state.wave });
+  check(
+    'continue from title: overlay attractMode false, showPathPreview true, pathPreview non-null, no tool/validCells',
+    isPrepOverlayNoTool(ovContinue1),
+    ovContinue1,
+  );
   check('restored defenses: 1 barricade at saved cell, 1 pistol tower at saved pad', s.state.barricades.length === 1 && s.state.barricades[0].cell.x === bCell.x && s.state.barricades[0].cell.y === bCell.y && s.state.towers.length === 1 && s.state.towers[0].type === 'pistol' && s.state.towers[0].cell.x === pCell.x && s.state.towers[0].cell.y === pCell.y, { barricades: s.state.barricades.map((b) => b.cell), towers: s.state.towers.map((t) => ({ type: t.type, cell: t.cell })), expected: { bCell, pCell } });
   check('restored scrap equals save scrap and includes clear reward (>= 190)', !!s.save && s.state.scrap === s.save.scrap && s.state.scrap >= 190, { scrap: s.state.scrap, saveScrap: s.save && s.save.scrap });
   const tutAfterContinue = await p.dom('#tutorial-panel');
   check('tutorial stays hidden after continue (tutorialSeen persisted)', !tutAfterContinue.visible && s.ui.tutorialVisible === false, { panelVisible: tutAfterContinue.visible, tutorialVisible: s.ui.tutorialVisible });
   const hudScrapAfterContinue = await p.dom('#hud-scrap');
   check('HUD scrap text matches restored scrap', hudScrapAfterContinue.text === String(s.state.scrap), { hud: hudScrapAfterContinue.text, scrap: s.state.scrap });
+  const tmContinue1 = await telemetryInfo(p);
+  check(
+    'continue prep wave 2 telemetry visible with live WG-02 / WG-02C / HOLD / PREP',
+    telemetryVisibleOk(tmContinue1) &&
+      tmContinue1.values.nav === 'HOLD' &&
+      tmContinue1.values.pt === 'WG-02' &&
+      tmContinue1.values.lat === 'WG-02C' &&
+      tmContinue1.values.ctrl === 'PREP',
+    tmContinue1,
+  );
+
+  /* ---------------------------------------------------------------- */
+  section('8b. Mid-combat reload rollback (wave 2)');
+  const preAttempt = await snapshot(p);
+  const savedWave2 = preAttempt.save;
+  const preAttemptKills = preAttempt.state.stats.kills;
+  const preAttemptBreaches = preAttempt.state.stats.enemiesBreached;
+  const preAttemptBarricades = preAttempt.state.barricades;
+  const preAttemptTowers = preAttempt.state.towers;
+  check(
+    'prep wave 2 before failed attempt: save is wave 2 prep matching live scrap/base/defenses/kills',
+    preAttempt.state.phase === 'prep' &&
+      preAttempt.state.wave === 2 &&
+      preAttempt.state.endless === false &&
+      !!savedWave2 &&
+      savedWave2.wave === 2 &&
+      savedWave2.endless === false &&
+      savedWave2.scrap === preAttempt.state.scrap &&
+      savedWave2.barricades.length === 1 &&
+      savedWave2.towers.length === 1 &&
+      savedWave2.base.hp === preAttempt.state.base.hp &&
+      savedWave2.stats.kills === preAttemptKills &&
+      savedWave2.stats.enemiesBreached === preAttemptBreaches,
+    {
+      state: { phase: preAttempt.state.phase, wave: preAttempt.state.wave, scrap: preAttempt.state.scrap, baseHp: preAttempt.state.base.hp, kills: preAttemptKills, breaches: preAttemptBreaches },
+      save: savedWave2 && { wave: savedWave2.wave, endless: savedWave2.endless, scrap: savedWave2.scrap, baseHp: savedWave2.base.hp, kills: savedWave2.stats.kills, breaches: savedWave2.stats.enemiesBreached, barricades: savedWave2.barricades.length, towers: savedWave2.towers.length },
+    },
+  );
+
+  await p.pressKey('Enter', 'Enter', 13);
+  await p.waitFor("(() => { const st = window.__afterheatDebug.getState(); return st.phase === 'combat' && st.wave === 2 && st.endless === false && !!st.waveRuntime && st.waveRuntime.total > 0; })()", 3000, 'Enter starts wave 2 combat (failed attempt before reload)');
+  await p.pressKey('f', 'KeyF', 70);
+  await p.waitFor('window.__afterheatDebug.getUi().speed === 2', 2000, 'speed 2 during failed wave 2 attempt');
+  await p.waitFor('window.__afterheatDebug.getState().enemies.length > 0', 5000, 'wave 2 enemies spawned (failed attempt)');
+  await p.nextFrames(2);
+  const failedCombat = await p.evaluateFn(() => {
+    const d = window.__afterheatDebug;
+    const st = d.getState();
+    const sv = d.getSave();
+    return {
+      phase: st.phase,
+      wave: st.wave,
+      speed: d.getUi().speed,
+      enemies: st.enemies.length,
+      rt: st.waveRuntime ? { wave: st.waveRuntime.wave, total: st.waveRuntime.total, entries: st.waveRuntime.entries.length } : null,
+      save: sv ? { wave: sv.wave, endless: sv.endless, scrap: sv.scrap, kills: sv.stats.kills, breaches: sv.stats.enemiesBreached, barricades: sv.barricades.length, towers: sv.towers.length, baseHp: sv.base.hp } : null,
+    };
+  });
+  check(
+    'wave 2 failed attempt: combat with 17 enemies/runtime; getSave() still holds prep wave 2 autosave',
+    failedCombat.phase === 'combat' &&
+      failedCombat.wave === 2 &&
+      failedCombat.enemies > 0 &&
+      !!failedCombat.rt &&
+      failedCombat.rt.wave === 2 &&
+      failedCombat.rt.total === 17 &&
+      failedCombat.rt.entries === 17 &&
+      failedCombat.save &&
+      failedCombat.save.wave === 2 &&
+      failedCombat.save.endless === false &&
+      failedCombat.save.scrap === savedWave2.scrap &&
+      failedCombat.save.kills === savedWave2.stats.kills &&
+      failedCombat.save.baseHp === savedWave2.base.hp &&
+      failedCombat.save.barricades === 1 &&
+      failedCombat.save.towers === 1,
+    failedCombat,
+  );
+
+  // Let the failed attempt make progress (prefer a real kill) so rollback of kills is observable.
+  let failedAttemptKill = false;
+  try {
+    await p.waitFor(`window.__afterheatDebug.getState().stats.kills > ${preAttemptKills}`, 14000, 'first kill during failed wave 2 attempt');
+    failedAttemptKill = true;
+  } catch {
+    /* best effort: rollback assertions still compare full restored state to save */
+  }
+  const beforeReload = await p.evaluateFn(() => {
+    const d = window.__afterheatDebug;
+    const st = d.getState();
+    return {
+      phase: st.phase,
+      wave: st.wave,
+      speed: d.getUi().speed,
+      enemies: st.enemies.length,
+      kills: st.stats.kills,
+      breaches: st.stats.enemiesBreached,
+      baseHp: st.base.hp,
+      scrap: st.scrap,
+      waveRuntime: st.waveRuntime !== null,
+    };
+  });
+  check(
+    'failed attempt progressed before mid-combat reload (combat wave 2, live kills/breaches/base damage, save not updated)',
+    beforeReload.phase === 'combat' &&
+      beforeReload.wave === 2 &&
+      beforeReload.waveRuntime === true &&
+      beforeReload.speed === 2 &&
+      beforeReload.enemies > 0 &&
+      (failedAttemptKill
+        ? beforeReload.kills > savedWave2.stats.kills
+        : beforeReload.kills > savedWave2.stats.kills ||
+          beforeReload.breaches > savedWave2.stats.enemiesBreached ||
+          beforeReload.baseHp < savedWave2.base.hp),
+    { beforeReload, savedKills: savedWave2.stats.kills, failedAttemptKill },
+  );
+  const saveStillPrepBeforeReload = await p.evaluate("window.__afterheatDebug.getSave()");
+  check(
+    'save recorded during failed wave 2 combat is still the wave 2 prep snapshot',
+    !!saveStillPrepBeforeReload &&
+      saveStillPrepBeforeReload.wave === 2 &&
+      saveStillPrepBeforeReload.scrap === savedWave2.scrap &&
+      saveStillPrepBeforeReload.stats.kills === savedWave2.stats.kills &&
+      saveStillPrepBeforeReload.stats.enemiesBreached === savedWave2.stats.enemiesBreached &&
+      saveStillPrepBeforeReload.barricades.length === 1 &&
+      saveStillPrepBeforeReload.towers.length === 1,
+    saveStillPrepBeforeReload && { wave: saveStillPrepBeforeReload.wave, scrap: saveStillPrepBeforeReload.scrap, kills: saveStillPrepBeforeReload.stats.kills, breaches: saveStillPrepBeforeReload.stats.enemiesBreached },
+  );
+
+  await p.reload();
+  await waitForBoot(p);
+  await p.nextFrames(5);
+  await delay(120);
+  s = await snapshot(p);
+  const titleAfterCombatReload = await p.dom('#title-screen');
+  const contAfterCombatReload = await p.dom('#btn-title-continue');
+  const newAfterCombatReload = await p.dom('#btn-title-new');
+  check(
+    'mid-combat reload: title screen shown with #btn-title-continue visible (and #btn-title-new visible)',
+    s.screen === 'title' && titleAfterCombatReload.visible && contAfterCombatReload.visible && !contAfterCombatReload.hidden && newAfterCombatReload.visible,
+    { screen: s.screen, titleVisible: titleAfterCombatReload.visible, continueVisible: contAfterCombatReload.visible, continueHidden: contAfterCombatReload.hidden, newVisible: newAfterCombatReload.visible },
+  );
+  const ovAfterCombatReload = await overlaySnapshot(p);
+  check('mid-combat reload title overlay: attractMode true + all gameplay overlay fields empty', isAttractOverlayEmpty(ovAfterCombatReload), ovAfterCombatReload);
+  check(
+    'mid-combat reload title: getState() preview state; save/meta persist only wave 2 prep (failed kills not saved)',
+    isFreshPreviewState(s.state) &&
+      s.ui.hasSave === true &&
+      !!s.save &&
+      s.save.wave === 2 &&
+      s.save.endless === false &&
+      s.save.scrap === savedWave2.scrap &&
+      s.save.stats.kills === savedWave2.stats.kills &&
+      s.save.stats.enemiesBreached === savedWave2.stats.enemiesBreached &&
+      s.save.barricades.length === 1 &&
+      s.save.towers.length === 1 &&
+      !!s.lsSave &&
+      s.lsSave.wave === 2 &&
+      s.lsSave.scrap === savedWave2.scrap &&
+      !!s.lsSave.stats &&
+      s.lsSave.stats.kills === savedWave2.stats.kills,
+    {
+      preview: { phase: s.state.phase, wave: s.state.wave, scrap: s.state.scrap, barricades: s.state.barricades.length, towers: s.state.towers.length, enemies: s.state.enemies.length, waveRuntime: s.state.waveRuntime },
+      save: s.save && { wave: s.save.wave, scrap: s.save.scrap, kills: s.save.stats.kills, breaches: s.save.stats.enemiesBreached },
+      lsSave: s.lsSave && { wave: s.lsSave.wave, scrap: s.lsSave.scrap, kills: s.lsSave.stats && s.lsSave.stats.kills },
+      saved: { scrap: savedWave2.scrap, kills: savedWave2.stats.kills, breaches: savedWave2.stats.enemiesBreached },
+    },
+  );
+  const titleAfterCombatReloadStats = await canvasStats(p);
+  check('mid-combat reload title canvas renders rich showcase feed (non-blank, variance/distinct/bright coverage)', isShowcaseCanvasRich(titleAfterCombatReloadStats), titleAfterCombatReloadStats);
+
+  await p.clickSelector('#btn-title-continue');
+  await p.waitFor("(() => { const d = window.__afterheatDebug; const st = d.getState(); return d.getScreen() === 'playing' && st.phase === 'prep' && st.wave === 2 && st.endless === false; })()", 5000, 'continue after mid-combat reload restores prep wave 2');
+  await p.nextFrames(3);
+  s = await snapshot(p);
+  const ovAfterRollback = await overlaySnapshot(p);
+  const barricadeShape = (b) => ({ id: b.id, tier: b.tier, cell: b.cell, hp: b.hp, maxHp: b.maxHp });
+  const towerShape = (t) => ({ id: t.id, type: t.type, level: t.level, cell: t.cell });
+  const restoredBarricades = s.state.barricades.map(barricadeShape);
+  const restoredTowers = s.state.towers.map(towerShape);
+  const savedBarricades = savedWave2.barricades.map(barricadeShape);
+  const savedTowers = savedWave2.towers.map(towerShape);
+  check(
+    'mid-combat reload rollback: prep wave 2 restored exactly (scrap/base/defenses, no waveRuntime/enemies, still combat-free)',
+    s.ui.screen === 'playing' &&
+      s.state.phase === 'prep' &&
+      s.state.wave === 2 &&
+      s.state.endless === false &&
+      s.state.scrap === savedWave2.scrap &&
+      s.state.base.hp === savedWave2.base.hp &&
+      s.state.base.maxHp === savedWave2.base.maxHp &&
+      JSON.stringify(s.state.base.levels) === JSON.stringify(savedWave2.base.levels) &&
+      restoredBarricades.length === 1 &&
+      JSON.stringify(restoredBarricades) === JSON.stringify(savedBarricades) &&
+      restoredTowers.length === 1 &&
+      JSON.stringify(restoredTowers) === JSON.stringify(savedTowers) &&
+      s.state.waveRuntime === null &&
+      s.state.enemies.length === 0 &&
+      s.state.projectiles.length === 0 &&
+      s.state.heatZones.length === 0,
+    {
+      phase: s.state.phase,
+      wave: s.state.wave,
+      endless: s.state.endless,
+      scrap: s.state.scrap,
+      savedScrap: savedWave2.scrap,
+      base: { hp: s.state.base.hp, maxHp: s.state.base.maxHp, savedHp: savedWave2.base.hp, savedMaxHp: savedWave2.base.maxHp },
+      barricades: restoredBarricades,
+      savedBarricades,
+      towers: restoredTowers,
+      savedTowers,
+      enemies: s.state.enemies.length,
+      waveRuntime: s.state.waveRuntime,
+    },
+  );
+  check(
+    'mid-combat reload rollback: failed-attempt kills/breaches not persisted (stats match save; kills < failed attempt when it killed)',
+    s.state.stats.kills === savedWave2.stats.kills &&
+      s.state.stats.enemiesBreached === savedWave2.stats.enemiesBreached &&
+      s.state.stats.scrapEarned === savedWave2.stats.scrapEarned &&
+      (!failedAttemptKill || beforeReload.kills > s.state.stats.kills),
+    {
+      restoredKills: s.state.stats.kills,
+      savedKills: savedWave2.stats.kills,
+      failedAttemptKills: beforeReload.kills,
+      failedAttemptKill,
+      restoredBreaches: s.state.stats.enemiesBreached,
+      savedBreaches: savedWave2.stats.enemiesBreached,
+      restoredScrapEarned: s.state.stats.scrapEarned,
+      savedScrapEarned: savedWave2.stats.scrapEarned,
+    },
+  );
+  check(
+    'mid-combat reload rollback: overlay attractMode false, path preview on, no tool/validCells; title hidden',
+    isPrepOverlayNoTool(ovAfterRollback) && !(await p.dom('#title-screen')).visible,
+    ovAfterRollback,
+  );
+  const tmRollback = await telemetryInfo(p);
+  check(
+    'mid-combat reload rollback: telemetry visible prep wave 2 (HOLD / WG-02 / WG-02C / PREP)',
+    telemetryVisibleOk(tmRollback) &&
+      tmRollback.values.nav === 'HOLD' &&
+      tmRollback.values.pt === 'WG-02' &&
+      tmRollback.values.lat === 'WG-02C' &&
+      tmRollback.values.ctrl === 'PREP',
+    tmRollback,
+  );
 
   /* ---------------------------------------------------------------- */
   section('9. Defeat flow + restart');
@@ -1153,9 +2027,9 @@ async function runScenario(p) {
   await p.waitFor('window.__afterheatDebug.getState().enemies.length > 0', 8000, 'wave 2 enemies spawned');
   const preDefeat = await p.evaluateFn(() => {
     const st = window.__afterheatDebug.getState();
-    return { phase: st.phase, wave: st.wave, enemies: st.enemies.length, baseHp: st.base.hp, rt: st.waveRuntime && { wave: st.waveRuntime.wave, total: st.waveRuntime.total } };
+    return { phase: st.phase, wave: st.wave, enemies: st.enemies.length, baseHp: st.base.hp, rt: st.waveRuntime && { wave: st.waveRuntime.wave, total: st.waveRuntime.total, entries: st.waveRuntime.entries.length } };
   });
-  check('wave 2 combat running with enemies on board before defeat injection', preDefeat.phase === 'combat' && preDefeat.wave === 2 && preDefeat.enemies > 0 && preDefeat.baseHp > 0, preDefeat);
+  check('wave 2 combat running with enemies on board before defeat injection (17 enemies)', preDefeat.phase === 'combat' && preDefeat.wave === 2 && preDefeat.enemies > 0 && preDefeat.baseHp > 0 && !!preDefeat.rt && preDefeat.rt.total === 17 && preDefeat.rt.entries === 17, preDefeat);
   const setHp = await p.evaluate('window.__afterheatDebug.setBaseHp(0)');
   check('setBaseHp(0) returned true in combat', setHp === true, setHp);
   await p.waitFor("window.__afterheatDebug.getState().phase === 'defeat'", 3000, "phase 'defeat' after base HP reached 0");
@@ -1173,6 +2047,14 @@ async function runScenario(p) {
   check('#btn-end-restart visible, #btn-end-continue hidden', btnRestart.visible && !btnEndContinue.visible && btnEndContinue.hidden === true, { restartVisible: btnRestart.visible, continueVisible: btnEndContinue.visible, continueHidden: btnEndContinue.hidden });
   check('defeat clears run save (getSave null, localStorage save null, ui.hasSave false)', s.save === null && s.rawSave === null && s.lsSave === null && s.ui.hasSave === false, { save: s.save, rawSave: s.rawSave, hasSave: s.ui.hasSave });
   check('meta persisted on defeat: bestWave >= 2 and totalKills > 0 (ui + localStorage)', s.ui.meta.bestWave >= 2 && !!s.lsMeta && s.lsMeta.bestWave >= 2 && s.ui.meta.totalKills > 0 && s.lsMeta.totalKills > 0, { uiMeta: s.ui.meta, lsMeta: s.lsMeta });
+  const tmDefeat = await telemetryInfo(p);
+  check('telemetry hidden on defeat end overlay (hidden true, not visible)', telemetryHiddenOk(tmDefeat), tmDefeat);
+  const ovDefeat = await overlaySnapshot(p);
+  check(
+    'defeat overlay: overlay clears gameplay path preview/tool/validCells (attractMode false)',
+    ovDefeat.attractMode === false && ovDefeat.activeTool === null && ovDefeat.activeAbility === null && ovDefeat.validCellsCount === 0 && ovDefeat.pathPreviewNull === true && ovDefeat.showPathPreview === false,
+    ovDefeat,
+  );
   await p.screenshot('05-defeat-1280x720', 1280, 720);
 
   await p.clickSelector('#btn-end-restart');
@@ -1187,6 +2069,22 @@ async function runScenario(p) {
   check('restart recreates autosave wave 1 (scrap 220) in getSave + localStorage, hasSave true', !!s.save && s.save.wave === 1 && s.save.scrap === 220 && s.save.barricades.length === 0 && s.save.towers.length === 0 && !!s.lsSave && s.lsSave.wave === 1 && s.ui.hasSave === true, { save: s.save && { wave: s.save.wave, scrap: s.save.scrap }, lsWave: s.lsSave && s.lsSave.wave, hasSave: s.ui.hasSave });
   check('restart preserves meta (bestWave >= 2, totalKills > 0) in ui + localStorage', s.ui.meta.bestWave >= 2 && s.ui.meta.totalKills > 0 && !!s.lsMeta && s.lsMeta.bestWave >= 2 && s.lsMeta.totalKills > 0, { uiMeta: s.ui.meta, lsMeta: s.lsMeta });
   check('restart hides tutorial and end overlay; prep dock shown', !tutAfterRestart.visible && s.ui.tutorialVisible === false && !endAfterRestart.visible && prepDockRestart.visible, { tutorialVisible: tutAfterRestart.visible, endOverlay: endAfterRestart.visible, prepDock: prepDockRestart.visible });
+  const ovRestart = await overlaySnapshot(p);
+  check(
+    'restart: overlay attractMode false, showPathPreview true, pathPreview non-null, no tool/validCells',
+    isPrepOverlayNoTool(ovRestart),
+    ovRestart,
+  );
+  const tmRestart = await telemetryInfo(p);
+  check(
+    'restart prep wave 1: telemetry visible again (HOLD / WG-01 / WG-01C / PREP)',
+    telemetryVisibleOk(tmRestart) &&
+      tmRestart.values.nav === 'HOLD' &&
+      tmRestart.values.pt === 'WG-01' &&
+      tmRestart.values.lat === 'WG-01C' &&
+      tmRestart.values.ctrl === 'PREP',
+    tmRestart,
+  );
 
   /* ---------------------------------------------------------------- */
   section('10. Victory + endless mode');
@@ -1196,18 +2094,85 @@ async function runScenario(p) {
   await p.nextFrames(2);
   const atWave12 = await p.evaluateFn(() => {
     const st = window.__afterheatDebug.getState();
-    return { wave: st.wave, phase: st.phase, endless: st.endless, screen: window.__afterheatDebug.getScreen() };
+    const txt = (id) => {
+      const el = document.querySelector(id);
+      return el ? (el.textContent || '').trim() : null;
+    };
+    const root = document.querySelector('#ui-root .telemetry') || document.querySelector('.telemetry');
+    const cs = root ? getComputedStyle(root) : null;
+    return {
+      wave: st.wave,
+      phase: st.phase,
+      endless: st.endless,
+      screen: window.__afterheatDebug.getScreen(),
+      waveTotal: txt('#wave-total'),
+      waveName: txt('#next-wave-name'),
+      tmPt: txt('#tm-pt'),
+      tmLat: txt('#tm-lat'),
+      tmNav: txt('#tm-nav'),
+      tmCtrl: txt('#tm-ctrl'),
+      tmRng: txt('#tm-rng'),
+      telemetryVisible: root ? !root.hidden && cs.display !== 'none' && root.getBoundingClientRect().width > 0 : false,
+    };
   });
   check('prep wave 12 active on playing screen', atWave12.screen === 'playing' && atWave12.phase === 'prep' && atWave12.wave === 12 && atWave12.endless === false, atWave12);
+  check(
+    'prep wave 12 preview shows total 64 (#wave-total "총 64", "마지막 열기") and telemetry WG-12/WG-12C',
+    atWave12.waveTotal === '총 64' &&
+      atWave12.waveName === '마지막 열기' &&
+      atWave12.telemetryVisible === true &&
+      atWave12.tmPt === 'WG-12' &&
+      atWave12.tmLat === 'WG-12C' &&
+      atWave12.tmNav === 'HOLD' &&
+      atWave12.tmCtrl === 'PREP' &&
+      /^\[RNG .+\]$/.test(atWave12.tmRng || ''),
+    atWave12,
+  );
   await p.pressKey('Enter', 'Enter', 13);
   await p.waitFor("(() => { const st = window.__afterheatDebug.getState(); return st.phase === 'combat' && st.wave === 12 && !!st.waveRuntime && st.waveRuntime.total > 0; })()", 3000, 'Enter starts wave 12 combat');
   await p.waitFor('window.__afterheatDebug.getState().enemies.length > 0', 3000, 'wave 12 enemies present');
   await p.nextFrames(2);
   const wave12Combat = await p.evaluateFn(() => {
     const st = window.__afterheatDebug.getState();
-    return { phase: st.phase, wave: st.wave, enemies: st.enemies.length, rt: st.waveRuntime && { wave: st.waveRuntime.wave, total: st.waveRuntime.total, isBoss: st.waveRuntime.isBoss } };
+    const txt = (id) => {
+      const el = document.querySelector(id);
+      return el ? (el.textContent || '').trim() : null;
+    };
+    const root = document.querySelector('#ui-root .telemetry') || document.querySelector('.telemetry');
+    const cs = root ? getComputedStyle(root) : null;
+    return {
+      phase: st.phase,
+      wave: st.wave,
+      enemies: st.enemies.length,
+      rt: st.waveRuntime && { wave: st.waveRuntime.wave, total: st.waveRuntime.total, entries: st.waveRuntime.entries.length, isBoss: st.waveRuntime.isBoss },
+      tmNav: txt('#tm-nav'),
+      tmPt: txt('#tm-pt'),
+      tmLat: txt('#tm-lat'),
+      tmCtrl: txt('#tm-ctrl'),
+      tmCam: txt('#tm-cam'),
+      tmRng: txt('#tm-rng'),
+      telemetryHidden: root ? root.hidden === true : null,
+      telemetryDisplay: cs ? cs.display : null,
+    };
   });
   check('wave 12 combat started (boss wave) with runtime and enemies', wave12Combat.phase === 'combat' && wave12Combat.wave === 12 && wave12Combat.enemies > 0 && !!wave12Combat.rt && wave12Combat.rt.total > 0 && wave12Combat.rt.isBoss === true, wave12Combat);
+  check(
+    'wave 12 runtime total is 64 (matches preview) with entries === total and isBoss true',
+    !!wave12Combat.rt && wave12Combat.rt.wave === 12 && wave12Combat.rt.total === 64 && wave12Combat.rt.entries === 64 && wave12Combat.rt.total === wave12Combat.rt.entries && wave12Combat.rt.isBoss === true,
+    wave12Combat.rt,
+  );
+  check(
+    'wave 12 combat telemetry tracks live enemies (TRACK / WG-12 / WG-12C / CMBT / LIVE / numeric RNG)',
+    wave12Combat.telemetryHidden === false &&
+      wave12Combat.telemetryDisplay !== 'none' &&
+      wave12Combat.tmNav === 'TRACK' &&
+      wave12Combat.tmPt === 'WG-12' &&
+      wave12Combat.tmLat === 'WG-12C' &&
+      wave12Combat.tmCtrl === 'CMBT' &&
+      wave12Combat.tmCam === '02 // LIVE' &&
+      /^\[RNG \d+\.\d+\]$/.test(wave12Combat.tmRng || ''),
+    wave12Combat,
+  );
   const skip12 = await p.evaluate('window.__afterheatDebug.skipCombatWave()');
   check('skipCombatWave() returned true in wave 12 combat', skip12 === true, skip12);
   await p.waitFor("window.__afterheatDebug.getState().phase === 'victory'", 5000, "phase 'victory' after wave 12 skip");
@@ -1225,6 +2190,8 @@ async function runScenario(p) {
   check('#btn-end-continue visible, #btn-end-restart hidden', btnEndContinueVic.visible && !btnEndRestartVic.visible && btnEndRestartVic.hidden === true, { continueVisible: btnEndContinueVic.visible, restartVisible: btnEndRestartVic.visible, restartHidden: btnEndRestartVic.hidden });
   check('meta on victory: clears === 1 and bestWave >= 12 (ui + localStorage)', s.ui.meta.clears === 1 && !!s.lsMeta && s.lsMeta.clears === 1 && s.ui.meta.bestWave >= 12 && s.lsMeta.bestWave >= 12, { uiMeta: s.ui.meta, lsMeta: s.lsMeta });
   check('victory clears run save (getSave null, localStorage save null, ui.hasSave false)', s.save === null && s.rawSave === null && s.lsSave === null && s.ui.hasSave === false, { save: s.save, rawSave: s.rawSave, hasSave: s.ui.hasSave });
+  const tmVictory = await telemetryInfo(p);
+  check('telemetry hidden on victory end overlay (hidden true, not visible)', telemetryHiddenOk(tmVictory), tmVictory);
   await p.screenshot('06-victory-1280x720', 1280, 720);
 
   await p.clickSelector('#btn-end-continue');
@@ -1237,9 +2204,29 @@ async function runScenario(p) {
   const prepDockEndless = await p.dom('#prep-dock');
   const tutEndless = await p.dom('#tutorial-panel');
   check('endless continue: playing prep wave 13 with state.endless true', s.ui.screen === 'playing' && s.state.phase === 'prep' && s.state.wave === 13 && s.state.endless === true, { screen: s.ui.screen, phase: s.state.phase, wave: s.state.wave, endless: s.state.endless });
+  const ovEndlessPrep = await overlaySnapshot(p);
+  check('endless continue: overlay attractMode false, showPathPreview true, pathPreview non-null, no tool/validCells', isPrepOverlayNoTool(ovEndlessPrep), ovEndlessPrep);
   check('endless run saved (getSave + localStorage wave 13, endless true, scrap matches)', !!s.save && s.save.wave === 13 && s.save.endless === true && s.save.scrap === s.state.scrap && !!s.lsSave && s.lsSave.wave === 13 && s.lsSave.endless === true && s.ui.hasSave === true, { save: s.save && { wave: s.save.wave, endless: s.save.endless, scrap: s.save.scrap }, ls: s.lsSave && { wave: s.lsSave.wave, endless: s.lsSave.endless }, stateScrap: s.state.scrap, hasSave: s.ui.hasSave });
   check('endless continue keeps meta: clears 1, bestWave >= 12 (ui + localStorage)', s.ui.meta.clears === 1 && !!s.lsMeta && s.lsMeta.clears === 1 && s.ui.meta.bestWave >= 12 && s.lsMeta.bestWave >= 12, { uiMeta: s.ui.meta, lsMeta: s.lsMeta });
   check('endless prep: end overlay hidden, prep dock shown, tutorial hidden', !endAfterEndless.visible && prepDockEndless.visible && !tutEndless.visible, { endOverlay: endAfterEndless.visible, prepDock: prepDockEndless.visible, tutorial: tutEndless.visible });
+  const tmEndlessPrep = await telemetryInfo(p);
+  check(
+    'endless prep wave 13 telemetry visible (WG-13 / WG-13E / HOLD / PREP / bracket RNG)',
+    telemetryVisibleOk(tmEndlessPrep) &&
+      tmEndlessPrep.values.nav === 'HOLD' &&
+      tmEndlessPrep.values.pt === 'WG-13' &&
+      tmEndlessPrep.values.lat === 'WG-13E' &&
+      tmEndlessPrep.values.ctrl === 'PREP' &&
+      /^\[RNG .+\]$/.test(tmEndlessPrep.values.rng || ''),
+    tmEndlessPrep,
+  );
+  const waveTotalEndless = await p.dom('#wave-total');
+  const endlessCountFromPreview = Number(((waveTotalEndless.text || '').match(/\d+/) || [])[0]);
+  check(
+    'endless prep wave 13 HUD preview shows a scaled horde count (>= 60, no old 34 assumption)',
+    waveTotalEndless.text === `총 ${endlessCountFromPreview}` && Number.isFinite(endlessCountFromPreview) && endlessCountFromPreview >= 60 && endlessCountFromPreview <= 70,
+    { waveTotal: waveTotalEndless.text, parsed: endlessCountFromPreview },
+  );
   await p.screenshot('07-endless-prep-1280x720', 1280, 720);
 
   /* ---------------------------------------------------------------- */
@@ -1259,7 +2246,8 @@ async function runScenario(p) {
   await p.clickSelector('#modal-confirm-quit [data-action="to-title"]');
   await p.waitFor("window.__afterheatDebug.getScreen() === 'title'", 4000, 'toTitle returns to title screen');
   await p.waitVisible('#title-screen');
-  await p.nextFrames(3);
+  await p.nextFrames(6);
+  await delay(140);
   s = await snapshot(p);
   const titleAfterEndless = await p.dom('#title-screen');
   const contAfterEndless = await p.dom('#btn-title-continue');
@@ -1267,9 +2255,14 @@ async function runScenario(p) {
   const layerAfterTitle = await p.dom('#modal-layer');
   const metaClearsTitle = await p.dom('#meta-clears');
   check('toTitle: title screen visible, HUD + modal layer hidden, modal null', s.screen === 'title' && titleAfterEndless.visible && !hudAfterTitle.visible && layerAfterTitle.hidden && s.ui.modal === null, { screen: s.screen, titleVisible: titleAfterEndless.visible, hudVisible: hudAfterTitle.visible, layerHidden: layerAfterTitle.hidden, modal: s.ui.modal });
+  const ovTitleReturn = await overlaySnapshot(p);
+  check('toTitle: overlay attractMode true + all gameplay overlay fields empty again', isAttractOverlayEmpty(ovTitleReturn), ovTitleReturn);
+  check('toTitle: getState() is fresh preview state while endless save retained', isFreshPreviewState(s.state) && s.ui.hasSave === true && !!s.save && s.save.wave === 13, { preview: { phase: s.state.phase, wave: s.state.wave, scrap: s.state.scrap, barricades: s.state.barricades.length, towers: s.state.towers.length, enemies: s.state.enemies.length, waveRuntime: s.state.waveRuntime }, saveWave: s.save && s.save.wave });
   check('#btn-title-continue visible on title after endless run', contAfterEndless.visible && !contAfterEndless.hidden, { visible: contAfterEndless.visible, hidden: contAfterEndless.hidden });
   check('endless save retained on title: getSave().wave === 13 && endless true + ui.hasSave true', s.ui.hasSave === true && !!s.save && s.save.wave === 13 && s.save.endless === true && !!s.lsSave && s.lsSave.wave === 13 && s.lsSave.endless === true, { hasSave: s.ui.hasSave, save: s.save && { wave: s.save.wave, endless: s.save.endless }, ls: s.lsSave && { wave: s.lsSave.wave, endless: s.lsSave.endless } });
   check('title meta shows clears 1 (#meta-clears "1", ui.meta.clears 1)', metaClearsTitle.text === '1' && s.ui.meta.clears === 1, { dom: metaClearsTitle.text, uiClears: s.ui.meta.clears });
+  const canvasTitleReturn = await canvasStats(p);
+  check('toTitle: title canvas renders rich showcase feed again', isShowcaseCanvasRich(canvasTitleReturn), canvasTitleReturn);
   await p.screenshot('08-title-after-endless-1280x720', 1280, 720);
 
   /* ---------------------------------------------------------------- */
@@ -1277,7 +2270,8 @@ async function runScenario(p) {
   await p.setViewport(1920, 1080);
   await p.reload();
   await waitForBoot(p);
-  await p.nextFrames(3);
+  await p.nextFrames(6);
+  await delay(140);
   const win19 = await p.evaluateFn(() => ({ iw: window.innerWidth, ih: window.innerHeight, dpr: window.devicePixelRatio }));
   check('viewport switched to 1920x1080', win19.iw === 1920 && win19.ih === 1080, win19);
   s = await snapshot(p);
@@ -1285,12 +2279,42 @@ async function runScenario(p) {
   const cont19 = await p.dom('#btn-title-continue');
   const clears19 = await p.dom('#meta-clears');
   check('1920 title: title visible, continue visible, save wave 13 endless, clears 1', s.screen === 'title' && title19.visible && cont19.visible && s.ui.hasSave === true && !!s.save && s.save.wave === 13 && s.save.endless === true && clears19.text === '1' && s.ui.meta.clears === 1, { screen: s.screen, titleVisible: title19.visible, continueVisible: cont19.visible, save: s.save && { wave: s.save.wave, endless: s.save.endless }, clears: clears19.text, uiClears: s.ui.meta.clears });
+  const ovTitle1920 = await overlaySnapshot(p);
+  check('1920 title overlay: attractMode true + all gameplay overlay fields empty', isAttractOverlayEmpty(ovTitle1920), ovTitle1920);
+  check(
+    '1920 title getState() is fresh preview state while save holds wave 13 endless',
+    isFreshPreviewState(s.state) && s.ui.hasSave === true && !!s.save && s.save.wave === 13 && s.save.endless === true,
+    { preview: { phase: s.state.phase, wave: s.state.wave, scrap: s.state.scrap, barricades: s.state.barricades.length, towers: s.state.towers.length, enemies: s.state.enemies.length, waveRuntime: s.state.waveRuntime }, saveWave: s.save && s.save.wave },
+  );
+  const titleButtons19 = await titleButtonsInfo(p, ['#btn-title-continue', '#btn-title-new', '#btn-title-settings', '#btn-title-help']);
+  check('1920 title buttons (continue/new/settings/help) visible and not covered', titleButtonsOk(titleButtons19), titleButtons19);
+  const tmTitle1920 = await telemetryInfo(p);
+  check(
+    '1920 title .telemetry/.feed-frame DOM present and non-blocking (aria-hidden, pointer-events:none, live values)',
+    tmTitle1920.exists === true &&
+      tmTitle1920.ariaHidden === 'true' &&
+      tmTitle1920.pointerEvents === 'none' &&
+      tmTitle1920.childPointerEventsNone === true &&
+      /^(HOLD|TRACK)$/.test(tmTitle1920.values.nav || '') &&
+      /^\[RNG .+\]$/.test(tmTitle1920.values.rng || '') &&
+      /^\d{2}:\d{2}:\d{2}$/.test(tmTitle1920.values.time || '') &&
+      tmTitle1920.frame.exists === true &&
+      tmTitle1920.frame.pointerEvents === 'none' &&
+      tmTitle1920.frame.childPointerEventsNone === true &&
+      tmTitle1920.frame.rect.w >= 1919 &&
+      tmTitle1920.frame.rect.h >= 1079,
+    tmTitle1920,
+  );
   const ovTitle19 = await overflowInfo(p);
   check('no page overflow at 1920x1080 (title)', ovTitle19.ok, ovTitle19);
   const canvas19 = await canvasStats(p);
   const expW19 = Math.round(canvas19.cssWidth * Math.min(canvas19.dpr, 2));
   const expH19 = Math.round(canvas19.cssHeight * Math.min(canvas19.dpr, 2));
-  check('1920 canvas: backing store 1920x1080 (DPR-capped) and non-blank', canvas19.cssWidth === 1920 && canvas19.cssHeight === 1080 && canvas19.width === expW19 && canvas19.height === expH19 && canvas19.alphaRatio > 0.98 && canvas19.variance > 25 && canvas19.distinct > 20, canvas19);
+  check(
+    '1920 canvas: backing store 1920x1080 (DPR-capped) and rich showcase feed rendered',
+    canvas19.cssWidth === 1920 && canvas19.cssHeight === 1080 && canvas19.width === expW19 && canvas19.height === expH19 && isShowcaseCanvasRich(canvas19),
+    canvas19,
+  );
   await p.screenshot('09-title-1920x1080', 1920, 1080);
 
   await p.clickSelector('#btn-title-continue');
@@ -1301,6 +2325,28 @@ async function runScenario(p) {
   const hudWave19 = await p.dom('#hud-wave');
   const ovPrep19 = await overflowInfo(p);
   check('1920 prep wave 13 endless restored (playing, prep dock visible, HUD wave 13)', s.ui.screen === 'playing' && s.state.phase === 'prep' && s.state.wave === 13 && s.state.endless === true && prepDock19.visible && hudWave19.text === '13', { screen: s.ui.screen, phase: s.state.phase, wave: s.state.wave, endless: s.state.endless, prepDock: prepDock19.visible, hudWave: hudWave19.text });
+  const ovContinue1920 = await overlaySnapshot(p);
+  check('1920 continue from title: overlay attractMode false, showPathPreview true, pathPreview non-null, no tool/validCells', isPrepOverlayNoTool(ovContinue1920), ovContinue1920);
+  const titleHidden19 = await p.dom('#title-screen');
+  check('1920 continue from title: title DOM hidden', titleHidden19.hidden === true && !titleHidden19.visible, titleHidden19);
+  const tmPrep1920 = await telemetryInfo(p);
+  check(
+    '1920 prep wave 13 endless telemetry visible (HOLD / WG-13 / WG-13E / PREP / bracket RNG)',
+    telemetryVisibleOk(tmPrep1920) &&
+      tmPrep1920.values.nav === 'HOLD' &&
+      tmPrep1920.values.pt === 'WG-13' &&
+      tmPrep1920.values.lat === 'WG-13E' &&
+      tmPrep1920.values.ctrl === 'PREP' &&
+      /^\[RNG .+\]$/.test(tmPrep1920.values.rng || ''),
+    tmPrep1920,
+  );
+  const waveTotal1920 = await p.dom('#wave-total');
+  const endless13PreviewCount1920 = Number(((waveTotal1920.text || '').match(/\d+/) || [])[0]);
+  check(
+    '1920 prep wave 13 endless HUD preview shows scaled count (>= 60) derived from page',
+    waveTotal1920.text === `총 ${endless13PreviewCount1920}` && Number.isFinite(endless13PreviewCount1920) && endless13PreviewCount1920 >= 60 && endless13PreviewCount1920 <= 70,
+    { waveTotal: waveTotal1920.text, parsed: endless13PreviewCount1920 },
+  );
   check('no page overflow at 1920x1080 (prep)', ovPrep19.ok, ovPrep19);
   await p.screenshot('10-prep-1920x1080', 1920, 1080);
 
@@ -1311,17 +2357,63 @@ async function runScenario(p) {
   await p.nextFrames(2);
   const combat19 = await p.evaluateFn(() => {
     const st = window.__afterheatDebug.getState();
-    return { phase: st.phase, wave: st.wave, endless: st.endless, enemies: st.enemies.length, rtTotal: st.waveRuntime ? st.waveRuntime.total : null, combatDockVisible: !document.querySelector('#combat-dock').hidden };
+    const txt = (id) => {
+      const el = document.querySelector(id);
+      return el ? (el.textContent || '').trim() : null;
+    };
+    const root = document.querySelector('#ui-root .telemetry') || document.querySelector('.telemetry');
+    const cs = root ? getComputedStyle(root) : null;
+    return {
+      phase: st.phase,
+      wave: st.wave,
+      endless: st.endless,
+      enemies: st.enemies.length,
+      rtTotal: st.waveRuntime ? st.waveRuntime.total : null,
+      rtEntries: st.waveRuntime ? st.waveRuntime.entries.length : null,
+      rtWave: st.waveRuntime ? st.waveRuntime.wave : null,
+      combatDockVisible: !document.querySelector('#combat-dock').hidden,
+      tmNav: txt('#tm-nav'),
+      tmPt: txt('#tm-pt'),
+      tmLat: txt('#tm-lat'),
+      tmCtrl: txt('#tm-ctrl'),
+      tmCam: txt('#tm-cam'),
+      tmRng: txt('#tm-rng'),
+      telemetryHidden: root ? root.hidden === true : null,
+      telemetryDisplay: cs ? cs.display : null,
+    };
   });
   const ovCombat19 = await overflowInfo(p);
   check('1920 combat wave 13 endless: enemies on board, combat dock visible, no overflow', combat19.phase === 'combat' && combat19.wave === 13 && combat19.endless === true && combat19.enemies > 0 && combat19.combatDockVisible === true && ovCombat19.ok, { ...combat19, overflow: ovCombat19 });
+  check(
+    '1920 endless wave 13 runtime total matches prep preview (>0) with entries === total (no hardcoded old 34)',
+    combat19.rtWave === 13 &&
+      combat19.rtTotal === endless13PreviewCount1920 &&
+      combat19.rtTotal > 0 &&
+      combat19.rtTotal >= 60 &&
+      combat19.rtTotal <= 70 &&
+      combat19.rtEntries === combat19.rtTotal,
+    { rtTotal: combat19.rtTotal, rtEntries: combat19.rtEntries, preview: endless13PreviewCount1920 },
+  );
+  check(
+    '1920 wave 13 combat telemetry tracks live enemies (TRACK / WG-13 / WG-13E / CMBT / LIVE / numeric RNG)',
+    combat19.telemetryHidden === false &&
+      combat19.telemetryDisplay !== 'none' &&
+      combat19.tmNav === 'TRACK' &&
+      combat19.tmPt === 'WG-13' &&
+      combat19.tmLat === 'WG-13E' &&
+      combat19.tmCtrl === 'CMBT' &&
+      combat19.tmCam === '02 // LIVE' &&
+      /^\[RNG \d+\.\d+\]$/.test(combat19.tmRng || ''),
+    combat19,
+  );
   await p.screenshot('11-combat-1920x1080', 1920, 1080);
 
   // Fresh reload back at 1280x720 (also proves mid-combat reload returns to the last prep save).
   await p.setViewport(1280, 720);
   await p.reload();
   await waitForBoot(p);
-  await p.nextFrames(3);
+  await p.nextFrames(6);
+  await delay(140);
   const win12 = await p.evaluateFn(() => ({ iw: window.innerWidth, ih: window.innerHeight, dpr: window.devicePixelRatio }));
   s = await snapshot(p);
   const title12 = await p.dom('#title-screen');
@@ -1330,7 +2422,29 @@ async function runScenario(p) {
   const ovTitle12 = await overflowInfo(p);
   const canvas12 = await canvasStats(p);
   check('fresh reload at 1280x720: viewport 1280x720, title visible, continue visible', win12.iw === 1280 && win12.ih === 720 && s.screen === 'title' && title12.visible && cont12.visible, { win: win12, screen: s.screen, titleVisible: title12.visible, continueVisible: cont12.visible });
-  check('after mid-combat reload: save retained at wave 13 endless, clears 1, no overflow, canvas redrawn non-blank', s.ui.hasSave === true && !!s.save && s.save.wave === 13 && s.save.endless === true && clears12.text === '1' && s.ui.meta.clears === 1 && ovTitle12.ok && canvas12.cssWidth === 1280 && canvas12.cssHeight === 720 && canvas12.alphaRatio > 0.98 && canvas12.variance > 25, { hasSave: s.ui.hasSave, save: s.save && { wave: s.save.wave, endless: s.save.endless }, clears: clears12.text, uiClears: s.ui.meta.clears, overflow: ovTitle12, canvas: canvas12 });
+  const ovFinalTitle = await overlaySnapshot(p);
+  check('after final mid-combat reload title overlay: attractMode true + all gameplay overlay fields empty', isAttractOverlayEmpty(ovFinalTitle), ovFinalTitle);
+  check(
+    'after final mid-combat reload title: getState() fresh preview state while save retains wave 13 endless',
+    isFreshPreviewState(s.state) && s.ui.hasSave === true && !!s.save && s.save.wave === 13 && s.save.endless === true,
+    { preview: { phase: s.state.phase, wave: s.state.wave, scrap: s.state.scrap, barricades: s.state.barricades.length, towers: s.state.towers.length, enemies: s.state.enemies.length, waveRuntime: s.state.waveRuntime }, saveWave: s.save && s.save.wave },
+  );
+  check('after mid-combat reload: save retained at wave 13 endless, clears 1, no overflow, canvas redrawn with rich showcase', s.ui.hasSave === true && !!s.save && s.save.wave === 13 && s.save.endless === true && clears12.text === '1' && s.ui.meta.clears === 1 && ovTitle12.ok && canvas12.cssWidth === 1280 && canvas12.cssHeight === 720 && isShowcaseCanvasRich(canvas12), { hasSave: s.ui.hasSave, save: s.save && { wave: s.save.wave, endless: s.save.endless }, clears: clears12.text, uiClears: s.ui.meta.clears, overflow: ovTitle12, canvas: canvas12 });
+  const tmFinalTitle = await telemetryInfo(p);
+  check(
+    'after final reload title: telemetry/feed DOM non-blocking with live values (aria-hidden, pointer-events:none, #tm-nav/#tm-rng/#tm-time)',
+    tmFinalTitle.exists === true &&
+      tmFinalTitle.ariaHidden === 'true' &&
+      tmFinalTitle.pointerEvents === 'none' &&
+      tmFinalTitle.childPointerEventsNone === true &&
+      /^(HOLD|TRACK)$/.test(tmFinalTitle.values.nav || '') &&
+      /^\[RNG .+\]$/.test(tmFinalTitle.values.rng || '') &&
+      /^\d{2}:\d{2}:\d{2}$/.test(tmFinalTitle.values.time || '') &&
+      tmFinalTitle.frame.exists === true &&
+      tmFinalTitle.frame.pointerEvents === 'none' &&
+      tmFinalTitle.frame.childPointerEventsNone === true,
+    tmFinalTitle,
+  );
   await p.screenshot('12-title-1280x720-reload', 1280, 720);
 
   /* ---------------------------------------------------------------- */

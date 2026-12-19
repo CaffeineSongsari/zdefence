@@ -50,14 +50,19 @@ const CLOSE_ICON = icon('close');
 /** Static, trusted skeleton. Dynamic values are never written through innerHTML. */
 const MARKUP = `
 <section id="title-screen" class="title-screen" aria-labelledby="title-heading">
+  <div class="title-screen__deco" aria-hidden="true">
+    <span class="title-screen__deco-mark title-screen__deco-mark--a">POD FEED // CAM-02 // IR</span>
+    <span class="title-screen__deco-mark title-screen__deco-mark--b">SECTOR 07 // AFTERHEAT PROTOCOL</span>
+    <span class="title-screen__deco-mark title-screen__deco-mark--c">TGT LOCK // STANDBY</span>
+  </div>
   <div class="title-screen__inner">
-    <p class="micro-label title-screen__eyebrow">THERMAL FEED // CAM-02 // 잔존 열원 감지</p>
+    <p class="micro-label title-screen__eyebrow"><span class="title-screen__rec" aria-hidden="true"></span>THERMAL FEED // CAM-02 // 잔존 열원 감지</p>
     <h1 id="title-heading" class="title-screen__logo">
-      <span class="title-screen__ko">잔열</span>
-      <span class="title-screen__en">AFTERHEAT</span>
+      <span class="title-screen__ko" data-text="잔열">잔열</span>
+      <span class="title-screen__en" data-text="AFTERHEAT">AFTERHEAT</span>
     </h1>
     <p class="title-screen__tagline">도시는 식었고, 방호선에는 아직 열기가 남아 있다.</p>
-    <p class="title-screen__desc">꺼져가는 열영상 피드. 좌상단에서 밀려오는 감염자 무리를 막아 우하단 생존자 기지를 지켜라.</p>
+    <p class="title-screen__desc">꺼져가는 열영상 피드. 감염자 무리를 막아 기지를 지켜라.</p>
     <nav class="title-menu" aria-label="메인 메뉴">
       <button id="btn-title-continue" type="button" class="btn btn--title btn--primary" data-action="continue" hidden>
         <span class="btn__label">계속하기</span><span class="btn__sub">저장된 정비 기록에서 재개</span>
@@ -75,7 +80,7 @@ const MARKUP = `
       <div class="title-meta__item"><dt class="micro-label">캠페인 클리어</dt><dd id="meta-clears" class="tabular">0</dd></div>
       <div class="title-meta__item"><dt class="micro-label">누적 처치</dt><dd id="meta-kills" class="tabular">0</dd></div>
     </dl>
-    <p class="title-screen__foot micro-label">12 WAVES // ENDLESS AFTERMATH // CAM-02</p>
+    <p class="title-screen__foot micro-label">12 WAVES // ENDLESS AFTERMATH // CAM-02 // BUILD 1.0</p>
   </div>
 </section>
 

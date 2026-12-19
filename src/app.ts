@@ -106,6 +106,7 @@ type Screen = UiState['screen'];
 export interface AfterheatDebugApi {
   getState(): GameState;
   getUi(): UiState;
+  getOverlay(): RenderOverlay | null;
   getScreen(): Screen;
   getValidCells(tool: ToolId): CellCoord[];
   findCellClient(cell: CellCoord): { x: number; y: number } | null;
@@ -130,6 +131,8 @@ export class App {
 
   private hoverCell: CellCoord | null = null;
   private pointerWorld: Vec2 | null = null;
+  /** Last overlay handed to the renderer (read-only snapshot exposed to the E2E debug hook). */
+  private lastOverlay: RenderOverlay | null = null;
   private accumulator = 0;
   private lastFrame = 0;
   private rafId = 0;
@@ -345,8 +348,10 @@ export class App {
   }
 
   private buildOverlay(): RenderOverlay {
-    return this.overlayModel.build({
+    const title = this.ui.screen === 'title';
+    const overlay = this.overlayModel.build({
       interactive: this.ui.screen === 'playing',
+      attractMode: title,
       activeTool: this.ui.activeTool,
       activeAbility: this.ui.activeAbility,
       hoverCell: this.hoverCell,
@@ -354,6 +359,8 @@ export class App {
       selected: this.ui.selected,
       effects: effectsFromSettings(this.ui.settings),
     });
+    this.lastOverlay = overlay;
+    return overlay;
   }
 
   private pruneStaleSelection(): void {
@@ -1088,6 +1095,7 @@ export class App {
       // FB-06: read-only snapshots, never live references into the running game/UI.
       getState: () => cloneSnapshot(this.game.state),
       getUi: () => cloneSnapshot(this.ui),
+      getOverlay: () => (this.lastOverlay ? cloneSnapshot(this.lastOverlay) : null),
       getScreen: () => this.ui.screen,
       getValidCells: (tool: ToolId) => this.game.getValidCells(tool),
       findCellClient: (cell: CellCoord) => this.findCellClient(cell),

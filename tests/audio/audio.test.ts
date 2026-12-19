@@ -5,7 +5,7 @@ import {
   MAX_EVENTS_PER_CALL,
   type UiSound,
 } from '../../src/audio/audio';
-import { MAX_VOICES, type AudioCore } from '../../src/audio/core';
+import { AMBIENCE_LAYER_NAMES, MAX_VOICES, type AudioCore } from '../../src/audio/core';
 import {
   buildDefenderPlan,
   buildExplosionPlan,
@@ -151,19 +151,30 @@ function masterGain(ctx: FakeAudioContext): FakeGainNode {
 }
 
 /**
- * Ambience layers in documented order:
- * [drone, wind, hum, boss, heartbeat, tinnitus, alarm].
+ * Ambience layers in documented order (AMBIENCE_LAYER_NAMES from core.ts).
  * Must be called before SFX voices pile gain nodes into the SFX bus.
  */
 function ambienceLayers(ctx: FakeAudioContext): FakeGainNode[] {
   const master = masterGain(ctx);
+  const expected = AMBIENCE_LAYER_NAMES.length;
   for (const input of master.inputs) {
     if (input.kind !== 'gain') continue;
-    if (input.inputs.length === 7 && input.inputs.every((n) => n.kind === 'gain')) {
+    if (input.inputs.length === expected && input.inputs.every((n) => n.kind === 'gain')) {
       return input.inputs as FakeGainNode[];
     }
   }
-  throw new Error('ambience bus with 7 layer gains not found');
+  throw new Error(`ambience bus with ${expected} layer gains not found`);
+}
+
+/** Named ambience layer lookup (throws if the core layer list changed unexpectedly). */
+function ambienceLayer(
+  layers: FakeGainNode[],
+  name: (typeof AMBIENCE_LAYER_NAMES)[number],
+): FakeGainNode {
+  const idx = AMBIENCE_LAYER_NAMES.indexOf(name);
+  const layer = layers[idx];
+  if (!layer) throw new Error(`ambience layer ${name} missing`);
+  return layer;
 }
 
 /**
@@ -314,8 +325,9 @@ describe('AudioEngine — events', () => {
       expect(() => engine.handleEvents([ev])).not.toThrow();
       const created = newSources(ctx, before);
       expect(created.length, `no sound attempted for ${ev.type}`).toBeGreaterThanOrEqual(1);
-      // Plan-based sounds have up to 8 layers (grenade explosion); all others ≤ 4.
-      expect(created.length, `too many sources for ${ev.type}`).toBeLessThanOrEqual(8);
+      // Plan-based sounds have up to 8 layers (grenade explosion); boss waveStart
+      // (horn + drone pair + two-tone siren + partial) has 9; all others ≤ 4.
+      expect(created.length, `too many sources for ${ev.type}`).toBeLessThanOrEqual(10);
       for (const s of created) {
         expect(s.started, `${ev.type}: source not started`).toBe(true);
         expect(s.stopped, `${ev.type}: source not stopped`).toBe(true);
@@ -853,22 +865,34 @@ describe('AudioEngine — update / ambience', () => {
     await engine.unlock();
     const ctx = lastFakeContext() as FakeAudioContext;
     const layers = ambienceLayers(ctx);
-    expect(layers.length).toBe(7);
-    // Boss layer (index 3) is live immediately because bossActive was remembered.
-    expect(layers[3].gain.value).toBeGreaterThan(0.01);
-    // Drone layer is present at combat level.
-    expect(layers[0].gain.value).toBeGreaterThan(0.01);
+    expect(layers.length).toBe(AMBIENCE_LAYER_NAMES.length);
+    // Boss layer is live immediately because bossActive was remembered.
+    expect(ambienceLayer(layers, 'boss').gain.value).toBeGreaterThan(0.01);
+    // Drone layer is present at combat level; feed-soundscape layers are seeded too.
+    expect(ambienceLayer(layers, 'drone').gain.value).toBeGreaterThan(0.01);
+    expect(ambienceLayer(layers, 'buzz').gain.value).toBeGreaterThan(0);
+    expect(ambienceLayer(layers, 'static').gain.value).toBeGreaterThan(0);
+    expect(ambienceLayer(layers, 'motor').gain.value).toBeGreaterThan(0);
   });
 
   it('moves ambience layers through prep → combat → boss → low core → victory/defeat → prep', async () => {
     const { engine, ctx } = await boot();
     const layers = ambienceLayers(ctx);
-    const [drone, wind, hum, boss, heartbeat, tinnitus, alarm] = layers;
-    expect(layers.length).toBe(7);
+    expect(layers.length).toBe(AMBIENCE_LAYER_NAMES.length);
+    const drone = ambienceLayer(layers, 'drone');
+    const wind = ambienceLayer(layers, 'wind');
+    const hum = ambienceLayer(layers, 'hum');
+    const boss = ambienceLayer(layers, 'boss');
+    const heartbeat = ambienceLayer(layers, 'heartbeat');
+    const tinnitus = ambienceLayer(layers, 'tinnitus');
+    const alarm = ambienceLayer(layers, 'alarm');
+    const swarm = ambienceLayer(layers, 'swarm');
 
     // Initial remembered state is prep: boss/heartbeat silent, drone audible.
+    // (Swarm density starts at 0 and ramps up once updateAmbience() runs.)
     expect(boss.gain.lastValue).toBe(0);
     expect(drone.gain.lastValue).toBeGreaterThan(0);
+    expect(swarm.gain.lastValue).toBe(0);
 
     // combat, healthy core, no boss.
     engine.update('combat', 1, false, 0.016);
@@ -896,7 +920,14 @@ describe('AudioEngine — update / ambience', () => {
       expect(() => engine.update('combat', 0.05, true, 0.1)).not.toThrow();
     }
 
-    // victory → ambience fades to silence.
+    // A dispatched combat event raises the swarm layer target.
+    engine.update('combat', 1, false, 0.016);
+    const swarmBefore = swarm.gain.lastValue;
+    engine.handleEvents([{ type: 'scream', enemyId: 1, x: 5, y: 5, radius: 2 }]);
+    expect(swarm.gain.lastValue).toBeGreaterThan(swarmBefore);
+    ctx.flushEnded();
+
+    // victory → ambience fades to silence (all layers, including feed layers).
     engine.update('victory', 1, false, 0.016);
     for (const layer of layers) expect(layer.gain.lastValue).toBe(0);
 
@@ -921,6 +952,199 @@ describe('AudioEngine — update / ambience', () => {
     expect(() => engine.update('combat', NaN, true, NaN)).not.toThrow();
     expect(() => engine.update('combat', 99, false, Infinity)).not.toThrow();
     expect(() => engine.update(null as unknown as GamePhase, 0.5, false, 0.016)).not.toThrow();
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Swarm activity wiring (events -> core.boostSwarm)                   */
+/* ------------------------------------------------------------------ */
+
+describe('AudioEngine — swarm activity wiring', () => {
+  /** Advance ambience in ≤0.25 s steps (core clamps dt to 0.25 s). */
+  function runUpdate(engine: AudioEngine, phase: GamePhase, seconds: number, boss = false): void {
+    let left = seconds;
+    while (left > 1e-9) {
+      const step = Math.min(0.25, left);
+      engine.update(phase, 1, boss, step);
+      left -= step;
+    }
+  }
+
+  it('raises swarmLevel on a scream, decays over update frames, and ignores neutral events', async () => {
+    const { engine, ctx, core } = await boot();
+    const swarmLayer = ambienceLayer(ambienceLayers(ctx), 'swarm');
+
+    // Settle into steady combat ambience (density ramps 0.35 → 0.7, boost 0).
+    runUpdate(engine, 'combat', 6);
+    const baseline = core.swarmLevel();
+    expect(baseline).toBeGreaterThan(0.5);
+    expect(baseline).toBeLessThanOrEqual(0.9);
+    expect(swarmLayer.gain.lastValue).toBeGreaterThan(0);
+
+    // Neutral event (no mapped boost): swarm level and layer target unchanged.
+    const layerBeforeNeutral = swarmLayer.gain.lastValue;
+    engine.handleEvents([{ type: 'baseUpgraded', track: 'fortify', level: 1, cost: 50 }]);
+    expect(core.swarmLevel()).toBeCloseTo(baseline, 6);
+    expect(swarmLayer.gain.lastValue).toBe(layerBeforeNeutral);
+    ctx.flushEnded();
+
+    // Scream: +0.08, visible immediately in swarmLevel() and in the swarm layer target.
+    const layerBeforeScream = swarmLayer.gain.lastValue;
+    engine.handleEvents([{ type: 'scream', enemyId: 1, x: 5, y: 5, radius: 2 }]);
+    const afterScream = core.swarmLevel();
+    expect(afterScream - baseline).toBeCloseTo(0.08, 5);
+    expect(swarmLayer.gain.lastValue).toBeGreaterThan(layerBeforeScream);
+
+    // Throttled-out second scream at the same instant adds nothing.
+    engine.handleEvents([{ type: 'scream', enemyId: 2, x: 6, y: 6, radius: 2 }]);
+    expect(core.swarmLevel() - baseline).toBeCloseTo(0.08, 5);
+
+    // Decays across update frames without events (τ = 1.8 s → ×0.33 after 2 s).
+    runUpdate(engine, 'combat', 2);
+    const afterDecay = core.swarmLevel();
+    expect(afterDecay).toBeLessThan(afterScream - 0.02);
+    expect(afterDecay).toBeGreaterThan(baseline);
+    expect(afterDecay).toBeLessThan(baseline + 0.08 * 0.6);
+
+    // Long quiet stretch settles back to the combat baseline.
+    runUpdate(engine, 'combat', 12);
+    expect(Math.abs(core.swarmLevel() - baseline)).toBeLessThan(0.005);
+
+    // Malformed / unknown events stay safe and do not boost.
+    const beforeJunk = core.swarmLevel();
+    const junk = [null, undefined, 42, { type: 'nope' }, {}, 'scream'] as unknown as GameEvent[];
+    expect(() => engine.handleEvents(junk)).not.toThrow();
+    expect(core.swarmLevel()).toBeCloseTo(beforeJunk, 6);
+  });
+
+  it('applies the documented swarm boost per dispatched event type and none for unlisted types', async () => {
+    const { engine, ctx, core } = await boot();
+    // Settle into combat (density reaches the 0.7 target well within 6 s).
+    runUpdate(engine, 'combat', 6);
+
+    const allLimbs = { leftArm: true, rightArm: true, leftLeg: true, rightLeg: true };
+    const cases: Array<{ name: string; ev: GameEvent; boost: number }> = [
+      {
+        name: 'waveStart',
+        ev: { type: 'waveStart', wave: 3, total: 20, isBoss: false, name: 'Normal' },
+        boost: 0.06,
+      },
+      {
+        name: 'waveStart boss',
+        ev: { type: 'waveStart', wave: 12, total: 30, isBoss: true, name: 'Boss' },
+        boost: 0.14,
+      },
+      { name: 'bossPhase', ev: { type: 'bossPhase', enemyId: 1, phase: 2, x: 5, y: 5 }, boost: 0.12 },
+      { name: 'scream', ev: { type: 'scream', enemyId: 1, x: 5, y: 5, radius: 2 }, boost: 0.08 },
+      {
+        name: 'enemyKilled',
+        ev: {
+          type: 'enemyKilled',
+          enemyId: 1,
+          enemyType: 'walker',
+          x: 5,
+          y: 5,
+          kind: 'pistol',
+          reward: 5,
+          limbs: allLimbs,
+        },
+        boost: 0.05,
+      },
+      {
+        name: 'enemyBreached',
+        ev: { type: 'enemyBreached', enemyId: 1, enemyType: 'walker', x: 12, y: 2, damage: 5, coreHp: 50 },
+        boost: 0.08,
+      },
+      {
+        name: 'limbSevered',
+        ev: {
+          type: 'limbSevered',
+          enemyId: 1,
+          enemyType: 'walker',
+          limb: 'leftArm',
+          x: 5,
+          y: 5,
+          kind: 'pistol',
+        },
+        boost: 0.03,
+      },
+      {
+        name: 'explosion',
+        ev: { type: 'explosion', x: 5, y: 5, radius: 1.4, kind: 'grenade', level: 2 },
+        boost: 0.04,
+      },
+      {
+        name: 'shot pistol',
+        ev: { type: 'shot', towerId: 1, towerType: 'pistol', level: 1, fromX: 5, fromY: 5, toX: 4, toY: 4 },
+        boost: 0.015,
+      },
+      {
+        name: 'shot mg',
+        ev: { type: 'shot', towerId: 2, towerType: 'mg', level: 1, fromX: 5, fromY: 5, toX: 4, toY: 4 },
+        boost: 0.015,
+      },
+      {
+        name: 'shot grenade',
+        ev: { type: 'shot', towerId: 3, towerType: 'grenade', level: 1, fromX: 5, fromY: 5, toX: 4, toY: 4 },
+        boost: 0.015,
+      },
+      {
+        name: 'defenderShot',
+        ev: { type: 'defenderShot', slot: 0, fromX: 12, fromY: 1, toX: 9, toY: 2 },
+        boost: 0.01,
+      },
+      {
+        name: 'damage',
+        ev: { type: 'damage', enemyId: 1, enemyType: 'walker', x: 5, y: 5, damage: 5, kind: 'pistol' },
+        boost: 0.015,
+      },
+      {
+        name: 'barricadeBroken',
+        ev: { type: 'barricadeBroken', id: 1, tier: 1, x: 4, y: 4 },
+        boost: 0.04,
+      },
+    ];
+
+    for (const c of cases) {
+      // Let the previous boost decay (τ = 1.8 s; 8 s → < 1 % left) so no clamp occurs.
+      runUpdate(engine, 'combat', 8);
+      const before = core.swarmLevel();
+      expect(() => engine.handleEvents([c.ev])).not.toThrow();
+      const delta = core.swarmLevel() - before;
+      expect(delta, `${c.name} swarm boost`).toBeCloseTo(c.boost, 5);
+      ctx.flushEnded();
+    }
+
+    // Neutral / unlisted event types never boost.
+    runUpdate(engine, 'combat', 10);
+    const beforeNeutral = core.swarmLevel();
+    const neutral: GameEvent[] = [
+      { type: 'barricadeBuilt', id: 1, tier: 1, x: 4, y: 4 },
+      { type: 'barricadeUpgraded', id: 1, tier: 2, x: 4, y: 4 },
+      { type: 'barricadeHit', id: 1, tier: 2, x: 4, y: 4 },
+      { type: 'barricadeSold', id: 1, x: 4, y: 4, refund: 10 },
+      { type: 'towerBuilt', id: 1, towerType: 'pistol', level: 1, padIndex: 0, x: 3, y: 3 },
+      { type: 'towerUpgraded', id: 1, towerType: 'pistol', level: 2, x: 3, y: 3 },
+      { type: 'towerSold', id: 1, towerType: 'pistol', x: 3, y: 3, refund: 10 },
+      {
+        type: 'grenadeLaunched',
+        projectileId: 1,
+        fromX: 4,
+        fromY: 4,
+        toX: 8,
+        toY: 5,
+        duration: 0.8,
+        level: 1,
+      },
+      { type: 'baseUpgraded', track: 'fortify', level: 1, cost: 50 },
+      { type: 'repairAll', cost: 10, repaired: 3 },
+      { type: 'waveClear', wave: 3, reward: 60, nextWave: 4 },
+      { type: 'abilityFlare', x: 6, y: 4, radius: 2.3, stunDuration: 2 },
+      { type: 'abilityOverdrive', duration: 6 },
+      { type: 'victory', wave: 12 },
+    ];
+    expect(() => engine.handleEvents(neutral)).not.toThrow();
+    expect(core.swarmLevel()).toBeCloseTo(beforeNeutral, 6);
   });
 });
 
@@ -983,6 +1207,205 @@ describe('AudioEngine — playUi', () => {
       expect(() => engine.playUi(kind)).not.toThrow();
     }
     expect(ctx.nodes.length).toBe(nodesBefore);
+  });
+
+  it('plays the sensor-feed palette: four distinct quiet cues that release their voice slot', async () => {
+    const { engine, ctx, core } = await boot();
+    const kinds: UiSound[] = ['click', 'select', 'error', 'confirm'];
+    const sourceCounts: number[] = [];
+    const spans: number[] = [];
+    const spanOf = (srcs: FakeScheduledSource[]): number =>
+      Math.max(...srcs.map((s) => s.stopTime ?? 0)) - Math.min(...srcs.map((s) => s.startTime ?? 0));
+
+    for (const kind of kinds) {
+      ctx.advance(0.2);
+      ctx.flushEnded();
+      const before = snapSources(ctx);
+      expect(() => engine.playUi(kind)).not.toThrow();
+      const created = newSources(ctx, before);
+      expect(created.length, `ui ${kind}`).toBeGreaterThanOrEqual(2);
+      expect(created.every((s) => s.started && s.stopped)).toBe(true);
+      expect(created.some((s) => reachesDestination(s, ctx.destination))).toBe(true);
+      expect(core.activeVoiceCount(), `ui ${kind} holds one voice`).toBe(1);
+
+      for (const s of created) {
+        const peak = peakGainOf(s);
+        expect(peak, `ui ${kind} layer peak`).toBeGreaterThan(0);
+        expect(peak, `ui ${kind} layer peak too loud`).toBeLessThan(0.25);
+        if (s instanceof FakeOscillatorNode) {
+          // No tin-can ring: no UI tone starts inside the 2–4 kHz band.
+          const f = s.frequency.events[0]?.value ?? 0;
+          expect(f >= 2000 && f <= 4000, `ui ${kind} tone ${f} Hz in 2–4 kHz band`).toBe(false);
+        }
+      }
+
+      sourceCounts.push(created.length);
+      spans.push(spanOf(created));
+
+      // Finishes cleanly and releases its voice slot.
+      ctx.advance(0.5);
+      ctx.flushEnded();
+      expect(core.activeVoiceCount(), `ui ${kind} released its voice`).toBe(0);
+    }
+
+    // Duration budgets (span includes the renderer's 20 ms stop tail).
+    expect(spans[0], 'click too long').toBeLessThanOrEqual(0.07); // ≤ 0.05 s + tail
+    expect(spans[1], 'select too long').toBeLessThanOrEqual(0.14); // ≤ 0.12 s + tail
+    expect(spans[2], 'error too long').toBeLessThanOrEqual(0.3); // ≤ 0.25 s + tail
+    expect(spans[3], 'confirm too long').toBeLessThanOrEqual(0.35); // ≤ 0.3 s + tail
+    expect(spans[0]).toBeLessThan(spans[1]);
+    expect(spans[1]).toBeLessThan(spans[2]);
+    expect(spans[2]).toBeLessThan(spans[3]);
+    // Clearly distinguishable palettes (layer counts differ across kinds).
+    expect(new Set(sourceCounts).size).toBeGreaterThanOrEqual(3);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Boss cues (metallic drone / siren)                                  */
+/* ------------------------------------------------------------------ */
+
+describe('AudioEngine — boss cues', () => {
+  const spanOf = (srcs: FakeScheduledSource[]): number =>
+    Math.max(...srcs.map((s) => s.stopTime ?? 0)) - Math.min(...srcs.map((s) => s.startTime ?? 0));
+  const sumPeaks = (srcs: FakeScheduledSource[]): number =>
+    srcs.reduce((acc, s) => acc + peakGainOf(s), 0);
+  const oscsOf = (srcs: FakeScheduledSource[]): FakeOscillatorNode[] =>
+    srcs.filter((s): s is FakeOscillatorNode => s instanceof FakeOscillatorNode);
+  const lowestFreq = (srcs: FakeScheduledSource[]): number =>
+    Math.min(...oscsOf(srcs).map((o) => o.frequency.events[0]?.value ?? Infinity));
+  const sortedFreqs = (srcs: FakeScheduledSource[]): number[] =>
+    oscsOf(srcs)
+      .map((o) => o.frequency.events[0]?.value ?? 0)
+      .sort((a, b) => a - b);
+
+  it('boss waveStart adds beat-drone and metal-siren layers and runs ~2.4 s vs ~1.15 s for a normal wave', async () => {
+    const { engine, ctx, core } = await boot();
+
+    let before = snapSources(ctx);
+    engine.handleEvents([{ type: 'waveStart', wave: 3, total: 20, isBoss: false, name: 'Normal' }]);
+    const normal = newSources(ctx, before);
+    expect(normal.length).toBe(4); // horn saw pair + sub sine + breath noise
+    expect(normal.every((s) => s.started && s.stopped)).toBe(true);
+    const normalSpan = spanOf(normal);
+    const normalPeaks = sumPeaks(normal);
+    expect(normalSpan).toBeGreaterThan(0.6);
+    expect(normalSpan).toBeLessThan(1.2);
+    ctx.advance(3);
+    ctx.flushEnded();
+
+    before = snapSources(ctx);
+    expect(() =>
+      engine.handleEvents([{ type: 'waveStart', wave: 12, total: 30, isBoss: true, name: 'Boss' }]),
+    ).not.toThrow();
+    const boss = newSources(ctx, before);
+    // 4 horn layers + 2 beat-drone saws + 2 siren swells + 1 metallic partial
+    expect(boss.length).toBe(9);
+    expect(boss.every((s) => s.started && s.stopped)).toBe(true);
+    expect(boss.some((s) => reachesDestination(s, ctx.destination))).toBe(true);
+    const bossSpan = spanOf(boss);
+    expect(bossSpan).toBeGreaterThan(2.15);
+    expect(bossSpan).toBeLessThanOrEqual(2.6);
+    expect(bossSpan).toBeGreaterThan(normalSpan * 2.5);
+    const bossPeaks = sumPeaks(boss);
+    expect(bossPeaks).toBeGreaterThan(normalPeaks);
+    expect(bossPeaks).toBeLessThanOrEqual(1.2); // conservative layer-gain budget
+
+    // Beat-frequency drone pair: two low sawtooths around 55–62 Hz (plus the 73.4 Hz horn).
+    const lowSaws = oscsOf(boss).filter(
+      (o) => o.type === 'sawtooth' && (o.frequency.events[0]?.value ?? 999) < 85,
+    );
+    const droneFreqs = new Set(
+      lowSaws.map((o) => Number((o.frequency.events[0]?.value ?? 0).toFixed(2))),
+    );
+    expect(droneFreqs.has(55)).toBe(true);
+    expect(droneFreqs.has(60.2)).toBe(true);
+    // Low two-tone metal siren swell around 147 Hz and 196 Hz.
+    const sirenFreqs = new Set(
+      oscsOf(boss)
+        .map((o) => Number((o.frequency.events[0]?.value ?? 0).toFixed(1)))
+        .filter((f) => f >= 140 && f <= 200),
+    );
+    expect(sirenFreqs.has(147)).toBe(true);
+    expect(sirenFreqs.has(196)).toBe(true);
+    // Brief inharmonic metallic partial (~233 Hz, active ≤ 0.3 s).
+    const partial = oscsOf(boss).find(
+      (o) => Math.abs((o.frequency.events[0]?.value ?? 0) - 233) < 0.5,
+    );
+    expect(partial).toBeTruthy();
+    expect((partial?.stopTime ?? 0) - (partial?.startTime ?? 0)).toBeLessThanOrEqual(0.32);
+    expect(core.activeVoiceCount()).toBe(1);
+  });
+
+  it('bossPhase keeps the roar and adds a metallic ring pair + falling siren; phase 3 is lower and longer', async () => {
+    const { engine, ctx, core } = await boot();
+
+    // Reference short hit for the "richer / longer than a short SFX" comparison.
+    let before = snapSources(ctx);
+    engine.handleEvents([
+      { type: 'damage', enemyId: 1, enemyType: 'walker', x: 5, y: 5, damage: 5, kind: 'pistol' },
+    ]);
+    const shortHit = newSources(ctx, before);
+    const shortSpan = spanOf(shortHit);
+    ctx.advance(1);
+    ctx.flushEnded();
+
+    before = snapSources(ctx);
+    expect(() =>
+      engine.handleEvents([{ type: 'bossPhase', enemyId: 9, phase: 2, x: 6, y: 5 }]),
+    ).not.toThrow();
+    const p2 = newSources(ctx, before);
+    const p2Reaches = p2.some((s) => reachesDestination(s, ctx.destination));
+    expect(core.activeVoiceCount()).toBe(1);
+    ctx.advance(2);
+    ctx.flushEnded();
+
+    before = snapSources(ctx);
+    expect(() =>
+      engine.handleEvents([{ type: 'bossPhase', enemyId: 9, phase: 3, x: 6, y: 5 }]),
+    ).not.toThrow();
+    const p3 = newSources(ctx, before);
+    const p3Reaches = p3.some((s) => reachesDestination(s, ctx.destination));
+
+    for (const [group, routed] of [
+      [p2, p2Reaches],
+      [p3, p3Reaches],
+    ] as const) {
+      // 4 roar layers + 2 inharmonic ring tones + 1 falling siren.
+      expect(group.length).toBe(7);
+      expect(group.every((s) => s.started && s.stopped)).toBe(true);
+      expect(routed).toBe(true);
+      for (const s of group) {
+        const active = (s.stopTime ?? 0) - (s.startTime ?? 0);
+        expect(active).toBeGreaterThan(0);
+        expect(active).toBeLessThanOrEqual(2.1);
+      }
+      expect(spanOf(group)).toBeLessThanOrEqual(2.1);
+      // Conservative raw layer-gain budget (envelope overlap peak stays ≈1.1).
+      expect(sumPeaks(group)).toBeLessThanOrEqual(1.35);
+    }
+
+    const span2 = spanOf(p2);
+    const span3 = spanOf(p3);
+    expect(span2).toBeGreaterThan(shortSpan * 5);
+    expect(span2).toBeGreaterThan(1.0);
+    expect(span3).toBeGreaterThan(span2); // phase 3 slightly longer
+    expect(span3).toBeLessThanOrEqual(2.1);
+
+    // Phase 3 is lower: every oscillator start frequency (sub, roar saws, ring
+    // pair, falling siren) is below its phase-2 counterpart.
+    expect(lowestFreq(p3)).toBeLessThan(lowestFreq(p2));
+    const f2 = sortedFreqs(p2);
+    const f3 = sortedFreqs(p3);
+    expect(f2.length).toBe(6); // sub + 2 roar saws + ring pair + siren
+    expect(f3.length).toBe(6);
+    for (let i = 0; i < f2.length; i++) expect(f3[i]).toBeLessThan(f2[i]);
+
+    // No sustained 2–4 kHz "tin-can" tone rings among the added layers.
+    for (const o of [...oscsOf(p2), ...oscsOf(p3)]) {
+      const f = o.frequency.events[0]?.value ?? 0;
+      expect(f >= 2000 && f <= 4000).toBe(false);
+    }
   });
 });
 

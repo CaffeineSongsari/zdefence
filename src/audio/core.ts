@@ -3,13 +3,25 @@
  *
  * Owns the single AudioContext, the master/sfx/ambience bus graph, the
  * compressed master output, voice-slot accounting and the persistent dark
- * ambience bed. Everything is lazily created and guarded so the module is
- * safe to import / construct in Node (SSR, tests) and never throws.
+ * "thermal drone-pod feed" ambience bed. Everything is lazily created and
+ * guarded so the module is safe to import / construct in Node (SSR, tests)
+ * and never throws.
  *
  * Signal graph:
  *   SFX voices ──► sfxGain ─────┐
  *                               ├─► masterGain ─► compressor ─► destination
  *   ambience layers ─► ambienceGain ┘
+ *
+ * Ambience layer gains (AMBIENCE_LAYER_NAMES, fixed creation order, the only
+ * direct inputs of ambienceGain):
+ *   drone, wind, hum, boss, heartbeat, tinnitus, alarm,
+ *   buzz, static, motor, sweep, swarm
+ * The original seven layers keep their v1 target mixes. The five soundscape
+ * layers stay quiet so SFX dominates: buzz (thin electrical hum), static
+ * (radio hiss + crackles), motor (tape/motor whir), sweep (sensor pings) and
+ * swarm (distant horde bed + formant bursts). Timer-driven one-shots are
+ * scheduled from `updateAmbience(..., dt)` (no setTimeout / window) and route
+ * into their layer gain so fade/intensity scales them.
  *
  * Volume curve: masterGain = (volume^2) when unmuted, 0 when muted.
  * (Quadratic taper feels more natural than linear on a 0..1 slider.)
@@ -18,6 +30,30 @@ import type { GamePhase } from '../game/types';
 
 /** Maximum number of concurrent one-shot SFX voices. */
 export const MAX_VOICES = 28;
+
+/**
+ * Ambience layer gains in creation order. These are the only direct inputs of
+ * the ambience bus gain node.
+ */
+export const AMBIENCE_LAYER_NAMES = [
+  'drone',
+  'wind',
+  'hum',
+  'boss',
+  'heartbeat',
+  'tinnitus',
+  'alarm',
+  'buzz',
+  'static',
+  'motor',
+  'sweep',
+  'swarm',
+] as const;
+
+export type AmbienceLayerName = (typeof AMBIENCE_LAYER_NAMES)[number];
+
+/** Maximum swarm layer gain (the swarm layer target is `swarmLevel * SWARM_LAYER_MAX`). */
+export const SWARM_LAYER_MAX = 0.075;
 
 /* ------------------------------------------------------------------ */
 /* Tuning constants                                                    */
@@ -75,9 +111,47 @@ const ALARM_TOGGLE_INTERVAL = 0.85;
 const ALARM_LOW_HZ = 392;
 const ALARM_HIGH_HZ = 466.16;
 
+/** Near-silent floor for exponential decays on one-shot child envelopes. */
+const ENV_FLOOR = 0.0001;
+
+/* Swarm intensity state */
+const SWARM_DENSITY_PREP = 0.35;
+const SWARM_DENSITY_COMBAT = 0.7;
+const SWARM_DENSITY_BOSS = 0.9;
+const SWARM_LOW_CORE_BONUS = 0.1;
+const SWARM_RAMP_UP_PER_SEC = 0.18;
+const SWARM_RAMP_DOWN_PER_SEC = 0.25;
+const SWARM_BOOST_DECAY_SECONDS = 1.8;
+const SWARM_BOOST_MAX = 0.4;
+const SWARM_BOOST_STEP_MAX = 0.35;
+const SWARM_BURST_MIN_LEVEL = 0.05;
+
+/* Feed-soundscape timer intervals (seconds) */
+const STATIC_INTERVAL_PREP = 4.0;
+const STATIC_INTERVAL_COMBAT = 2.6;
+const STATIC_INTERVAL_BOSS = 1.7;
+const SWEEP_INTERVAL_PREP = 3.6;
+const SWEEP_INTERVAL_COMBAT = 2.4;
+const SWEEP_INTERVAL_BOSS = 1.6;
+const SWEEP_LOW_CORE_SPEEDUP = 0.2;
+const BOSS_SIREN_INTERVAL_MIN = 4.2;
+const BOSS_SIREN_INTERVAL_SPAN = 0.4;
+const BOSS_SIREN_INTERVAL_INITIAL = 4.4;
+const SWARM_BURST_BASE_PREP = 2.8;
+const SWARM_BURST_BASE_COMBAT = 1.2;
+const SWARM_BURST_BASE_BOSS = 0.9;
+const SWARM_BURST_DENSITY_BASE = 1.15;
+const SWARM_BURST_DENSITY_SLOPE = 0.25;
+const ALERT_INTERVAL_SLOW = 1.5;
+const ALERT_INTERVAL_FAST = 1.2;
+
 /* ------------------------------------------------------------------ */
 /* Sanitizers / pure helpers                                           */
 /* ------------------------------------------------------------------ */
+
+function clamp(value: number, min: number, max: number): number {
+  return value < min ? min : value > max ? max : value;
+}
 
 function sanitizeVolume(value: unknown): number {
   if (typeof value !== 'number' || Number.isNaN(value)) return 0;
@@ -125,6 +199,7 @@ interface RememberedAmbience {
 }
 
 interface AmbienceTargets {
+  // Original 7 layers (v1 mix, unchanged).
   drone: number;
   wind: number;
   hum: number;
@@ -132,6 +207,12 @@ interface AmbienceTargets {
   heartbeat: number;
   tinnitus: number;
   alarm: number;
+  // Feed-soundscape layers.
+  buzz: number;
+  static: number;
+  motor: number;
+  sweep: number;
+  swarm: number;
   droneFilter: number;
   windFilter: number;
   /** True for victory/defeat: gains fade to 0, filters are left alone. */
@@ -139,9 +220,8 @@ interface AmbienceTargets {
 }
 
 /**
- * Persistent ambience graph. Layer gains are created in this exact order and
- * are the only direct inputs of ambienceGain:
- *   drone, wind, hum, boss, heartbeat, tinnitus, alarm
+ * Persistent ambience graph. Layer gains are created in AMBIENCE_LAYER_NAMES
+ * order and are the only direct inputs of ambienceGain.
  */
 interface AmbienceGraph {
   droneGain: GainNode;
@@ -151,6 +231,11 @@ interface AmbienceGraph {
   heartbeatGain: GainNode;
   tinnitusGain: GainNode;
   alarmGain: GainNode;
+  buzzGain: GainNode;
+  staticGain: GainNode;
+  motorGain: GainNode;
+  sweepGain: GainNode;
+  swarmGain: GainNode;
   droneFilter: BiquadFilterNode;
   windFilter: BiquadFilterNode;
   alarmOsc: OscillatorNode;
@@ -165,10 +250,17 @@ interface PendingThump {
   env: GainNode;
 }
 
+/** A tracked timer-driven one-shot (sweep ping, crackle, swarm burst, ...). */
+interface PendingBurst {
+  nodes: AudioNode[];
+  sources: AudioScheduledSourceNode[];
+}
+
 function computeAmbienceTargets(
   phase: GamePhase,
   coreRatio: number,
   bossActive: boolean,
+  swarmLevel: number,
 ): AmbienceTargets {
   if (phase === 'victory' || phase === 'defeat') {
     return {
@@ -179,6 +271,11 @@ function computeAmbienceTargets(
       heartbeat: 0,
       tinnitus: 0,
       alarm: 0,
+      buzz: 0,
+      static: 0,
+      motor: 0,
+      sweep: 0,
+      swarm: 0,
       droneFilter: 340,
       windFilter: 480,
       silent: true,
@@ -187,6 +284,7 @@ function computeAmbienceTargets(
   const combat = phase === 'combat';
   const boss = combat && bossActive;
   const intensity = lowCoreIntensity(coreRatio);
+  const level = clamp(Number.isFinite(swarmLevel) ? swarmLevel : 0, 0, 1);
   return {
     drone: boss ? 0.28 : combat ? 0.21 : 0.16,
     wind: boss ? 0.16 : combat ? 0.14 : 0.11,
@@ -195,6 +293,12 @@ function computeAmbienceTargets(
     heartbeat: intensity * 0.9,
     tinnitus: intensity * 0.02,
     alarm: intensity * 0.06,
+    // Feed soundscape (kept quiet: boss healthy buzz+static+motor+swarm = 0.1675 <= 0.17).
+    buzz: (boss ? 0.03 : combat ? 0.024 : 0.016) + 0.006 * intensity,
+    static: (boss ? 0.038 : combat ? 0.032 : 0.024) + 0.006 * intensity,
+    motor: boss ? 0.032 : combat ? 0.026 : 0.018,
+    sweep: boss ? 1.0 : combat ? 1.0 : 0.8,
+    swarm: level * SWARM_LAYER_MAX,
     droneFilter: boss ? 920 : combat ? 650 : 340,
     windFilter: boss ? 780 : combat ? 640 : 480,
     silent: false,
@@ -233,6 +337,25 @@ export class AudioCore {
   private alarmTimer = 0;
   private alarmHigh = false;
   private pendingThumps: PendingThump[] = [];
+
+  // Swarm intensity state (advances in updateAmbience even before unlock).
+  private swarmDensity = 0;
+  private swarmBoost = 0;
+
+  // Feed-soundscape timers (advanced by sanitized dt inside updateAmbience).
+  private staticTimer = 0;
+  private staticJitter = 1;
+  private sweepTimer = 0;
+  private sweepJitter = 1;
+  private bossSirenTimer = 0;
+  private bossSirenInterval = BOSS_SIREN_INTERVAL_INITIAL;
+  private swarmBurstTimer = 0;
+  private swarmBurstJitter = 1;
+  private alertTimer = 0;
+  private pendingBursts: PendingBurst[] = [];
+
+  /** Deterministic PRNG for burst variants and interval jitter (LCG). */
+  private rngState = 0x9e3779b9;
 
   constructor() {
     /* must not touch window / AudioContext */
@@ -284,6 +407,7 @@ export class AudioCore {
         // Building failed: clean up everything and stay harmless.
         this.teardownGraph();
         this.stopPendingThumps();
+        this.stopPendingBursts();
         this.ctx = null;
         this.noiseBufferCache = null;
         this.closeContextQuietly(created);
@@ -435,8 +559,49 @@ export class AudioCore {
   }
 
   /**
+   * Horde intensity boost for dramatic beats (explosion, breach, boss roar).
+   * Adds clamp(amount, 0, 0.35) to the decaying boost (total boost <= 0.4).
+   * NaN / non-finite / non-positive amounts are ignored. Safe before unlock
+   * (remembered) and after dispose (no-op). Never throws.
+   */
+  boostSwarm(amount: number): void {
+    try {
+      if (this.disposed) return;
+      if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return;
+      const add = Math.min(SWARM_BOOST_STEP_MAX, amount);
+      this.swarmBoost = clamp(this.swarmBoost + add, 0, SWARM_BOOST_MAX);
+      const ctx = this.ctx;
+      const amb = this.ambience;
+      if (ctx && amb) {
+        const state = this.ambienceState;
+        const targets = computeAmbienceTargets(state.phase, state.coreRatio, state.bossActive, this.swarmLevel());
+        this.applyAmbience(
+          ctx,
+          targets,
+          targets.silent ? AMBIENCE_FADE_TIME_CONSTANT : AMBIENCE_TIME_CONSTANT,
+        );
+      }
+    } catch {
+      /* never throw */
+    }
+  }
+
+  /** Current swarm intensity 0..1 (density ramp + decaying boost); 0 after dispose. */
+  swarmLevel(): number {
+    try {
+      if (this.disposed) return 0;
+      const level = clamp(this.swarmDensity + this.swarmBoost, 0, 1);
+      return Number.isFinite(level) ? level : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
    * Update ambience layers smoothly. Never throws. Safe before unlock (last
    * state is remembered and applied once the graph exists) and after dispose.
+   * Also advances swarm density/boost and drives the feed-soundscape timers
+   * (sensor pings, static crackles, swarm bursts, boss siren, low-core alert).
    */
   updateAmbience(phase: GamePhase, coreRatio: number, bossActive: boolean, dt: number): void {
     try {
@@ -448,13 +613,38 @@ export class AudioCore {
 
       this.ambienceState = { phase: safePhase, coreRatio: ratio, bossActive: boss };
 
+      const isEnd = safePhase === 'victory' || safePhase === 'defeat';
+      const combat = safePhase === 'combat';
+      const effectiveBoss = combat && boss;
+      const intensity = lowCoreIntensity(ratio);
+
+      // Swarm intensity state advances even before unlock (combat ramps up over ~3–4 s).
+      const baseDensity = effectiveBoss
+        ? SWARM_DENSITY_BOSS
+        : combat
+          ? SWARM_DENSITY_COMBAT
+          : SWARM_DENSITY_PREP;
+      const densityTarget = isEnd ? 0 : clamp(baseDensity + SWARM_LOW_CORE_BONUS * intensity, 0, 1);
+      if (step > 0) {
+        const delta = densityTarget - this.swarmDensity;
+        const maxUp = SWARM_RAMP_UP_PER_SEC * step;
+        const maxDown = SWARM_RAMP_DOWN_PER_SEC * step;
+        this.swarmDensity = clamp(this.swarmDensity + clamp(delta, -maxDown, maxUp), 0, 1);
+        this.swarmBoost = clamp(
+          this.swarmBoost * Math.exp(-step / SWARM_BOOST_DECAY_SECONDS),
+          0,
+          SWARM_BOOST_MAX,
+        );
+      }
+
       const ctx = this.ctx;
       const amb = this.ambience;
       if (!ctx || !amb) return;
 
-      const targets = computeAmbienceTargets(safePhase, ratio, boss);
+      const targets = computeAmbienceTargets(safePhase, ratio, boss, this.swarmLevel());
       this.applyAmbience(ctx, targets, targets.silent ? AMBIENCE_FADE_TIME_CONSTANT : AMBIENCE_TIME_CONSTANT);
       this.updateLowCorePulse(ctx, amb, safePhase, ratio, step);
+      this.updateSoundscape(ctx, amb, safePhase, intensity, effectiveBoss, step);
     } catch {
       /* never throw */
     }
@@ -471,6 +661,7 @@ export class AudioCore {
       /* ignore */
     }
     this.stopPendingThumps();
+    this.stopPendingBursts();
     this.ctx = null;
     this.noiseBufferCache = null;
     this.voices.clear();
@@ -478,6 +669,9 @@ export class AudioCore {
     this.heartbeatTimer = 0;
     this.alarmTimer = 0;
     this.alarmHigh = false;
+    this.swarmDensity = 0;
+    this.swarmBoost = 0;
+    this.resetSoundscapeTimers();
     if (ctx) this.closeContextQuietly(ctx);
   }
 
@@ -493,6 +687,23 @@ export class AudioCore {
     for (const [token, expiry] of this.voices) {
       if (expiry <= now) this.voices.delete(token);
     }
+  }
+
+  private nextRandom(): number {
+    this.rngState = (Math.imul(this.rngState, 1664525) + 1013904223) >>> 0;
+    return this.rngState / 4294967296;
+  }
+
+  private resetSoundscapeTimers(): void {
+    this.staticTimer = 0;
+    this.staticJitter = 1;
+    this.sweepTimer = 0;
+    this.sweepJitter = 1;
+    this.bossSirenTimer = 0;
+    this.bossSirenInterval = BOSS_SIREN_INTERVAL_INITIAL;
+    this.swarmBurstTimer = 0;
+    this.swarmBurstJitter = 1;
+    this.alertTimer = 0;
   }
 
   private ensureNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -549,6 +760,7 @@ export class AudioCore {
     this.heartbeatTimer = 0;
     this.alarmTimer = 0;
     this.alarmHigh = false;
+    this.resetSoundscapeTimers();
   }
 
   private teardownGraph(): void {
@@ -599,10 +811,15 @@ export class AudioCore {
     };
 
     try {
-      const targets = computeAmbienceTargets(state.phase, state.coreRatio, state.bossActive);
+      const targets = computeAmbienceTargets(
+        state.phase,
+        state.coreRatio,
+        state.bossActive,
+        this.swarmLevel(),
+      );
 
       // Persistent layer gains — the only direct inputs of ambienceGain.
-      // Fixed creation order: drone, wind, hum, boss, heartbeat, tinnitus, alarm.
+      // Fixed creation order: AMBIENCE_LAYER_NAMES.
       const makeLayer = (level: number): GainNode => {
         const gain = trackNode(ctx.createGain());
         gain.gain.value = level;
@@ -616,6 +833,11 @@ export class AudioCore {
       const heartbeatGain = makeLayer(targets.heartbeat);
       const tinnitusGain = makeLayer(targets.tinnitus);
       const alarmGain = makeLayer(targets.alarm);
+      const buzzGain = makeLayer(targets.buzz);
+      const staticGain = makeLayer(targets.static);
+      const motorGain = makeLayer(targets.motor);
+      const sweepGain = makeLayer(targets.sweep);
+      const swarmGain = makeLayer(targets.swarm);
 
       // Low drone: two detuned low oscillators through a dark lowpass.
       const droneFilter = trackNode(ctx.createBiquadFilter());
@@ -701,6 +923,109 @@ export class AudioCore {
       alarmOsc.connect(alarmLevel);
       alarmLevel.connect(alarmGain);
 
+      // Buzz: thin electrical hum (124 Hz saw + 249 Hz triangle) through HP + BP.
+      const buzzMix = trackNode(ctx.createGain());
+      buzzMix.gain.value = 0.5;
+      const buzzHighpass = trackNode(ctx.createBiquadFilter());
+      buzzHighpass.type = 'highpass';
+      buzzHighpass.frequency.value = 480;
+      buzzHighpass.Q.value = 0.7;
+      const buzzBandpass = trackNode(ctx.createBiquadFilter());
+      buzzBandpass.type = 'bandpass';
+      buzzBandpass.frequency.value = 760;
+      buzzBandpass.Q.value = 1.0;
+      const buzzTrim = trackNode(ctx.createGain());
+      buzzTrim.gain.value = 0.85;
+      buzzMix.connect(buzzHighpass);
+      buzzHighpass.connect(buzzBandpass);
+      buzzBandpass.connect(buzzTrim);
+      buzzTrim.connect(buzzGain);
+      const buzzOscA = trackSource(ctx.createOscillator());
+      buzzOscA.type = 'sawtooth';
+      buzzOscA.frequency.value = 124;
+      const buzzOscB = trackSource(ctx.createOscillator());
+      buzzOscB.type = 'triangle';
+      buzzOscB.frequency.value = 249;
+      const buzzOscAGain = trackNode(ctx.createGain());
+      buzzOscAGain.gain.value = 0.6;
+      const buzzOscBGain = trackNode(ctx.createGain());
+      buzzOscBGain.gain.value = 0.4;
+      buzzOscA.connect(buzzOscAGain);
+      buzzOscAGain.connect(buzzMix);
+      buzzOscB.connect(buzzOscBGain);
+      buzzOscBGain.connect(buzzMix);
+
+      // Static: looping radio hiss (BP ~2900 Hz Q 0.7 → LP ~6500 Hz).
+      const staticBandpass = trackNode(ctx.createBiquadFilter());
+      staticBandpass.type = 'bandpass';
+      staticBandpass.frequency.value = 2900;
+      staticBandpass.Q.value = 0.7;
+      const staticLowpass = trackNode(ctx.createBiquadFilter());
+      staticLowpass.type = 'lowpass';
+      staticLowpass.frequency.value = 6500;
+      staticLowpass.Q.value = 0.7;
+      staticBandpass.connect(staticLowpass);
+      staticLowpass.connect(staticGain);
+      const staticSource = trackSource(ctx.createBufferSource());
+      staticSource.buffer = this.ensureNoiseBuffer(ctx);
+      staticSource.loop = true;
+      staticSource.connect(staticBandpass);
+
+      // Motor: tape/motor whir (triangle 86 Hz + sawtooth 172.5 Hz → LP 420 Hz).
+      const motorMix = trackNode(ctx.createGain());
+      motorMix.gain.value = 0.45;
+      const motorFilter = trackNode(ctx.createBiquadFilter());
+      motorFilter.type = 'lowpass';
+      motorFilter.frequency.value = 420;
+      motorFilter.Q.value = 1.0;
+      motorMix.connect(motorFilter);
+      motorFilter.connect(motorGain);
+      const motorOscA = trackSource(ctx.createOscillator());
+      motorOscA.type = 'triangle';
+      motorOscA.frequency.value = 86;
+      const motorOscB = trackSource(ctx.createOscillator());
+      motorOscB.type = 'sawtooth';
+      motorOscB.frequency.value = 172.5;
+      motorOscA.connect(motorMix);
+      motorOscB.connect(motorMix);
+
+      // Sweep: no persistent nodes; sweepGain only receives timer-driven pings.
+
+      // Swarm bed: distant murmur (noise → two parallel bandpass formants) + quiet growl.
+      const swarmNoise = trackSource(ctx.createBufferSource());
+      swarmNoise.buffer = this.ensureNoiseBuffer(ctx);
+      swarmNoise.loop = true;
+      const swarmFormant1 = trackNode(ctx.createBiquadFilter());
+      swarmFormant1.type = 'bandpass';
+      swarmFormant1.frequency.value = 330;
+      swarmFormant1.Q.value = 1.6;
+      const swarmFormant2 = trackNode(ctx.createBiquadFilter());
+      swarmFormant2.type = 'bandpass';
+      swarmFormant2.frequency.value = 820;
+      swarmFormant2.Q.value = 2.2;
+      const swarmFormantGain1 = trackNode(ctx.createGain());
+      swarmFormantGain1.gain.value = 0.16;
+      const swarmFormantGain2 = trackNode(ctx.createGain());
+      swarmFormantGain2.gain.value = 0.1;
+      swarmNoise.connect(swarmFormant1);
+      swarmFormant1.connect(swarmFormantGain1);
+      swarmFormantGain1.connect(swarmGain);
+      swarmNoise.connect(swarmFormant2);
+      swarmFormant2.connect(swarmFormantGain2);
+      swarmFormantGain2.connect(swarmGain);
+      const swarmGrowl = trackSource(ctx.createOscillator());
+      swarmGrowl.type = 'triangle';
+      swarmGrowl.frequency.value = 58;
+      const swarmGrowlFilter = trackNode(ctx.createBiquadFilter());
+      swarmGrowlFilter.type = 'lowpass';
+      swarmGrowlFilter.frequency.value = 240;
+      swarmGrowlFilter.Q.value = 0.8;
+      const swarmGrowlGain = trackNode(ctx.createGain());
+      swarmGrowlGain.gain.value = 0.2;
+      swarmGrowl.connect(swarmGrowlFilter);
+      swarmGrowlFilter.connect(swarmGrowlGain);
+      swarmGrowlGain.connect(swarmGain);
+
       const startAt = ctx.currentTime;
       for (const source of sources) source.start(startAt);
 
@@ -712,6 +1037,11 @@ export class AudioCore {
         heartbeatGain,
         tinnitusGain,
         alarmGain,
+        buzzGain,
+        staticGain,
+        motorGain,
+        sweepGain,
+        swarmGain,
         droneFilter,
         windFilter,
         alarmOsc,
@@ -761,6 +1091,11 @@ export class AudioCore {
     last.heartbeat = ramp(amb.heartbeatGain.gain, next.heartbeat, last.heartbeat, GAIN_EPSILON);
     last.tinnitus = ramp(amb.tinnitusGain.gain, next.tinnitus, last.tinnitus, GAIN_EPSILON);
     last.alarm = ramp(amb.alarmGain.gain, next.alarm, last.alarm, GAIN_EPSILON);
+    last.buzz = ramp(amb.buzzGain.gain, next.buzz, last.buzz, GAIN_EPSILON);
+    last.static = ramp(amb.staticGain.gain, next.static, last.static, GAIN_EPSILON);
+    last.motor = ramp(amb.motorGain.gain, next.motor, last.motor, GAIN_EPSILON);
+    last.sweep = ramp(amb.sweepGain.gain, next.sweep, last.sweep, GAIN_EPSILON);
+    last.swarm = ramp(amb.swarmGain.gain, next.swarm, last.swarm, GAIN_EPSILON);
     if (!next.silent) {
       last.droneFilter = ramp(amb.droneFilter.frequency, next.droneFilter, last.droneFilter, FREQ_EPSILON);
       last.windFilter = ramp(amb.windFilter.frequency, next.windFilter, last.windFilter, FREQ_EPSILON);
@@ -792,7 +1127,7 @@ export class AudioCore {
       this.scheduleHeartbeat(ctx, amb);
     }
 
-    // Alarm: soft two-tone, alternating pitch every ~0.85s of low-core time.
+    // Alarm: soft two-tone oscillator, alternating pitch every ~0.85s of low-core time.
     this.alarmTimer += dt;
     if (this.alarmTimer >= ALARM_TOGGLE_INTERVAL) {
       this.alarmTimer -= ALARM_TOGGLE_INTERVAL;
@@ -807,6 +1142,463 @@ export class AudioCore {
       } catch {
         /* ignore */
       }
+    }
+  }
+
+  /** Timer-driven feed soundscape (static crackle, sensor sweep, boss siren, swarm bursts, alert pulse). */
+  private updateSoundscape(
+    ctx: AudioContext,
+    amb: AmbienceGraph,
+    phase: GamePhase,
+    intensity: number,
+    boss: boolean,
+    dt: number,
+  ): void {
+    if (phase === 'victory' || phase === 'defeat') {
+      this.resetSoundscapeTimers();
+      return;
+    }
+    const combat = phase === 'combat';
+
+    // Radio static crackle / squelch.
+    this.staticTimer += dt;
+    const staticBase = boss ? STATIC_INTERVAL_BOSS : combat ? STATIC_INTERVAL_COMBAT : STATIC_INTERVAL_PREP;
+    const staticInterval = staticBase * this.staticJitter;
+    if (this.staticTimer >= staticInterval) {
+      this.staticTimer -= staticInterval;
+      if (this.staticTimer >= staticInterval) this.staticTimer = 0;
+      this.scheduleStaticCrackle(ctx, amb);
+      this.staticJitter = 0.9 + 0.2 * this.nextRandom();
+    }
+
+    // Periodic sensor sweep / sonar ping (faster with low-core intensity).
+    this.sweepTimer += dt;
+    const sweepBase = boss ? SWEEP_INTERVAL_BOSS : combat ? SWEEP_INTERVAL_COMBAT : SWEEP_INTERVAL_PREP;
+    const sweepInterval = Math.max(0.4, sweepBase * (1 - SWEEP_LOW_CORE_SPEEDUP * intensity) * this.sweepJitter);
+    if (this.sweepTimer >= sweepInterval) {
+      this.sweepTimer -= sweepInterval;
+      if (this.sweepTimer >= sweepInterval) this.sweepTimer = 0;
+      this.scheduleSweepPing(ctx, amb);
+      this.sweepJitter = 0.92 + 0.16 * this.nextRandom();
+    }
+
+    // Boss ambient siren swells (combat + bossActive only).
+    if (boss) {
+      this.bossSirenTimer += dt;
+      if (this.bossSirenTimer >= this.bossSirenInterval) {
+        this.bossSirenTimer -= this.bossSirenInterval;
+        if (this.bossSirenTimer >= this.bossSirenInterval) this.bossSirenTimer = 0;
+        this.scheduleBossSiren(ctx, amb);
+        this.bossSirenInterval =
+          BOSS_SIREN_INTERVAL_MIN + BOSS_SIREN_INTERVAL_SPAN * this.nextRandom();
+      }
+    } else {
+      this.bossSirenTimer = 0;
+    }
+
+    // Distant horde bursts (only while the swarm layer is above the floor).
+    const level = this.swarmLevel();
+    if (level > SWARM_BURST_MIN_LEVEL) {
+      this.swarmBurstTimer += dt;
+      const burstBase = boss ? SWARM_BURST_BASE_BOSS : combat ? SWARM_BURST_BASE_COMBAT : SWARM_BURST_BASE_PREP;
+      const burstInterval = Math.max(
+        0.35,
+        burstBase *
+          (SWARM_BURST_DENSITY_BASE - SWARM_BURST_DENSITY_SLOPE * this.swarmDensity) *
+          this.swarmBurstJitter,
+      );
+      if (this.swarmBurstTimer >= burstInterval) {
+        this.swarmBurstTimer -= burstInterval;
+        if (this.swarmBurstTimer >= burstInterval) this.swarmBurstTimer = 0;
+        this.scheduleSwarmBurst(ctx, amb);
+        this.swarmBurstJitter = 0.88 + 0.24 * this.nextRandom();
+      }
+    } else {
+      this.swarmBurstTimer = 0;
+    }
+
+    // Low-core muted two-beep alert pulse (only while the core is critical).
+    if (intensity > 0) {
+      this.alertTimer += dt;
+      const alertInterval = ALERT_INTERVAL_SLOW - (ALERT_INTERVAL_SLOW - ALERT_INTERVAL_FAST) * intensity;
+      if (this.alertTimer >= alertInterval) {
+        this.alertTimer -= alertInterval;
+        if (this.alertTimer >= alertInterval) this.alertTimer = 0;
+        this.scheduleAlertPulse(ctx, amb);
+      }
+    } else {
+      this.alertTimer = 0;
+    }
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* One-shot scheduling helpers (heartbeat remains above)             */
+  /* ---------------------------------------------------------------- */
+
+  /** Linear attack → hold → exponential decay to ENV_FLOOR (or linear to 0). Returns end time. */
+  private scheduleChildEnvelope(
+    param: AudioParam,
+    start: number,
+    peak: number,
+    attack: number,
+    hold: number,
+    decay: number,
+    linearDecay = false,
+  ): number {
+    const end = start + attack + hold + decay;
+    param.setValueAtTime(0, start);
+    param.linearRampToValueAtTime(peak, start + attack);
+    if (hold > 0) param.setValueAtTime(peak, start + attack + hold);
+    if (linearDecay) param.linearRampToValueAtTime(0, end);
+    else param.exponentialRampToValueAtTime(ENV_FLOOR, end);
+    return end;
+  }
+
+  private registerBurst(nodes: AudioNode[], sources: AudioScheduledSourceNode[], longest: AudioScheduledSourceNode): void {
+    const entry: PendingBurst = { nodes, sources };
+    const cleanup = (): void => {
+      const i = this.pendingBursts.indexOf(entry);
+      if (i >= 0) this.pendingBursts.splice(i, 1);
+      for (const node of nodes) {
+        try {
+          node.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+    longest.onended = cleanup;
+    this.pendingBursts.push(entry);
+  }
+
+  private abortBurst(nodes: AudioNode[], sources: AudioScheduledSourceNode[]): void {
+    for (const source of sources) {
+      try {
+        source.onended = null;
+      } catch {
+        /* ignore */
+      }
+      try {
+        source.stop();
+      } catch {
+        /* ignore */
+      }
+    }
+    for (const node of nodes) {
+      try {
+        node.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+
+  private stopPendingBursts(): void {
+    const list = this.pendingBursts;
+    this.pendingBursts = [];
+    for (const entry of list) {
+      for (const source of entry.sources) {
+        try {
+          source.onended = null;
+        } catch {
+          /* ignore */
+        }
+        try {
+          source.stop();
+        } catch {
+          /* ignore */
+        }
+      }
+      for (const node of entry.nodes) {
+        try {
+          node.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
+  /** Short bandpassed noise "squelch" burst into staticGain (0.05–0.075 s, child peak 0.38–0.46). */
+  private scheduleStaticCrackle(ctx: AudioContext, amb: AmbienceGraph): void {
+    const nodes: AudioNode[] = [];
+    const sources: AudioScheduledSourceNode[] = [];
+    try {
+      const t = ctx.currentTime;
+      const duration = 0.05 + 0.025 * this.nextRandom();
+      const attack = 0.003;
+      const hold = 0.004;
+      const decay = Math.max(0.01, duration - attack - hold);
+      const peak = 0.38 + 0.08 * this.nextRandom();
+
+      const src = ctx.createBufferSource();
+      src.buffer = this.ensureNoiseBuffer(ctx);
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.Q.value = 1.4;
+      filter.frequency.setValueAtTime(3800, t);
+      filter.frequency.exponentialRampToValueAtTime(2400, t + duration);
+      const env = ctx.createGain();
+      const end = this.scheduleChildEnvelope(env.gain, t, peak, attack, hold, decay);
+
+      src.connect(filter);
+      filter.connect(env);
+      env.connect(amb.staticGain);
+      nodes.push(src, filter, env);
+      sources.push(src);
+
+      src.start(t);
+      src.stop(end + 0.03);
+      this.registerBurst(nodes, sources, src);
+    } catch {
+      this.abortBurst(nodes, sources);
+    }
+  }
+
+  /** Sensor sweep ping: main 1560→1180 Hz blip (peak 0.05) + echo (0.012) + BP tick (0.02) into sweepGain. */
+  private scheduleSweepPing(ctx: AudioContext, amb: AmbienceGraph): void {
+    const nodes: AudioNode[] = [];
+    const sources: AudioScheduledSourceNode[] = [];
+    try {
+      const t = ctx.currentTime;
+
+      // Main blip: sine 1560→1180 Hz, 4 ms attack, 0.2 s decay, peak 0.05.
+      const mainOsc = ctx.createOscillator();
+      mainOsc.type = 'sine';
+      mainOsc.frequency.setValueAtTime(1560, t);
+      mainOsc.frequency.exponentialRampToValueAtTime(1180, t + 0.2);
+      const mainEnv = ctx.createGain();
+      const mainEnd = this.scheduleChildEnvelope(mainEnv.gain, t, 0.05, 0.004, 0, 0.2);
+      mainOsc.connect(mainEnv);
+      mainEnv.connect(amb.sweepGain);
+      mainOsc.start(t);
+      mainOsc.stop(mainEnd + 0.04);
+      nodes.push(mainOsc, mainEnv);
+      sources.push(mainOsc);
+
+      // Faint echo blip at +0.16 s: sine 1240→940 Hz, peak 0.012, 0.146 s decay.
+      const echoStart = t + 0.16;
+      const echoOsc = ctx.createOscillator();
+      echoOsc.type = 'sine';
+      echoOsc.frequency.setValueAtTime(1240, echoStart);
+      echoOsc.frequency.exponentialRampToValueAtTime(940, echoStart + 0.15);
+      const echoEnv = ctx.createGain();
+      const echoEnd = this.scheduleChildEnvelope(echoEnv.gain, echoStart, 0.012, 0.004, 0, 0.146);
+      echoOsc.connect(echoEnv);
+      echoEnv.connect(amb.sweepGain);
+      echoOsc.start(echoStart);
+      echoOsc.stop(echoEnd + 0.04);
+      nodes.push(echoOsc, echoEnv);
+      sources.push(echoOsc);
+
+      // Tiny bandpass tick at the start.
+      const tickSrc = ctx.createBufferSource();
+      tickSrc.buffer = this.ensureNoiseBuffer(ctx);
+      tickSrc.loop = true;
+      const tickFilter = ctx.createBiquadFilter();
+      tickFilter.type = 'bandpass';
+      tickFilter.frequency.value = 3200;
+      tickFilter.Q.value = 2.5;
+      const tickEnv = ctx.createGain();
+      const tickEnd = this.scheduleChildEnvelope(tickEnv.gain, t, 0.02, 0.001, 0.001, 0.012);
+      tickSrc.connect(tickFilter);
+      tickFilter.connect(tickEnv);
+      tickEnv.connect(amb.sweepGain);
+      tickSrc.start(t);
+      tickSrc.stop(tickEnd + 0.03);
+      nodes.push(tickSrc, tickFilter, tickEnv);
+      sources.push(tickSrc);
+
+      this.registerBurst(nodes, sources, echoOsc); // echo ends last
+    } catch {
+      this.abortBurst(nodes, sources);
+    }
+  }
+
+  /** Swarm horde burst: (a) low formant groan or (b) scrape/footstep with tiny thud, into swarmGain. */
+  private scheduleSwarmBurst(ctx: AudioContext, amb: AmbienceGraph): void {
+    const nodes: AudioNode[] = [];
+    const sources: AudioScheduledSourceNode[] = [];
+    try {
+      const t = ctx.currentTime;
+      const groan = this.nextRandom() < 0.55;
+      let longest: AudioScheduledSourceNode;
+
+      if (groan) {
+        // (a) Low formant groan: sawtooth 84→64 Hz through two bandpass formants.
+        const attack = 0.06 + 0.04 * this.nextRandom();
+        const hold = 0.08;
+        const decay = 0.3 + 0.1 * this.nextRandom();
+        const active = attack + hold + decay;
+        const peak = 0.5 + 0.15 * this.nextRandom(); // 0.50–0.65 → effective <= 0.049 at max swarm gain
+
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(84, t);
+        osc.frequency.exponentialRampToValueAtTime(64, t + active);
+        const formant1 = ctx.createBiquadFilter();
+        formant1.type = 'bandpass';
+        formant1.Q.value = 3.5;
+        formant1.frequency.setValueAtTime(350, t);
+        formant1.frequency.exponentialRampToValueAtTime(300, t + active);
+        const formant2 = ctx.createBiquadFilter();
+        formant2.type = 'bandpass';
+        formant2.Q.value = 4;
+        formant2.frequency.setValueAtTime(760, t);
+        formant2.frequency.exponentialRampToValueAtTime(520, t + active);
+        const formantGain1 = ctx.createGain();
+        formantGain1.gain.value = 0.7;
+        const formantGain2 = ctx.createGain();
+        formantGain2.gain.value = 0.5;
+        const env = ctx.createGain();
+        const end = this.scheduleChildEnvelope(env.gain, t, peak, attack, hold, decay);
+
+        osc.connect(formant1);
+        formant1.connect(formantGain1);
+        formantGain1.connect(env);
+        osc.connect(formant2);
+        formant2.connect(formantGain2);
+        formantGain2.connect(env);
+        env.connect(amb.swarmGain);
+
+        osc.start(t);
+        osc.stop(end + 0.04);
+        nodes.push(osc, formant1, formant2, formantGain1, formantGain2, env);
+        sources.push(osc);
+        longest = osc;
+      } else {
+        // (b) Scrape / footstep: bandpass noise 1700→900 Hz + tiny sine thud.
+        const attack = 0.012;
+        const hold = 0.012;
+        const total = 0.06 + 0.06 * this.nextRandom(); // 0.06–0.12 s active
+        const decay = Math.max(0.02, total - attack - hold);
+        const peak = 0.35 + 0.15 * this.nextRandom(); // 0.35–0.50
+
+        const src = ctx.createBufferSource();
+        src.buffer = this.ensureNoiseBuffer(ctx);
+        src.loop = true;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.Q.value = 1.6;
+        filter.frequency.setValueAtTime(1700, t);
+        filter.frequency.exponentialRampToValueAtTime(900, t + attack + hold + decay);
+        const env = ctx.createGain();
+        const end = this.scheduleChildEnvelope(env.gain, t, peak, attack, hold, decay);
+        src.connect(filter);
+        filter.connect(env);
+        env.connect(amb.swarmGain);
+        src.start(t);
+        src.stop(end + 0.04);
+        nodes.push(src, filter, env);
+        sources.push(src);
+
+        const thudStart = t + 0.005;
+        const thud = ctx.createOscillator();
+        thud.type = 'sine';
+        thud.frequency.setValueAtTime(70, thudStart);
+        thud.frequency.exponentialRampToValueAtTime(50, thudStart + 0.09);
+        const thudEnv = ctx.createGain();
+        const thudEnd = this.scheduleChildEnvelope(thudEnv.gain, thudStart, 0.15, 0.004, 0.005, 0.08);
+        thud.connect(thudEnv);
+        thudEnv.connect(amb.swarmGain);
+        thud.start(thudStart);
+        thud.stop(thudEnd + 0.03);
+        nodes.push(thud, thudEnv);
+        sources.push(thud);
+
+        longest = end + 0.04 >= thudEnd + 0.03 ? src : thud;
+      }
+
+      this.registerBurst(nodes, sources, longest);
+    } catch {
+      this.abortBurst(nodes, sources);
+    }
+  }
+
+  /** Boss ambient siren swell: sawtooth 98→147→98 Hz through LP 520 Hz + inharmonic partial into bossGain. */
+  private scheduleBossSiren(ctx: AudioContext, amb: AmbienceGraph): void {
+    const nodes: AudioNode[] = [];
+    const sources: AudioScheduledSourceNode[] = [];
+    try {
+      const t = ctx.currentTime;
+      const peak = 0.22 + 0.06 * this.nextRandom(); // 0.22–0.28 → effective <= 0.045 at bossGain 0.16
+
+      const main = ctx.createOscillator();
+      main.type = 'sawtooth';
+      main.frequency.setValueAtTime(98, t);
+      main.frequency.exponentialRampToValueAtTime(147, t + 0.3);
+      main.frequency.exponentialRampToValueAtTime(98, t + 0.65);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 520;
+      filter.Q.value = 1.8;
+      const env = ctx.createGain();
+      const end = this.scheduleChildEnvelope(env.gain, t, peak, 0.15, 0.25, 0.5);
+      main.connect(filter);
+      filter.connect(env);
+      env.connect(amb.bossGain);
+      main.start(t);
+      main.stop(end + 0.04);
+      nodes.push(main, filter, env);
+      sources.push(main);
+
+      // Short inharmonic metallic partial (174.6 Hz or 246.9 Hz, 0.2 s, quiet).
+      const partialStart = t + 0.05;
+      const partial = ctx.createOscillator();
+      partial.type = 'triangle';
+      partial.frequency.value = this.nextRandom() < 0.5 ? 174.6 : 246.9;
+      const partialEnv = ctx.createGain();
+      const partialEnd = this.scheduleChildEnvelope(partialEnv.gain, partialStart, 0.07, 0.01, 0.04, 0.15);
+      partial.connect(partialEnv);
+      partialEnv.connect(amb.bossGain);
+      partial.start(partialStart);
+      partial.stop(partialEnd + 0.03);
+      nodes.push(partial, partialEnv);
+      sources.push(partial);
+
+      this.registerBurst(nodes, sources, main);
+    } catch {
+      this.abortBurst(nodes, sources);
+    }
+  }
+
+  /** Low-core muted alert pulse: 466 Hz triangle + 392 Hz sine beeps + low 233 Hz support into alarmGain. */
+  private scheduleAlertPulse(ctx: AudioContext, amb: AmbienceGraph): void {
+    const nodes: AudioNode[] = [];
+    const sources: AudioScheduledSourceNode[] = [];
+    try {
+      const t = ctx.currentTime;
+      const addNote = (
+        wave: OscillatorType,
+        freq: number,
+        start: number,
+        peak: number,
+        attack: number,
+        hold: number,
+        decay: number,
+      ): AudioScheduledSourceNode => {
+        const osc = ctx.createOscillator();
+        osc.type = wave;
+        osc.frequency.setValueAtTime(freq, start);
+        const env = ctx.createGain();
+        const end = this.scheduleChildEnvelope(env.gain, start, peak, attack, hold, decay);
+        osc.connect(env);
+        env.connect(amb.alarmGain);
+        osc.start(start);
+        osc.stop(end + 0.03);
+        nodes.push(osc, env);
+        sources.push(osc);
+        return osc;
+      };
+
+      // Two muted beeps in the same pitch family as the alarm toggle, plus low support.
+      addNote('triangle', ALARM_HIGH_HZ, t, 0.36, 0.006, 0.05, 0.13);
+      const second = addNote('sine', ALARM_LOW_HZ, t + 0.2, 0.34, 0.006, 0.05, 0.15);
+      addNote('sine', 233.08, t, 0.16, 0.01, 0.06, 0.18);
+      this.registerBurst(nodes, sources, second); // second beep ends last
+    } catch {
+      this.abortBurst(nodes, sources);
     }
   }
 

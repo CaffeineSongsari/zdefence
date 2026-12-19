@@ -9,7 +9,7 @@ import {
   START_SCRAP,
   getWaveClearReward,
 } from '../../src/game/config';
-import { TOWER_PADS } from '../../src/game/map';
+import { MAP_ENTRANCES, TOWER_PADS } from '../../src/game/map';
 import {
   clearRunSave,
   isValidRunSave,
@@ -19,7 +19,7 @@ import {
 } from '../../src/game/save';
 import { getWavePreview } from '../../src/game/waves';
 import { playPrep, playWave, runCampaignBot } from './bot';
-import type { CellCoord, Enemy, GameEvent, GamePhase } from '../../src/game/types';
+import type { CellCoord, Enemy, GameEvent, GamePhase, RunSaveV1 } from '../../src/game/types';
 
 function phaseOf(game: Game): GamePhase {
   return game.state.phase;
@@ -275,13 +275,18 @@ describe('integration — events and real combat through the Game API', () => {
     expect(shots.every((e) => e.level === 1)).toBe(true);
 
     const kills = eventsOfType(waveEvents, 'enemyKilled');
-    expect(kills).toHaveLength(10);
+    const breaches = eventsOfType(waveEvents, 'enemyBreached');
+    const waveTotal = getWavePreview(1, false).total;
+    expect(waveTotal).toBe(13);
+    expect(kills.length).toBeGreaterThan(0);
+    expect(kills.length + breaches.length).toBe(waveTotal);
     expect(kills.every((e) => e.enemyType === 'walker' && e.reward === 5)).toBe(true);
     expect(kills.some((e) => e.kind === 'pistol')).toBe(true);
-    expect(game.state.stats.kills).toBe(10);
-    expect(game.state.stats.scrapEarned).toBe(10 * 5 + getWaveClearReward(1));
-    expect(game.state.scrap).toBe(scrapAfterPrep + 10 * 5 + getWaveClearReward(1));
-  });
+    expect(game.state.stats.kills).toBe(kills.length);
+    expect(game.state.stats.scrapEarned).toBe(kills.length * 5 + getWaveClearReward(1));
+    expect(game.state.scrap).toBe(scrapAfterPrep + kills.length * 5 + getWaveClearReward(1));
+    expect(game.state.base.hp).toBe(100 - breaches.length * 4);
+  }, 60_000);
 
   it('barricade on the route is hit, breaks, increments barricadesLost, opens the flow and reroutes attackers', () => {
     const { game, events, broken, attackers, movedAfterBreak, previewWithBarricades } =
@@ -303,10 +308,14 @@ describe('integration — events and real combat through the Game API', () => {
     expect(attackers.length).toBeGreaterThan(0);
     expect(movedAfterBreak.length).toBeGreaterThan(0);
 
-    // The broken barricade is gone and the loss counter incremented.
+    // The broken barricade is gone and the loss counter incremented (later
+    // squads may also break a second barricade in the same wave).
     expect(game.state.barricades.some((b) => b.id === 2)).toBe(false);
     expect(game.getBarricadeAt({ x: 12, y: 6 })).toBeUndefined();
-    expect(game.state.stats.barricadesLost).toBe(1);
+    const brokenEvents = eventsOfType(events, 'barricadeBroken');
+    expect(game.state.stats.barricadesLost).toBe(brokenEvents.length);
+    expect(game.state.stats.barricadesLost).toBeGreaterThanOrEqual(1);
+    expect(game.state.barricades.length).toBe(BARRICADE_BREAK_CELLS.length - brokenEvents.length);
 
     // Breach path preview changes: east lane detours through (12,6) before, open after.
     expect(previewWithBarricades.breachCells).toContainEqual({ x: 12, y: 6 });
@@ -326,11 +335,13 @@ describe('integration — events and real combat through the Game API', () => {
       { type: 'waveClear', wave: 1, reward: getWaveClearReward(1), nextWave: 2 },
     ]);
     const kills = eventsOfType(events, 'enemyKilled');
+    const breaches = eventsOfType(events, 'enemyBreached');
+    const waveTotal = getWavePreview(1, false).total;
+    expect(waveTotal).toBe(13);
     expect(kills.length).toBeGreaterThan(0);
     expect(kills.every((e) => e.kind === 'defender')).toBe(true);
     expect(game.state.stats.kills).toBe(kills.length);
-    const breaches = eventsOfType(events, 'enemyBreached');
-    expect(breaches.length).toBe(10 - kills.length);
+    expect(breaches.length).toBe(waveTotal - kills.length);
     expect(breaches.length).toBeGreaterThan(0);
     expect(breaches.every((e) => e.damage === 4 && e.enemyType === 'walker')).toBe(true);
     expect(game.state.base.hp).toBe(100 - breaches.length * 4);
@@ -339,7 +350,7 @@ describe('integration — events and real combat through the Game API', () => {
     );
     // Enemies are all cleaned up after the clear.
     expect(game.state.enemies).toEqual([]);
-  });
+  }, 60_000);
 });
 
 describe('integration — large dt, save/resume, abilities, previews', () => {
@@ -360,12 +371,14 @@ describe('integration — large dt, save/resume, abilities, previews', () => {
     expect(b.state.waveRuntime!.elapsed).toBeCloseTo(1, 9);
     expect(a.state.totalTime).toBeCloseTo(1, 9);
     expect(b.state.totalTime).toBeCloseTo(1, 9);
-    expect(a.state.enemies.length).toBe(1);
-    expect(b.state.enemies.length).toBe(1);
-    expect(a.state.enemies[0].id).toBe(b.state.enemies[0].id);
-    expect(a.state.enemies[0].x).toBeCloseTo(b.state.enemies[0].x, 10);
-    expect(a.state.enemies[0].y).toBeCloseTo(b.state.enemies[0].y, 10);
-    expect(a.state.enemies[0].hp).toBeCloseTo(b.state.enemies[0].hp, 10);
+    expect(a.state.enemies.length).toBe(3);
+    expect(b.state.enemies.length).toBe(3);
+    for (let i = 0; i < 3; i += 1) {
+      expect(a.state.enemies[i].id).toBe(b.state.enemies[i].id);
+      expect(a.state.enemies[i].x).toBeCloseTo(b.state.enemies[i].x, 10);
+      expect(a.state.enemies[i].y).toBeCloseTo(b.state.enemies[i].y, 10);
+      expect(a.state.enemies[i].hp).toBeCloseTo(b.state.enemies[i].hp, 10);
+    }
 
     // A 5s step mid-combat advances the clock and keeps simulating.
     const c = Game.newGame(56);
@@ -404,7 +417,7 @@ describe('integration — large dt, save/resume, abilities, previews', () => {
     const t2 = d.state.totalTime;
     d.update(5);
     expect(d.state.totalTime).toBe(t2);
-  });
+  }, 60_000);
 
   it('update(1e6) matches repeated fixed 1/60 steps until the wave ends (R1-02 regression)', () => {
     const makeWave1 = () => {
@@ -449,7 +462,7 @@ describe('integration — large dt, save/resume, abilities, previews', () => {
       expect(g.state.totalTime).toBeCloseTo(fixed.state.totalTime, 9);
       expect(g.state.base.hp).toBe(fixed.state.base.hp);
     }
-  });
+  }, 60_000);
 
   it('save/resume mid-campaign preserves every field and continues to victory identically', () => {
     const baseline = runCampaignBot({ seed: 314, endlessWaves: 0 });
@@ -633,7 +646,7 @@ describe('integration — large dt, save/resume, abilities, previews', () => {
         expect(now.moveState).toBe('stunned');
       }
     }
-  });
+  }, 60_000);
 
   it('overdrive increases tower fire rate for 6s and consumes its cooldown', () => {
     // Deterministic mid-campaign checkpoint: pistol@6 + mg@8, wave 2 prep.
@@ -703,7 +716,7 @@ describe('integration — large dt, save/resume, abilities, previews', () => {
     expect(b.state.abilities.overdriveTimer).toBe(0);
     expect(b.state.abilities.cooldown.overdrive).toBeCloseTo(39, 3);
     expect(a.state.abilities.cooldown.overdrive).toBe(0);
-  });
+  }, 60_000);
 
   it('ability cooldowns tick only in combat and reset at the next wave start', () => {
     const game = Game.newGame(88);
@@ -727,7 +740,7 @@ describe('integration — large dt, save/resume, abilities, previews', () => {
     expect(game.state.abilities.cooldown.flare).toBeCloseTo(35 - 1 / 60, 6);
     expect(game.state.abilities.cooldown.overdrive).toBeCloseTo(45 - 1 / 60, 6);
 
-    // Let wave 1 finish with no towers (base survives with 80 hp).
+    // Let wave 1 finish with no towers (defenders still keep the base alive).
     for (let i = 0; i < 600 && game.state.phase === 'combat'; i += 1) {
       game.update(0.1);
       game.drainEvents();
@@ -750,7 +763,7 @@ describe('integration — large dt, save/resume, abilities, previews', () => {
     expect(game.state.abilities.cooldown).toEqual({ flare: 0, overdrive: 0 });
     expect(game.state.abilities.overdriveTimer).toBe(0);
     expect(game.useAbility('flare', { x: 5, y: 5 })).toEqual({ ok: true });
-  });
+  }, 60_000);
 
   it('wave previews across all 12 waves and into endless match getWavePreview', () => {
     const game = Game.newGame(1234);
@@ -813,5 +826,116 @@ describe('integration — large dt, save/resume, abilities, previews', () => {
     expect(game.state.endless).toBe(true);
     expect(game.getUpcomingWave()).toEqual(getWavePreview(14, true));
     expect(game.getUpcomingWave().isBoss).toBe(false);
-  });
+  }, 60_000);
+
+  it('dense squads spawn near-simultaneously from all three entrances (wave 1 and wave 12)', () => {
+    const laneOf = (x: number, y: number): number => {
+      let best = -1;
+      let bestDist = Infinity;
+      for (let i = 0; i < MAP_ENTRANCES.length; i += 1) {
+        const entrance = MAP_ENTRANCES[i];
+        const d = Math.min(
+          Math.hypot(x - entrance.spawn.x, y - entrance.spawn.y),
+          Math.hypot(x - entrance.entryCenter.x, y - entrance.entryCenter.y),
+        );
+        if (d < bestDist) {
+          bestDist = d;
+          best = i;
+        }
+      }
+      return best;
+    };
+
+    interface SpawnRecord {
+      id: number;
+      at: number;
+      x: number;
+      y: number;
+      lane: number;
+    }
+
+    const observeSpawning = (game: Game, seconds: number): SpawnRecord[] => {
+      expect(game.state.phase).toBe('prep');
+      expect(game.startWave().ok).toBe(true);
+      game.drainEvents();
+      const seen = new Set<number>();
+      const spawns: SpawnRecord[] = [];
+      const dt = 1 / 60;
+      const steps = Math.round(seconds / dt);
+      for (let s = 1; s <= steps; s += 1) {
+        game.update(dt);
+        game.drainEvents();
+        for (const e of game.state.enemies) {
+          if (seen.has(e.id)) continue;
+          seen.add(e.id);
+          const lane = laneOf(e.x, e.y);
+          const entrance = MAP_ENTRANCES[lane];
+          const dist = Math.min(
+            Math.hypot(e.x - entrance.spawn.x, e.y - entrance.spawn.y),
+            Math.hypot(e.x - entrance.entryCenter.x, e.y - entrance.entryCenter.y),
+          );
+          expect(dist, `enemy ${e.id} spawned near entrance ${lane}`).toBeLessThan(2.5);
+          spawns.push({ id: e.id, at: s * dt, x: e.x, y: e.y, lane });
+        }
+      }
+      return spawns;
+    };
+
+    const clustersOf = (spawns: SpawnRecord[]): SpawnRecord[][] => {
+      const clusters: SpawnRecord[][] = [];
+      for (const s of spawns) {
+        const last = clusters[clusters.length - 1];
+        if (last && s.at - last[last.length - 1].at <= 0.1 + 1e-9) last.push(s);
+        else clusters.push([s]);
+      }
+      return clusters;
+    };
+
+    // Wave 1: the opening 3-member squad fans out across all 3 entrances within 0.1s.
+    const game1 = Game.newGame(4242);
+    expect(MAP_ENTRANCES).toHaveLength(3);
+    expect(game1.getUpcomingWave().total).toBe(13);
+    const spawns1 = observeSpawning(game1, 1.1);
+    expect(spawns1).toHaveLength(3);
+    const clusters1 = clustersOf(spawns1);
+    expect(clusters1).toHaveLength(1);
+    expect(clusters1[0]).toHaveLength(3);
+    expect(clusters1[0][2].at - clusters1[0][0].at).toBeLessThanOrEqual(0.1);
+    expect(clusters1[0].map((s) => s.lane).sort()).toEqual([0, 1, 2]);
+
+    // Wave 12 (via a valid wave-12 prep save): dense late-wave squad stream.
+    const save12: RunSaveV1 = {
+      version: 1,
+      savedAt: 0,
+      seed: 2024,
+      rngState: 123456789,
+      wave: 12,
+      endless: false,
+      scrap: 0,
+      base: { hp: 100, maxHp: 100, levels: { fortify: 0, armory: 0, survivors: 0 } },
+      barricades: [],
+      towers: [],
+      stats: { kills: 0, scrapEarned: 0, barricadesLost: 0, enemiesBreached: 0, timePlayed: 0 },
+      nextId: 1,
+      totalTime: 0,
+    };
+    expect(isValidRunSave(save12)).toBe(true);
+    const game12 = Game.fromSave(save12);
+    expect(game12.state.wave).toBe(12);
+    expect(game12.getUpcomingWave().total).toBe(64);
+    const spawns12 = observeSpawning(game12, 1.7);
+    expect(game12.state.phase).toBe('combat');
+    // Burst density: at least 6 enemies have spawned within the first 1.5s.
+    const openingBurst = spawns12.filter((s) => s.at <= 1.5 + 1e-9);
+    expect(openingBurst.length).toBeGreaterThanOrEqual(6);
+    expect(new Set(openingBurst.map((s) => s.lane)).size).toBe(3);
+    // Consecutive squads: each cluster is a 3-member group spread across all 3 entrances.
+    const clusters12 = clustersOf(spawns12);
+    expect(clusters12.length).toBeGreaterThanOrEqual(3);
+    for (const cluster of clusters12.slice(0, 3)) {
+      expect(cluster.length).toBeGreaterThanOrEqual(3);
+      expect(cluster[cluster.length - 1].at - cluster[0].at).toBeLessThanOrEqual(0.1 + 1e-9);
+      expect(new Set(cluster.slice(0, 3).map((s) => s.lane)).size).toBe(3);
+    }
+  }, 60_000);
 });

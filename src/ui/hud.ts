@@ -1,8 +1,13 @@
 import '../styles.css';
+import './concept-base.css';
+import './concept-overlays.css';
+import './concept-hud.css';
 import type { GameEvent, GameState } from '../game/types';
 import { Dock } from './dock';
 import { Feedback, type ToastTone } from './feedback';
+import { createFeedFrame, createFeedFx } from './frame';
 import { Overlays } from './overlays';
+import { Telemetry } from './telemetry';
 import { TopBar } from './topbar';
 import type { UIAction, UiState } from './types';
 
@@ -24,9 +29,13 @@ export class Hud {
   private readonly dock: Dock;
   private readonly overlays: Overlays;
   private readonly feedback: Feedback;
+  private readonly telemetry: Telemetry;
+  private readonly feedFx: HTMLElement;
+  private readonly feedFrame: HTMLElement;
   private lastScreen: string | null = null;
   private lastPhase: string | null = null;
   private lastReduced: string | null = null;
+  private lastGrain: string | null = null;
   private destroyed = false;
 
   constructor(root: HTMLElement, callbacks: HudCallbacks) {
@@ -36,6 +45,9 @@ export class Hud {
     };
 
     this.feedback = new Feedback();
+    this.telemetry = new Telemetry();
+    this.feedFx = createFeedFx();
+    this.feedFrame = createFeedFrame();
     this.shell = document.createElement('div');
     this.shell.className = 'ui-shell';
 
@@ -51,8 +63,11 @@ export class Hud {
     this.hudLayer.append(this.topbar.el, this.dock.el);
 
     this.shell.append(
+      this.feedFx,
       this.overlays.el,
+      this.telemetry.el,
       this.hudLayer,
+      this.feedFrame,
       this.feedback.waveBanner,
       this.feedback.alertBanner,
       this.feedback.toastStack,
@@ -70,6 +85,7 @@ export class Hud {
       ? phase
       : 'prep';
     const reduced = Boolean(ui.settings?.reducedMotion) ? 'true' : 'false';
+    const grain = Boolean(ui.settings?.grain ?? true) ? 'true' : 'false';
 
     if (this.lastScreen !== screen) {
       this.shell.dataset.screen = screen;
@@ -89,10 +105,15 @@ export class Hud {
       this.shell.dataset.reducedMotion = reduced;
       this.lastReduced = reduced;
     }
+    if (this.lastGrain !== grain) {
+      this.shell.dataset.grain = grain;
+      this.lastGrain = grain;
+    }
 
     this.topbar.update(state, ui);
     this.dock.update(state, ui);
     this.overlays.update(state, ui);
+    this.telemetry.update(state, ui);
   }
 
   handleEvents(events: readonly GameEvent[]): void {
@@ -112,6 +133,7 @@ export class Hud {
     this.dock.destroy();
     this.overlays.destroy();
     this.feedback.destroy();
+    this.telemetry.destroy();
     this.shell.remove();
     if (this.root.childElementCount === 0) this.root.replaceChildren();
   }

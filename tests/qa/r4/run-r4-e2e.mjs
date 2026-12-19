@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 /**
- * R4 independent real-browser E2E (CDP, zero npm deps) — round 2 (FB-05..10).
+ * R4 independent real-browser E2E (CDP, zero npm deps) — concept redesign round.
  *
  * Verifies:
  *  - production dist/ served under /zdefence/: no __afterheatApp/__afterheatDebug
- *    for plain URL, ?e2e=0, ?e2e, ?e2e=true, ?e2e=1
+ *    for plain URL, ?e2e=0, ?e2e, ?e2e=true, ?e2e=1; concept feed title UI
  *  - explicit E2E-mode bundle (`vite build --mode e2e` into a temp dir): debug API
- *    exists only for exact ?e2e=1, never __afterheatApp, snapshots are detached
+ *    exists only for exact ?e2e=1, never __afterheatApp, snapshots (state/ui/overlay) detached
  *  - DEV server: same exact ?e2e=1 gate, no __afterheatApp
- *  - full gameplay journey + pause/modal input freeze (FB-07) + unlock retry (FB-09)
- * Screenshots are written to %TEMP%/afterheat-r4 (or --out).
+ *  - concept title attract feed (overlay.attractMode, showcase canvas + reticle,
+ *    DOM telemetry hidden, feed layers), title→play→title reset + save/preview separation
+ *  - full gameplay journey: natural wave 1 clear (13 enemies), mid-combat reload
+ *    rollback, new-game confirm/cancel/confirm, pause/settings/title/continue,
+ *    defeat/restart, wave 12 victory -> endless wave 13, keyboard Tab/Enter focus,
+ *    640/800/1024/1280/1920 layouts, pause/modal input freeze (FB-07), unlock retry (FB-09)
+ * Screenshots (1280x720 / 1920x1080 title, prep, combat) go to %TEMP%/afterheat-r4 (or --out).
  *
  * Usage:
  *   npm.cmd run build
@@ -327,13 +332,19 @@ async function canvasStats(p) {
     const w = c.width;
     const h = c.height;
     const data = ctx.getImageData(0, 0, w, h).data;
-    const stepX = Math.max(1, Math.floor(w / 160));
-    const stepY = Math.max(1, Math.floor(h / 90));
+    const stepX = Math.max(1, Math.floor(w / 240));
+    const stepY = Math.max(1, Math.floor(h / 135));
     const colors = new Set();
+    const gridSum = new Array(16 * 9).fill(0);
+    const gridN = new Array(16 * 9).fill(0);
     let n = 0;
     let opaque = 0;
     let sum = 0;
     let sumSq = 0;
+    let bright120 = 0;
+    let bright170 = 0;
+    let red = 0;
+    let hash = 0;
     for (let y = 0; y < h; y += stepY) {
       for (let x = 0; x < w; x += stepX) {
         const i = (y * w + x) * 4;
@@ -343,7 +354,15 @@ async function canvasStats(p) {
         if (a > 250) opaque += 1;
         sum += lum;
         sumSq += lum * lum;
+        if (lum > 120) bright120 += 1;
+        if (lum > 170) bright170 += 1;
+        if (r > 150 && r > g * 1.5 && r > b * 1.4) red += 1;
         colors.add(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+        const gx = Math.min(15, Math.floor((x * 16) / w));
+        const gy = Math.min(8, Math.floor((y * 9) / h));
+        gridSum[gy * 16 + gx] += lum;
+        gridN[gy * 16 + gx] += 1;
+        hash = (Math.imul(hash, 31) + (((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4))) >>> 0;
       }
     }
     const mean = sum / n;
@@ -352,10 +371,178 @@ async function canvasStats(p) {
       dpr: window.devicePixelRatio || 1,
       innerWidth: window.innerWidth, innerHeight: window.innerHeight,
       alphaRatio: +(opaque / n).toFixed(4),
+      mean: +mean.toFixed(2),
       variance: +(sumSq / n - mean * mean).toFixed(2),
       distinct: colors.size,
+      bright120: +(bright120 / n).toFixed(4),
+      bright170: +(bright170 / n).toFixed(4),
+      red: +(red / n).toFixed(4),
+      hash,
+      grid: gridSum.map((v, i) => +(v / Math.max(1, gridN[i])).toFixed(1)),
     };
   });
+}
+
+function gridDiff(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length === 0 || a.length !== b.length) return Infinity;
+  let sum = 0;
+  for (let i = 0; i < a.length; i += 1) sum += Math.abs(a[i] - b[i]);
+  return sum / a.length;
+}
+
+function isShowcaseCanvasRich(stats) {
+  return (
+    !!stats &&
+    stats.alphaRatio > 0.98 &&
+    stats.variance > 500 &&
+    stats.distinct > 150 &&
+    stats.bright120 > 0.04 &&
+    stats.bright170 > 0.004
+  );
+}
+
+const OVERLAY_EXPR = `(() => {
+  const d = window.__afterheatDebug;
+  if (!d || typeof d.getOverlay !== 'function') return { error: 'getOverlay unavailable' };
+  const o = d.getOverlay();
+  if (!o) return { error: 'getOverlay returned null' };
+  return {
+    attractMode: o.attractMode === true,
+    attractRaw: o.attractMode === undefined ? '__undefined__' : o.attractMode,
+    activeTool: o.activeTool === undefined ? '__undefined__' : o.activeTool,
+    activeAbility: o.activeAbility === undefined ? '__undefined__' : o.activeAbility,
+    hoverCell: o.hoverCell === undefined ? '__undefined__' : o.hoverCell,
+    pointerWorld: o.pointerWorld === undefined ? '__undefined__' : o.pointerWorld,
+    selected: o.selected === undefined ? '__undefined__' : o.selected,
+    validCellsCount: Array.isArray(o.validCells) ? o.validCells.length : -1,
+    pathPreviewNull: o.pathPreview === null,
+    pathPreviewRoutes: o.pathPreview && Array.isArray(o.pathPreview.routes) ? o.pathPreview.routes.length : -1,
+    showPathPreview: o.showPathPreview === true,
+    effects: o.effects || null,
+  };
+})()`;
+const overlaySnapshot = (p) => p.evaluate(OVERLAY_EXPR);
+
+function isAttractOverlayEmpty(o) {
+  return (
+    !!o && !o.error &&
+    o.attractMode === true &&
+    o.activeTool === null &&
+    o.activeAbility === null &&
+    o.hoverCell === null &&
+    o.pointerWorld === null &&
+    o.selected === null &&
+    o.validCellsCount === 0 &&
+    o.pathPreviewNull === true &&
+    o.showPathPreview === false
+  );
+}
+
+function isPrepOverlayNoTool(o) {
+  return (
+    !!o && !o.error &&
+    o.attractMode === false &&
+    o.activeTool === null &&
+    o.activeAbility === null &&
+    o.selected === null &&
+    o.validCellsCount === 0 &&
+    o.pathPreviewNull === false &&
+    o.showPathPreview === true &&
+    o.pathPreviewRoutes > 0
+  );
+}
+
+const DECO_EXPR = `(() => {
+  const info = (sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return { exists: false };
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    const focusables = el.querySelectorAll('button,a,input,select,textarea,[tabindex]:not([tabindex="-1"])').length;
+    return {
+      exists: true,
+      hidden: el.hidden === true,
+      display: cs.display,
+      visibility: cs.visibility,
+      opacity: cs.opacity,
+      ariaHidden: el.getAttribute('aria-hidden'),
+      pointerEvents: cs.pointerEvents,
+      allPointerNone: [el, ...el.querySelectorAll('*')].every((n) => getComputedStyle(n).pointerEvents === 'none'),
+      focusables,
+      tabIndex: el.tabIndex,
+      rect: { x: +r.left.toFixed(1), y: +r.top.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1) },
+      visible: !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.01 && r.width > 0.5 && r.height > 0.5,
+    };
+  };
+  const root = document.querySelector('#ui-root .telemetry') || document.querySelector('.telemetry');
+  const text = (id) => { const el = root && root.querySelector('#' + id); return el ? (el.textContent || '').trim() : null; };
+  return {
+    screen: document.querySelector('.ui-shell')?.dataset.screen ?? null,
+    telemetry: {
+      ...info('.telemetry'),
+      values: {
+        nav: text('tm-nav'), pt: text('tm-pt'), fov: text('tm-fov'), rng: text('tm-rng'),
+        time: text('tm-time'), temp: text('tm-temp'), cam: text('tm-cam'), navPct: text('tm-navpct'),
+        spd: text('tm-spd'), alt: text('tm-alt'), dest: text('tm-dest'), ctrl: text('tm-ctrl'),
+        stab: text('tm-stab'), lat: text('tm-lat'), lon: text('tm-lon'), dp: text('tm-dp'),
+      },
+    },
+    feedFrame: info('.feed-frame'),
+    feedFx: info('.feed-fx'),
+    hitTopBar: (() => { const el = document.elementFromPoint(window.innerWidth / 2, 7); return el ? (el.id || el.tagName) : null; })(),
+    hitCorner: (() => { const el = document.elementFromPoint(20, 20); return el ? (el.id || el.tagName) : null; })(),
+  };
+})()`;
+const decoInfo = (p) => p.evaluate(DECO_EXPR);
+
+const FRAME_AUDIT_EXPR = `(() => {
+  const corners = [...document.querySelectorAll('.feed-frame__corner')].map((el) => {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return {
+      cls: typeof el.className === 'string' ? el.className : '',
+      x: +r.left.toFixed(1), y: +r.top.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1),
+      opacity: +parseFloat(cs.opacity || '0').toFixed(2), pe: cs.pointerEvents,
+      visible: cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '0') > 0.01 && r.width > 0.5 && r.height > 0.5,
+    };
+  });
+  const buttons = [...document.querySelectorAll('button')].filter((el) => {
+    const cs = getComputedStyle(el);
+    const r = el.getBoundingClientRect();
+    return !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '0') > 0.01 && r.width > 0.5 && r.height > 0.5;
+  }).map((el) => {
+    const r = el.getBoundingClientRect();
+    return { id: el.id || '', cls: typeof el.className === 'string' ? el.className.slice(0, 40) : '', x: r.left, y: r.top, w: r.width, h: r.height };
+  });
+  const overlaps = [];
+  for (const c of corners) {
+    for (const b of buttons) {
+      if (c.visible && c.x < b.x + b.w - 0.5 && c.x + c.w > b.x + 0.5 && c.y < b.y + b.h - 0.5 && c.y + c.h > b.y + 0.5) {
+        overlaps.push({ corner: c.cls, button: b.id || b.cls });
+      }
+    }
+  }
+  return { count: corners.length, corners, overlaps, iw: innerWidth, ih: innerHeight, buttonsChecked: buttons.length };
+})()`;
+const frameAudit = (p) => p.evaluate(FRAME_AUDIT_EXPR);
+
+function frameAuditOk(a, expectedH) {
+  if (!a || a.count !== 4 || !Array.isArray(a.corners)) return false;
+  return a.corners.every((c) => {
+    const top = c.cls.includes('--tl') || c.cls.includes('--tr');
+    return c.visible && c.pe === 'none' && c.w >= 19.5 && c.w <= 20.5 && c.h >= 11.5 && c.h <= 12.5 &&
+      c.x >= -0.5 && c.x + c.w <= a.iw + 0.5 &&
+      (top ? c.y >= -0.5 && c.y + c.h <= 14.5 : c.y >= expectedH - 14.5 && c.y + c.h <= expectedH + 0.5);
+  }) && a.overlaps.length === 0;
+}
+
+async function waitForTelemetryValues(p, predicateExpr) {
+  await p.waitFor(`(() => {
+    const root = document.querySelector('#ui-root .telemetry') || document.querySelector('.telemetry');
+    if (!root) return false;
+    const v = (id) => root.querySelector('#' + id)?.textContent.trim() ?? '';
+    return (${predicateExpr})({ nav: v('tm-nav'), pt: v('tm-pt'), lat: v('tm-lat'), ctrl: v('tm-ctrl'), rng: v('tm-rng'), time: v('tm-time'), spd: v('tm-spd'), cam: v('tm-cam') });
+  })()`, 3000, 'telemetry values update');
 }
 
 async function overflow(p) {
@@ -491,6 +678,24 @@ async function runScenario(page, cdp, net, env, outDir) {
     check(`${label}: production app still boots (title/new/canvas)`, g.titleVisible && g.newVisible && g.canvasOk, g);
     if (search === '') {
       prodPlainScript = g.scriptSrc;
+      const prodTitleUi = await page.evaluate(`(() => {
+        const tel = document.querySelector('.telemetry');
+        const heading = document.querySelector('#title-heading');
+        return {
+          feedFrame: !!document.querySelector('.feed-frame'),
+          feedFx: !!document.querySelector('.feed-fx'),
+          telemetryExists: !!tel,
+          telemetryDisplay: tel ? getComputedStyle(tel).display : null,
+          heading: heading ? heading.textContent.trim() : '',
+          newLabel: document.querySelector('#btn-title-new')?.textContent.trim() || '',
+        };
+      })()`);
+      check(
+        'production plain title renders concept feed layers + heading (DOM telemetry CSS-hidden on title)',
+        prodTitleUi.feedFrame && prodTitleUi.feedFx && prodTitleUi.telemetryExists && prodTitleUi.telemetryDisplay === 'none' &&
+          /AFTERHEAT/.test(prodTitleUi.heading) && prodTitleUi.newLabel.length > 0,
+        prodTitleUi,
+      );
       await page.screenshot('r4-00-prod-title-1280x720', 1280, 720);
     }
   }
@@ -596,10 +801,113 @@ async function runScenario(page, cdp, net, env, outDir) {
   const newDom = await page.dom('#btn-title-new');
   check('fresh profile: title visible, continue hidden, new visible', s.screen === 'title' && titleDom.visible && !contDom.visible && contDom.hidden && newDom.visible, { screen: s.screen, cont: contDom.visible, new: newDom.visible });
   check('fresh profile: no save, default meta/settings', s.save === null && s.rawSave === null && s.ui.hasSave === false && s.ui.meta.bestWave === 0 && s.ui.meta.clears === 0 && s.ui.meta.totalKills === 0 && s.ui.meta.tutorialSeen === false && sameSettings(s.ui.settings, { volume: 0.7, muted: false, grain: true, shake: true, reducedMotion: false }), { meta: s.ui.meta, settings: s.ui.settings });
+  const titleLayout = await page.evaluate(`(() => {
+    const rect = (el) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      return {
+        x: +r.left.toFixed(1), y: +r.top.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1),
+        visible: !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '0') > 0.01 && r.width > 0.5 && r.height > 0.5,
+      };
+    };
+    const inner = document.querySelector('.title-screen__inner');
+    const deco = document.querySelector('.title-screen__deco');
+    return {
+      inner: rect(inner), heading: rect(document.querySelector('#title-heading')),
+      desc: rect(document.querySelector('.title-screen__desc')), menu: rect(document.querySelector('.title-menu')),
+      meta: rect(document.querySelector('.title-meta')),
+      decoExists: !!deco, decoAria: deco ? deco.getAttribute('aria-hidden') : null,
+      decoMarks: deco ? deco.querySelectorAll('.title-screen__deco-mark').length : -1,
+      iw: innerWidth, ih: innerHeight,
+      overflow: document.documentElement.scrollWidth > innerWidth + 1 || document.documentElement.scrollHeight > innerHeight + 1,
+    };
+  })()`);
+  check(
+    'title latest UI: compact <=320px column fits 1280x720 with concise desc/menu/meta visible; 3 decorative aria-hidden deco marks',
+    titleLayout.inner && titleLayout.inner.visible && titleLayout.inner.w <= 322 && titleLayout.inner.h <= 720 &&
+      titleLayout.inner.x >= -0.5 && titleLayout.inner.y >= -0.5 && titleLayout.inner.y + titleLayout.inner.h <= 720.5 &&
+      titleLayout.heading && titleLayout.heading.visible && titleLayout.desc && titleLayout.desc.visible && titleLayout.desc.h > 10 &&
+      titleLayout.menu && titleLayout.menu.visible && titleLayout.meta && titleLayout.meta.visible &&
+      titleLayout.decoExists && titleLayout.decoAria === 'true' && titleLayout.decoMarks === 3 && titleLayout.overflow === false,
+    titleLayout,
+  );
+  const ovTitle = await overlaySnapshot(page);
+  check('title getOverlay(): attractMode true and all gameplay overlay fields empty', isAttractOverlayEmpty(ovTitle), ovTitle);
+  const ovIso = await page.evaluate(`(() => {
+    const d = window.__afterheatDebug;
+    const a = d.getOverlay();
+    const b = d.getOverlay();
+    a.attractMode = false;
+    a.validCells.push({ x: 0, y: 0 });
+    a.showPathPreview = true;
+    a.pathPreview = { routes: [] };
+    const c = d.getOverlay();
+    return {
+      sameRef: a === b,
+      attract: c.attractMode,
+      validCells: Array.isArray(c.validCells) ? c.validCells.length : -1,
+      show: c.showPathPreview,
+      pathIsNull: c.pathPreview === null,
+    };
+  })()`);
+  check('getOverlay() returns detached snapshot (mutating copy never touches renderer overlay)', !ovIso.sameRef && ovIso.attract === true && ovIso.validCells === 0 && ovIso.show === false && ovIso.pathIsNull === true, ovIso);
   const cs1 = await canvasStats(page);
   const expW1 = Math.round(cs1.cssWidth * Math.min(cs1.dpr, 2));
   const expH1 = Math.round(cs1.cssHeight * Math.min(cs1.dpr, 2));
   check('1280x720 canvas backing store + non-blank title battlefield', cs1.cssWidth === 1280 && cs1.cssHeight === 720 && cs1.width === expW1 && cs1.height === expH1 && cs1.alphaRatio > 0.98 && cs1.variance > 25 && cs1.distinct > 20, cs1);
+  check('title canvas renders rich pod-feed showcase + reticle (variance>500, distinct>150, bright coverage)', isShowcaseCanvasRich(cs1), { alphaRatio: cs1.alphaRatio, variance: cs1.variance, distinct: cs1.distinct, bright120: cs1.bright120, bright170: cs1.bright170, mean: cs1.mean, red: cs1.red });
+  await delay(280);
+  const cs1b = await canvasStats(page);
+  const titleAnimDiff = gridDiff(cs1.grid, cs1b.grid);
+  check('title showcase canvas animates over ~280ms (showcase actors/grain)', cs1.hash !== cs1b.hash || titleAnimDiff > 0.25, { hashA: cs1.hash, hashB: cs1b.hash, gridDiff: +titleAnimDiff.toFixed(3) });
+  const decoTitle = await decoInfo(page);
+  check(
+    'title concept feed: DOM .telemetry CSS-hidden (data-screen title); .feed-frame/.feed-fx decorative aria-hidden pointer-events:none full-viewport focusables 0',
+    decoTitle.screen === 'title' &&
+      decoTitle.telemetry.exists === true && decoTitle.telemetry.display === 'none' && decoTitle.telemetry.visible === false &&
+      decoTitle.telemetry.ariaHidden === 'true' && decoTitle.telemetry.allPointerNone === true && decoTitle.telemetry.focusables === 0 &&
+      decoTitle.feedFrame.exists === true && decoTitle.feedFrame.ariaHidden === 'true' && decoTitle.feedFrame.allPointerNone === true && decoTitle.feedFrame.focusables === 0 && decoTitle.feedFrame.rect.w >= 1279 && decoTitle.feedFrame.rect.h >= 719 &&
+      decoTitle.feedFx.exists === true && decoTitle.feedFx.ariaHidden === 'true' && decoTitle.feedFx.allPointerNone === true && decoTitle.feedFx.focusables === 0 &&
+      decoTitle.hitTopBar === 'game-canvas',
+    {
+      screen: decoTitle.screen,
+      telemetry: { exists: decoTitle.telemetry.exists, display: decoTitle.telemetry.display, ariaHidden: decoTitle.telemetry.ariaHidden, allPointerNone: decoTitle.telemetry.allPointerNone, focusables: decoTitle.telemetry.focusables },
+      feedFrame: { exists: decoTitle.feedFrame.exists, ariaHidden: decoTitle.feedFrame.ariaHidden, allPointerNone: decoTitle.feedFrame.allPointerNone, focusables: decoTitle.feedFrame.focusables, rect: decoTitle.feedFrame.rect },
+      feedFx: { exists: decoTitle.feedFx.exists, ariaHidden: decoTitle.feedFx.ariaHidden, allPointerNone: decoTitle.feedFx.allPointerNone, focusables: decoTitle.feedFx.focusables },
+      hitTopBar: decoTitle.hitTopBar,
+    },
+  );
+  const frameTitle = await frameAudit(page);
+  check(
+    'title latest UI: 4 feed-frame corner brackets (20x12) stay inside 14px letterbox bars and overlap no visible button',
+    frameAuditOk(frameTitle, 720),
+    frameTitle,
+  );
+  await page.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()");
+  const tabStops = [];
+  for (let i = 0; i < 3; i += 1) {
+    await page.pressKeyFocused('Tab', 'Tab', 9, 0);
+    tabStops.push(await page.evaluate(`(() => { const el = document.activeElement; return el ? { id: el.id || '', tag: el.tagName, inDeco: !!(el.closest && el.closest('.telemetry,.feed-frame,.feed-fx')) } : null; })()`));
+  }
+  const tabIds = tabStops.map((t) => t?.id);
+  check(
+    'title keyboard: Tab reaches exactly new/settings/help buttons (never decorative telemetry/feed layers)',
+    tabStops.length === 3 && new Set(tabIds).size === 3 &&
+      ['btn-title-new', 'btn-title-settings', 'btn-title-help'].every((id) => tabIds.includes(id)) &&
+      tabStops.every((t) => t && t.tag === 'BUTTON' && !t.inDeco),
+    tabStops,
+  );
+  await page.evaluate("document.querySelector('#btn-title-settings').focus()");
+  await page.pressKeyFocused('Enter', 'Enter', 13);
+  await page.waitFor("window.__afterheatDebug.getUi().modal === 'settings'", 2500, 'Enter activates focused title settings button');
+  check('title keyboard: focused #btn-title-settings opens settings via native Enter', (await page.evaluate('window.__afterheatDebug.getUi().modal')) === 'settings' && (await page.dom('#modal-settings')).visible);
+  await page.pressKey('Escape', 'Escape', 27);
+  await page.waitFor("window.__afterheatDebug.getUi().modal === null", 2500, 'Escape closes title settings opened via keyboard');
+  await page.evaluate("document.activeElement && document.activeElement.blur && document.activeElement.blur()");
+  await page.nextFrames(2);
+  s = await snap(page);
+  check('keyboard title settings round-trip: still title, no run save created', s.screen === 'title' && s.save === null && s.rawSave === null && s.ui.hasSave === false, { screen: s.screen, hasSave: s.ui.hasSave });
   check('no page overflow at 1280x720 title', (await overflow(page)).ok, await overflow(page));
   await page.screenshot('r4-01-title-1280x720', 1280, 720);
 
@@ -612,6 +920,20 @@ async function runScenario(page, cdp, net, env, outDir) {
   await page.nextFrames(2);
   s = await snap(page);
   check('new game: prep wave 1, scrap 220, tutorial visible, autosave wave 1 created', s.state.phase === 'prep' && s.state.wave === 1 && s.state.scrap === 220 && s.ui.tutorialVisible === true && !!s.lsSave && s.lsSave.wave === 1 && s.lsSave.scrap === 220, { wave: s.state.wave, scrap: s.state.scrap, save: s.lsSave && { wave: s.lsSave.wave, scrap: s.lsSave.scrap } });
+  const ovPrepNew = await overlaySnapshot(page);
+  const titlePrepDom = await page.dom('#title-screen');
+  check('new game transition: overlay attractMode false + prep path preview on; title DOM hidden', isPrepOverlayNoTool(ovPrepNew) && titlePrepDom.hidden === true && !titlePrepDom.visible, { overlay: ovPrepNew, title: { hidden: titlePrepDom.hidden, visible: titlePrepDom.visible } });
+  await waitForTelemetryValues(page, "v => v.nav === 'HOLD' && /^WG-0?1/.test(v.pt) && v.ctrl === 'PREP' && /^\\[RNG .+\\]$/.test(v.rng) && /^\\d{2}:\\d{2}:\\d{2}$/.test(v.time)");
+  const decoPrepNew = await decoInfo(page);
+  check(
+    'new game: DOM telemetry visible with live prep values (HOLD / WG-01 / PREP / RNG / time), still decorative/non-focusable',
+    decoPrepNew.screen === 'playing' && decoPrepNew.telemetry.exists === true && decoPrepNew.telemetry.hidden === false && decoPrepNew.telemetry.display !== 'none' && decoPrepNew.telemetry.visible === true &&
+      decoPrepNew.telemetry.ariaHidden === 'true' && decoPrepNew.telemetry.allPointerNone === true && decoPrepNew.telemetry.focusables === 0 &&
+      decoPrepNew.telemetry.values.nav === 'HOLD' && /^WG-0?1/.test(decoPrepNew.telemetry.values.pt || '') && decoPrepNew.telemetry.values.ctrl === 'PREP' && /^\[RNG .+\]$/.test(decoPrepNew.telemetry.values.rng || ''),
+    { screen: decoPrepNew.screen, display: decoPrepNew.telemetry.display, hidden: decoPrepNew.telemetry.hidden, ariaHidden: decoPrepNew.telemetry.ariaHidden, values: decoPrepNew.telemetry.values },
+  );
+  const waveTotalPrep1 = await page.dom('#wave-total');
+  check('prep wave 1 preview shows 13 enemies (#wave-total contains 13)', /13/.test(waveTotalPrep1.text), waveTotalPrep1);
   await page.clickSelector('#tutorial-panel [data-action="dismiss-tutorial"]');
   await page.waitFor('window.__afterheatDebug.getUi().tutorialVisible === false', 2500, 'tutorial dismissed');
   await page.nextFrames(2);
@@ -740,6 +1062,16 @@ async function runScenario(page, cdp, net, env, outDir) {
   await page.pressKey('Enter', 'Enter', 13);
   await page.waitFor("(() => { const st = window.__afterheatDebug.getState(); return st.phase === 'combat' && st.wave === 1 && !!st.waveRuntime; })()", 3000, 'Enter starts wave 1 combat');
   await page.nextFrames(2);
+  const w1rt = await page.evaluate(`(() => {
+    const st = window.__afterheatDebug.getState();
+    return {
+      phase: st.phase, wave: st.wave,
+      isBoss: st.waveRuntime ? st.waveRuntime.isBoss : null,
+      total: st.waveRuntime ? st.waveRuntime.total : null,
+      entries: st.waveRuntime && Array.isArray(st.waveRuntime.entries) ? st.waveRuntime.entries.length : null,
+    };
+  })()`);
+  check('wave 1 combat runtime schedules exactly 13 enemies (non-boss, total === entries === 13)', w1rt.phase === 'combat' && w1rt.wave === 1 && w1rt.isBoss === false && w1rt.total === 13 && w1rt.entries === 13, w1rt);
   await page.pressKey('f', 'KeyF', 70);
   await page.waitFor("window.__afterheatDebug.getUi().speed === 2 && document.querySelector('#speed-label').textContent.trim() === '2x'", 2000, 'F sets 2x speed');
   check('wave 1 combat started at 2x via real keys', true);
@@ -752,6 +1084,7 @@ async function runScenario(page, cdp, net, env, outDir) {
     return { phase: st.phase, wave: st.wave, kills: st.stats.kills, breached: st.stats.enemiesBreached, enemies: st.enemies.length, elapsed: +(st.waveRuntime?.elapsed ?? 0).toFixed(2) };
   });
   check('mid-combat state is genuinely combat with sim progress', midCombat.phase === 'combat' && midCombat.wave === 1 && (midCombat.kills > 0 || midCombat.breached > 0), midCombat);
+  await page.screenshot('r4-12-combat-1280x720', 1280, 720);
 
   const t0 = Date.now();
   await page.waitFor("(() => { const d = window.__afterheatDebug; const st = d.getState(); return d.getScreen() === 'playing' && st.phase === 'prep' && st.wave === 2; })()", 120000, 'natural wave 1 clear -> prep wave 2');
@@ -837,6 +1170,56 @@ async function runScenario(page, cdp, net, env, outDir) {
   await page.nextFrames(2);
   s = await snap(page);
   check('title return: save retained unchanged, continue visible, modal/HUD hidden', s.screen === 'title' && (await page.evaluate("localStorage.getItem('zdefence.save.v1')")) === beforeQuitRaw && s.ui.hasSave === true && (await page.dom('#btn-title-continue')).visible && (await page.dom('#hud-layer')).hidden === true && s.ui.modal === null, { hasSave: s.ui.hasSave, wave: s.lsSave?.wave });
+  await page.nextFrames(4);
+  await delay(180);
+  const sTitleRet = await snap(page);
+  const ovTitleRet = await overlaySnapshot(page);
+  const titleRetDom = await page.dom('#title-screen');
+  check(
+    'title return (play→title): overlay attractMode true + gameplay fields empty, title visible; preview state fresh (wave1 prep, 220, 0 defenses) while save keeps wave2 prep run',
+    isAttractOverlayEmpty(ovTitleRet) && titleRetDom.visible === true && sTitleRet.screen === 'title' && sTitleRet.ui.screen === 'title' &&
+      sTitleRet.state.phase === 'prep' && sTitleRet.state.wave === 1 && sTitleRet.state.scrap === 220 && sTitleRet.state.endless === false &&
+      sTitleRet.state.barricades.length === 0 && sTitleRet.state.towers.length === 0 && sTitleRet.state.enemies.length === 0 && sTitleRet.state.waveRuntime === null &&
+      sTitleRet.ui.hasSave === true && sameSave(sTitleRet.lsSave, wave2PrepSave) && sTitleRet.lsSave.wave === 2 && sTitleRet.lsSave.barricades.length === 1 && sTitleRet.lsSave.towers.length === 2,
+    { overlay: ovTitleRet, preview: { phase: sTitleRet.state.phase, wave: sTitleRet.state.wave, scrap: sTitleRet.state.scrap, b: sTitleRet.state.barricades.length, t: sTitleRet.state.towers.length }, save: sTitleRet.lsSave && { wave: sTitleRet.lsSave.wave, scrap: sTitleRet.lsSave.scrap, b: sTitleRet.lsSave.barricades.length, t: sTitleRet.lsSave.towers.length } },
+  );
+  const decoTitleRet = await decoInfo(page);
+  check(
+    'title return: DOM telemetry hidden again (data-screen title); feed frame/fx present decorative, pointer-events:none, no focusables',
+    decoTitleRet.screen === 'title' && decoTitleRet.telemetry.exists === true && decoTitleRet.telemetry.display === 'none' && decoTitleRet.telemetry.visible === false &&
+      decoTitleRet.telemetry.allPointerNone === true && decoTitleRet.telemetry.focusables === 0 &&
+      decoTitleRet.feedFrame.exists === true && decoTitleRet.feedFrame.allPointerNone === true && decoTitleRet.feedFrame.focusables === 0 &&
+      decoTitleRet.feedFx.exists === true && decoTitleRet.feedFx.allPointerNone === true && decoTitleRet.feedFx.focusables === 0,
+    { screen: decoTitleRet.screen, telemetry: { display: decoTitleRet.telemetry.display, visible: decoTitleRet.telemetry.visible }, feedFrame: decoTitleRet.feedFrame.exists, feedFx: decoTitleRet.feedFx.exists },
+  );
+  const csTitleRet = await canvasStats(page);
+  await delay(260);
+  const csTitleRetB = await canvasStats(page);
+  const retAnimDiff = gridDiff(csTitleRet.grid, csTitleRetB.grid);
+  check(
+    'title return resets to rich animated showcase feed (characters/FX/retarget lock reset from prep run; no stale gameplay HUD/canvas)',
+    isShowcaseCanvasRich(csTitleRet) && (csTitleRet.hash !== csTitleRetB.hash || retAnimDiff > 0.25) && (await page.dom('#hud-layer')).hidden === true,
+    { variance: csTitleRet.variance, distinct: csTitleRet.distinct, bright170: csTitleRet.bright170, red: csTitleRet.red, hashA: csTitleRet.hash, hashB: csTitleRetB.hash, gridDiff: +retAnimDiff.toFixed(3) },
+  );
+  const previewIso = await page.evaluate(`(() => {
+    const d = window.__afterheatDebug;
+    const raw = localStorage.getItem('zdefence.save.v1');
+    const a = d.getState();
+    a.scrap = 1; a.wave = 99; a.barricades.length = 0; a.towers.length = 0; a.enemies.push({ id: 1, type: 'walker' });
+    const b = d.getState();
+    const rawAfter = localStorage.getItem('zdefence.save.v1');
+    const saved = rawAfter ? JSON.parse(rawAfter) : null;
+    return {
+      scrap: b.scrap, wave: b.wave, barricades: b.barricades.length, towers: b.towers.length, enemies: b.enemies.length,
+      rawSame: rawAfter === raw, savedWave: saved ? saved.wave : null, savedBarricades: saved ? saved.barricades.length : null,
+    };
+  })()`);
+  check(
+    'title preview state is isolated from run save (mutating preview keeps fresh wave1/220/0 defenses and stored wave2 prep save unchanged)',
+    previewIso.scrap === 220 && previewIso.wave === 1 && previewIso.barricades === 0 && previewIso.towers === 0 && previewIso.enemies === 0 &&
+      previewIso.rawSame === true && previewIso.savedWave === 2 && previewIso.savedBarricades === 1,
+    previewIso,
+  );
   const saveBeforeNew = await page.evaluate("localStorage.getItem('zdefence.save.v1')");
   await page.clickSelector('#btn-title-new');
   await page.waitFor("window.__afterheatDebug.getUi().modal === 'confirmNew'", 2500, 'new game with save asks confirmNew');
@@ -1075,9 +1458,24 @@ async function runScenario(page, cdp, net, env, outDir) {
   const setW12 = await page.evaluate('window.__afterheatDebug.setPrepWave(12)');
   check('debug setPrepWave(12) accepted in prep', setW12 === true);
   await page.waitFor("window.__afterheatDebug.getState().wave === 12 && window.__afterheatDebug.getState().phase === 'prep'", 2500, 'prep wave 12');
+  await page.setViewport(1920, 1080);
+  await page.nextFrames(2);
   await page.pressKey('Enter', 'Enter', 13);
   await page.waitFor("(() => { const st = window.__afterheatDebug.getState(); return st.phase === 'combat' && st.wave === 12 && !!st.waveRuntime && st.waveRuntime.isBoss === true; })()", 3000, 'wave 12 boss combat');
   await page.waitFor('window.__afterheatDebug.getState().enemies.length > 0', 8000, 'wave 12 enemies');
+  await page.nextFrames(2);
+  const csW12 = await canvasStats(page);
+  const expW12 = Math.round(csW12.cssWidth * Math.min(csW12.dpr, 2));
+  const expH12 = Math.round(csW12.cssHeight * Math.min(csW12.dpr, 2));
+  check(
+    '1920x1080 wave 12 boss combat: canvas backing matches, non-blank, no page overflow',
+    csW12.cssWidth === 1920 && csW12.cssHeight === 1080 && csW12.width === expW12 && csW12.height === expH12 &&
+      csW12.alphaRatio > 0.98 && csW12.variance > 25 && csW12.distinct > 20 && (await overflow(page)).ok,
+    { cssWidth: csW12.cssWidth, cssHeight: csW12.cssHeight, variance: csW12.variance, distinct: csW12.distinct, alphaRatio: csW12.alphaRatio, overflow: await overflow(page) },
+  );
+  await page.screenshot('r4-13-combat-1920x1080', 1920, 1080);
+  await page.setViewport(1280, 720);
+  await page.nextFrames(2);
   const skip = await page.evaluate('window.__afterheatDebug.skipCombatWave()');
   check('debug skipCombatWave accepted (wave 12 boss expedited)', skip === true);
   await page.waitFor("window.__afterheatDebug.getState().phase === 'victory'", 5000, 'phase victory');
@@ -1121,11 +1519,12 @@ async function runScenario(page, cdp, net, env, outDir) {
   check('1920x1080 prep wave 13 endless: no page overflow, prep dock visible', (await overflow(page)).ok && (await page.dom('#prep-dock')).visible && (await page.dom('#hud-wave')).text === '13', { overflow: await overflow(page) });
   await page.screenshot('r4-07-prep-endless-1920x1080', 1920, 1080);
 
-  /* 8b. Responsive layout with base panel + toast at 640/800/1280/1920 (FB-24/27 regression) */
-  section('8b. Layouts 640x480 / 800x600 / 1280x720 / 1920x1080 with base panel + toast');
+  /* 8b. Responsive layout with base panel + toast at 640/800/1024/1280/1920 (FB-24/27 regression) */
+  section('8b. Layouts 640x480 / 800x600 / 1024x768 / 1280x720 / 1920x1080 with base panel + toast');
   for (const [w, h, tag, shotName] of [
     [640, 480, '640x480', 'r4-08-base-toast-640x480'],
     [800, 600, '800x600', 'r4-09-base-toast-800x600'],
+    [1024, 768, '1024x768', 'r4-14-base-toast-1024x768'],
     [1280, 720, '1280x720', 'r4-10-base-toast-1280x720'],
     [1920, 1080, '1920x1080', 'r4-11-base-toast-1920x1080'],
   ]) {
@@ -1170,14 +1569,103 @@ async function runScenario(page, cdp, net, env, outDir) {
         buyBtnsOk: buyBtns.length === 4 && buyBtns.every((b) => inViewport(b) && b.height >= 36 && b.width >= 20),
       };
     });
+    const frame0 = await frameAudit(page);
     check(
-      `${tag}: base panel + toast in viewport, no overflow, no toast/panel/topbar overlap, 4 action buttons >=36px`,
+      `${tag}: base panel + toast in viewport, no overflow, no toast/panel/topbar overlap, 4 action buttons >=36px; feed-frame corners inside bars/overlap 0`,
       layout.iw === w && layout.ih === h && layout.panelMode === 'base' && layout.overflow && layout.panelInViewport && layout.toastInViewport &&
-        !layout.toastPanelOverlap && !layout.toastTopbarOverlap && !layout.panelTopbarOverlap && layout.buyBtnsOk,
-      layout,
+        !layout.toastPanelOverlap && !layout.toastTopbarOverlap && !layout.panelTopbarOverlap && layout.buyBtnsOk && frameAuditOk(frame0, h),
+      { ...layout, feedFrame: frame0 },
     );
     await page.screenshot(shotName, w, h);
   }
+
+  /* 8c. Latest responsive UI: 1024x768 telemetry blocks + frame corners (FB-28/29/32/34) */
+  section('8c. Latest UI at 1024x768: telemetry 901-1200 behavior + lifted ticker + frame corner safety');
+  await page.setViewport(1024, 768);
+  await page.nextFrames(2);
+  const openAt1024 = await page.evaluate('window.__afterheatDebug.getUi().basePanelOpen');
+  if (openAt1024) {
+    await page.pressKey('Escape', 'Escape', 27);
+    await page.waitFor('window.__afterheatDebug.getUi().basePanelOpen === false', 2500, 'base panel closed at 1024x768');
+  }
+  await page.waitFor('window.__afterheatDebug.getUi().modal === null', 1500, 'no modal at 1024x768');
+  await page.nextFrames(2);
+  await delay(120);
+  const telemetry1024 = await page.evaluate(`(() => {
+    const block = (cls) => {
+      const el = document.querySelector('.telemetry__block--' + cls);
+      if (!el) return { exists: false };
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return {
+        exists: true, display: cs.display, visibility: cs.visibility, opacity: +parseFloat(cs.opacity || '0').toFixed(2),
+        x: +r.left.toFixed(1), y: +r.top.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1),
+        right: +r.right.toFixed(1), bottom: +r.bottom.toFixed(1),
+        visible: !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '0') > 0.01 && r.width > 0.5 && r.height > 0.5,
+      };
+    };
+    const rect = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return {
+        x: +r.left.toFixed(1), y: +r.top.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1),
+        right: +r.right.toFixed(1), bottom: +r.bottom.toFixed(1),
+        visible: !el.hidden && cs.display !== 'none' && cs.visibility !== 'hidden' && parseFloat(cs.opacity || '0') > 0.01 && r.width > 0.5 && r.height > 0.5,
+      };
+    };
+    const overlap = (a, b) => !!(a && b && a.visible && b.visible && a.x < b.right - 1 && a.right > b.x + 1 && a.y < b.bottom - 1 && a.bottom > b.y + 1);
+    const tl = block('tl'), tr = block('tr'), lm = block('lm'), rm = block('rm'), bl = block('bl'), br = block('br');
+    const hint = rect('#hint-strip'), dock = rect('#prep-dock'), topbar = rect('#topbar');
+    const telemetry = document.querySelector('.telemetry');
+    const tcs = telemetry ? getComputedStyle(telemetry) : null;
+    const within = (r) => !!(r && r.visible && r.x >= -0.5 && r.y >= -0.5 && r.right <= 1024.5 && r.bottom <= 768.5);
+    return {
+      iw: innerWidth, ih: innerHeight,
+      telemetryVisible: !!telemetry && !telemetry.hidden && !!tcs && tcs.display !== 'none' && tcs.visibility !== 'hidden' && parseFloat(tcs.opacity || '0') > 0.01,
+      pointerNone: !!tcs && tcs.pointerEvents === 'none',
+      tl, tr, lm, rm, bl, br, hint, dock, topbar,
+      blWithinViewport: within(bl), tlWithinViewport: within(tl), trWithinViewport: within(tr),
+      blOverlapsHint: overlap(bl, hint), blOverlapsDock: overlap(bl, dock), blOverlapsTopbar: overlap(bl, topbar),
+      overflow: document.documentElement.scrollWidth <= innerWidth + 1 && document.documentElement.scrollHeight <= innerHeight + 1,
+      basePanelOpen: window.__afterheatDebug.getUi().basePanelOpen,
+      screen: window.__afterheatDebug.getUi().screen,
+      fields: {
+        nav: document.querySelector('#tm-nav')?.textContent.trim() || '',
+        pt: document.querySelector('#tm-pt')?.textContent.trim() || '',
+        ctrl: document.querySelector('#tm-ctrl')?.textContent.trim() || '',
+        dp: document.querySelector('#tm-dp')?.textContent.trim() || '',
+      },
+    };
+  })()`);
+  check(
+    '1024x768 latest UI: DOM telemetry visible, --lm/--rm hidden, --bl lifted inside viewport clear of hint strip/dock/topbar; no overflow',
+    telemetry1024.iw === 1024 && telemetry1024.ih === 768 && telemetry1024.screen === 'playing' && telemetry1024.basePanelOpen === false &&
+      telemetry1024.telemetryVisible === true && telemetry1024.pointerNone === true && telemetry1024.overflow === true &&
+      telemetry1024.lm.exists && telemetry1024.lm.display === 'none' && telemetry1024.lm.visible === false &&
+      telemetry1024.rm.exists && telemetry1024.rm.display === 'none' && telemetry1024.rm.visible === false &&
+      telemetry1024.bl && telemetry1024.bl.visible === true && telemetry1024.blWithinViewport === true &&
+      telemetry1024.tlWithinViewport === true && telemetry1024.trWithinViewport === true &&
+      telemetry1024.hint && telemetry1024.hint.visible === true &&
+      telemetry1024.blOverlapsHint === false && telemetry1024.blOverlapsDock === false && telemetry1024.blOverlapsTopbar === false,
+    {
+      iw: telemetry1024.iw, ih: telemetry1024.ih, screen: telemetry1024.screen, basePanelOpen: telemetry1024.basePanelOpen,
+      telemetryVisible: telemetry1024.telemetryVisible, pointerNone: telemetry1024.pointerNone, overflow: telemetry1024.overflow,
+      lm: telemetry1024.lm, rm: telemetry1024.rm, bl: telemetry1024.bl, tl: telemetry1024.tl, tr: telemetry1024.tr,
+      hint: telemetry1024.hint, dock: telemetry1024.dock, topbar: telemetry1024.topbar,
+      blWithinViewport: telemetry1024.blWithinViewport, tlWithinViewport: telemetry1024.tlWithinViewport, trWithinViewport: telemetry1024.trWithinViewport,
+      blOverlapsHint: telemetry1024.blOverlapsHint, blOverlapsDock: telemetry1024.blOverlapsDock, blOverlapsTopbar: telemetry1024.blOverlapsTopbar,
+      fields: telemetry1024.fields,
+    },
+  );
+  const frame1024 = await frameAudit(page);
+  check(
+    '1024x768 feed-frame corner brackets stay inside 14px letterbox bars and overlap no visible button',
+    frameAuditOk(frame1024, 768),
+    frame1024,
+  );
+  await page.screenshot('r4-15-prep-telemetry-1024x768', 1024, 768);
 
   /* 9. FB-06 detached snapshots + FB-09 unlock retry */
   section('9. FB-06 detached snapshots (live) + FB-09 unlock retry after injected failure');
@@ -1285,6 +1773,10 @@ async function runScenario(page, cdp, net, env, outDir) {
     'r4-09-base-toast-800x600.png',
     'r4-10-base-toast-1280x720.png',
     'r4-11-base-toast-1920x1080.png',
+    'r4-12-combat-1280x720.png',
+    'r4-13-combat-1920x1080.png',
+    'r4-14-base-toast-1024x768.png',
+    'r4-15-prep-telemetry-1024x768.png',
   ];
   const byName = new Map(shots.map((x) => [x.name, x]));
   for (const name of wantedShots) {

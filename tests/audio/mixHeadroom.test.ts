@@ -17,7 +17,12 @@
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { AudioEngine, DEFAULT_VOLUME, THROTTLE_WINDOWS } from '../../src/audio/audio';
-import { COMPRESSOR_POLICY } from '../../src/audio/core';
+import {
+  AMBIENCE_LAYER_NAMES,
+  COMPRESSOR_POLICY,
+  type AmbienceLayerName,
+  type AudioCore,
+} from '../../src/audio/core';
 import {
   buildDefenderPlan,
   buildExplosionPlan,
@@ -304,5 +309,84 @@ describe('worst-case simultaneous stack', () => {
     const grDefault = compressorGainReductionDb(defaultPeak, COMPRESSOR_POLICY);
     expect(-grDefault).toBeLessThanOrEqual(4.5);
     expect(compressorStaticPeak(defaultPeak, COMPRESSOR_POLICY)).toBeLessThan(1.0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* 5. Feed soundscape ambience budget (concept redesign)               */
+/* ------------------------------------------------------------------ */
+
+describe('pod-feed soundscape ambience stays inside the headroom budget', () => {
+  /** Read the current target of each of the 12 ambience layer gains from the live fake graph. */
+  function readLayerTargets(): Record<AmbienceLayerName, number> {
+    const ctx = lastFakeContext();
+    if (!ctx) throw new Error('fake context missing');
+    const compressor = findInput(ctx.destination, (n) => n.kind === 'compressor');
+    const master = compressor?.inputs.find((n) => n.kind === 'gain');
+    const ambience = master?.inputs.find(
+      (n) => n.kind === 'gain' && n.inputs.filter((x) => x.kind === 'gain').length === AMBIENCE_LAYER_NAMES.length,
+    );
+    if (!ambience) throw new Error('ambience bus with layer gains not found');
+    const layers = ambience.inputs as FakeGainNode[];
+    const out = {} as Record<AmbienceLayerName, number>;
+    AMBIENCE_LAYER_NAMES.forEach((name, index) => {
+      const param = layers[index].gain;
+      out[name] = param.lastTarget ?? param.value;
+    });
+    return out;
+  }
+
+  const SENSOR_BED: readonly AmbienceLayerName[] = ['buzz', 'static', 'motor', 'swarm'];
+  /** Peak child amplitude of a sensor sweep ping at sweepGain target 1.0 (core.ts: main blip 0.05). */
+  const SWEEP_PING_PEAK = 0.05;
+
+  it('keeps new sensor/swarm layers quiet under healthy and critical boss combat, below threshold with a worst explosion', async () => {
+    const explosionDefaultPeak =
+      worstRawPeak((v) => buildExplosionPlan('grenade', 4, v, NEAR)) * DEFAULT_MASTER;
+
+    const scenarios: ReadonlyArray<{ name: string; coreRatio: number; maxBed: number }> = [
+      { name: 'boss combat healthy core', coreRatio: 1, maxBed: 0.18 },
+      { name: 'boss combat critical core', coreRatio: 0.05, maxBed: 0.24 },
+    ];
+
+    for (const scenario of scenarios) {
+      installFakeAudio();
+      const engine = new AudioEngine();
+      await engine.unlock();
+      const ctx = lastFakeContext();
+      expect(ctx, scenario.name).toBeTruthy();
+      // 24 × 0.25 s = 6 s: enough for swarm density (max ramp 0.18/s) to settle.
+      for (let i = 0; i < 24; i++) engine.update('combat', scenario.coreRatio, true, 0.25);
+      const targets = readLayerTargets();
+
+      // New layers stay tiny relative to the SFX buses.
+      const bedSum = SENSOR_BED.reduce((sum, name) => sum + targets[name], 0);
+      expect(targets.buzz, `${scenario.name} buzz`).toBeLessThanOrEqual(0.04);
+      expect(targets.static, `${scenario.name} static`).toBeLessThanOrEqual(0.05);
+      expect(targets.motor, `${scenario.name} motor`).toBeLessThanOrEqual(0.04);
+      expect(targets.swarm, `${scenario.name} swarm`).toBeLessThanOrEqual(0.078);
+      expect(targets.sweep, `${scenario.name} sweep`).toBe(1.0);
+      expect(bedSum, `${scenario.name} bed sum`).toBeLessThanOrEqual(scenario.maxBed);
+      // Old mix targets are untouched by the soundscape addition.
+      expect(targets.drone).toBeCloseTo(0.28, 2);
+      expect(targets.wind).toBeCloseTo(0.16, 2);
+      expect(targets.boss).toBeCloseTo(0.16, 2);
+
+      // Conservative bound: every new layer at full child amplitude + one sweep ping peak.
+      const newAmbienceRawBound = bedSum + SWEEP_PING_PEAK * targets.sweep;
+      const combinedPeak = explosionDefaultPeak + newAmbienceRawBound * DEFAULT_MASTER;
+      expect(combinedPeak, `${scenario.name} explosion + feed bed`).toBeLessThanOrEqual(
+        THRESHOLD_LINEAR * 0.85,
+      );
+      expect(compressorGainReductionDb(combinedPeak, COMPRESSOR_POLICY)).toBe(0);
+
+      // The swarm layer gain is literally swarmLevel × SWARM_LAYER_MAX (0.075).
+      const core = (engine as unknown as { core: AudioCore }).core;
+      expect(core.swarmLevel()).toBeGreaterThanOrEqual(0.3);
+      expect(targets.swarm).toBeLessThanOrEqual(core.swarmLevel() * 0.075 + 0.0015);
+
+      engine.dispose();
+      uninstallFakeAudio();
+    }
   });
 });

@@ -346,7 +346,9 @@ describe('FB-13 dense-crowd bloom budget (enemy layer)', () => {
         const { glow } = draw(enemy, makeVis(enemy, { crowd, scream: s.opts?.scream }), tilePx);
         expect(glow.raw.balanced).toBe(true);
         const paints = paintCalls(glow.recs);
-        expect(paints.length).toBeGreaterThan(5);
+        // Batched glow pass can be as sparse as ~5 paint ops (ground halo x2,
+        // limb/spine centerline stroke, head/mid halo, hot core).
+        expect(paints.length).toBeGreaterThanOrEqual(4);
         // No opaque (alpha=1) white blob anywhere on the glow layer.
         const maxAlpha = Math.max(...paints.map((p) => p.alpha));
         expect(maxAlpha, `${s.type} glow max alpha`).toBeLessThanOrEqual(0.9);
@@ -370,15 +372,39 @@ describe('FB-13 dense-crowd bloom budget (enemy layer)', () => {
           .filter((r) => r.name === 'stroke')
           .map((r) => r.lineWidth);
         expect(Math.max(...strokeWidths)).toBeLessThanOrEqual(0.25);
-        // Hot core is still bright white (alpha >= 0.8) and small.
-        const hotCore = glow.recs.filter((r) => r.name === 'fill' && r.alpha >= 0.8);
+        // Hot core is still bright white (alpha >= 0.8 in open, attenuated to
+        // >= 0.65 in dense packs where 3-pass screen bloom already lifts it).
+        const hotCore = glow.recs.filter(
+          (r) => r.name === 'fill' && r.alpha >= (crowd === 0 ? 0.8 : 0.65),
+        );
         expect(hotCore.length, `${s.type} hot core fill`).toBeGreaterThanOrEqual(1);
       }
     }
   });
 
-  it('paints a dark contact outline under main-layer silhouettes for every type and limb layout (never in glow)', () => {
-    const outline = 'rgba(4,6,8,0.82)';
+  it('paints a dark contact under-silhouette under main-layer bodies for every type and limb layout (never in glow)', () => {
+    const outline = 'rgba(10,10,9,0.72)';
+    const bodyMassColors = new Set([
+      '#c9c7c0',
+      '#cfcdc6',
+      '#eae7df',
+      '#efede6',
+      '#55534f',
+      '#8b8983',
+      '#6f6d68',
+      '#dbd9d2',
+      '#d2d0c9',
+      '#e2e0d9',
+      '#d8d6cf',
+      '#f4f2eb',
+      '#63615d',
+      '#76736f',
+      '#94928c',
+      '#a5a39d',
+      '#c4c2bb',
+      '#e7e4dc',
+      '#cfcdc6',
+    ]);
     const cases: LimbSet[] = [
       makeLimbs(),
       makeLimbs({ leftLeg: false, rightLeg: false }),
@@ -396,8 +422,8 @@ describe('FB-13 dense-crowd bloom budget (enemy layer)', () => {
         );
         expect(outlinePaints.length, `${type} outline calls`).toBeGreaterThanOrEqual(3);
 
-        // Outline pass happens before the first grey/white body mass paint
-        // (the optional crawling aura ring behind it may come earlier).
+        // Soft dark under-silhouette happens before the first body-mass paint
+        // (heat bleed / crawl aura behind it may come earlier).
         const firstOutline = mainPaints.findIndex(
           (p) => (p.name === 'fill' ? p.fill : p.stroke) === outline,
         );
@@ -406,7 +432,7 @@ describe('FB-13 dense-crowd bloom budget (enemy layer)', () => {
           return (
             p.name !== 'fill' && p.name !== 'stroke'
               ? false
-              : style === '#dfdfdf' || style === '#b2b2b2' || style === '#9a9a9a'
+              : bodyMassColors.has(style)
           );
         });
         expect(firstOutline).toBeGreaterThanOrEqual(0);

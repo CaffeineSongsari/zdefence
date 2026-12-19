@@ -1,0 +1,435 @@
+﻿{
+    "generatedAt":  "2026-12-19T11:40:49",
+    "checks":  [
+                   {
+                       "name":  "character contact sheet (new organic rig, actorScale 1.3)",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "drawEnemy/drawDefender preserve ctx state (null/non-null glow, NaN)",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "structures sheet rendered",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "death pose regression sheet",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "crowd69 scene rendered by real GameRenderer",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "crawl scene rendered",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "title: debug overlay.attractMode=true, title visible, hud hidden",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "title: DOM .telemetry hidden (canvas telemetry owns title)",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "title: showcase has 38 actors (\u003e=30 required)",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "1024x768 title: no overflow, new game button visible",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "prep: attractMode=false, DOM .telemetry visible \u0026 pointer-events:none",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "prep: DOM telemetry values derive from state",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "combat: DOM telemetry reflects live combat state",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "1920x1080 backing store",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "DPR2 backing store clamped 2560x1440",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "settings modal toggled grain=false \u0026 reducedMotion=true",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "reducedMotion/grain flags reach shell \u0026 overlay",
+                       "ok":  true
+                   },
+                   {
+                       "name":  "zero console errors / exceptions during concept verification run",
+                       "ok":  true
+                   }
+               ],
+    "bench":  [
+                  {
+                      "label":  "1280x720 dpr1 grain=on 80",
+                      "avgMs":  8.59,
+                      "p50Ms":  8.5,
+                      "p95Ms":  10.1
+                  },
+                  {
+                      "label":  "1280x720 dpr1 grain=off 80",
+                      "avgMs":  8.82,
+                      "p50Ms":  8.3,
+                      "p95Ms":  11.2
+                  },
+                  {
+                      "label":  "1280x720 dpr1 grain=on 0",
+                      "avgMs":  8.28,
+                      "p50Ms":  8,
+                      "p95Ms":  10.3
+                  },
+                  {
+                      "label":  "1920x1080 dpr1 grain=on 80",
+                      "avgMs":  8.25,
+                      "p50Ms":  8,
+                      "p95Ms":  10.4
+                  },
+                  {
+                      "label":  "1280x720 dpr2 grain=on 80",
+                      "avgMs":  8.27,
+                      "p50Ms":  8,
+                      "p95Ms":  10.2
+                  }
+              ],
+    "rafBench":  [
+                     {
+                         "label":  "raf80 1280 dpr1 grain=on",
+                         "rafAvgMs":  16.67,
+                         "rafP95Ms":  16.8,
+                         "over25":  0,
+                         "renderAvgMs":  8.77,
+                         "renderP95Ms":  11.7
+                     },
+                     {
+                         "label":  "raf80 1280 dpr1 grain=off",
+                         "rafAvgMs":  16.67,
+                         "rafP95Ms":  16.8,
+                         "over25":  0,
+                         "renderAvgMs":  8.61,
+                         "renderP95Ms":  12
+                     },
+                     {
+                         "label":  "raf80 1280 dpr1 reducedMotion",
+                         "rafAvgMs":  16.67,
+                         "rafP95Ms":  16.8,
+                         "over25":  0,
+                         "renderAvgMs":  9.73,
+                         "renderP95Ms":  13.4
+                     },
+                     {
+                         "label":  "raf80 1920 dpr1 grain=on",
+                         "rafAvgMs":  16.99,
+                         "rafP95Ms":  16.8,
+                         "over25":  2,
+                         "renderAvgMs":  13.83,
+                         "renderP95Ms":  20.6
+                     },
+                     {
+                         "label":  "raf80 1280 dpr2 grain=on",
+                         "rafAvgMs":  18.02,
+                         "rafP95Ms":  33.2,
+                         "over25":  13,
+                         "renderAvgMs":  15.67,
+                         "renderP95Ms":  22.1
+                     }
+                 ],
+    "raf":  {
+                "title":  {
+                              "frames":  209,
+                              "avgMs":  16.67,
+                              "p50Ms":  16.7,
+                              "p95Ms":  16.8,
+                              "maxMs":  16.9,
+                              "over25":  0
+                          },
+                "combatW1":  {
+                                 "frames":  149,
+                                 "avgMs":  16.67,
+                                 "p50Ms":  16.7,
+                                 "p95Ms":  16.8,
+                                 "maxMs":  17,
+                                 "over25":  0
+                             },
+                "combatW12":  {
+                                  "frames":  179,
+                                  "avgMs":  16.67,
+                                  "p50Ms":  16.7,
+                                  "p95Ms":  16.9,
+                                  "maxMs":  17.8,
+                                  "over25":  0
+                              }
+            },
+    "states":  {
+                   "wave1":  {
+                                 "wave":  1,
+                                 "enemies":  13,
+                                 "phase":  "combat",
+                                 "baseHp":  100,
+                                 "total":  13
+                             },
+                   "wave8":  {
+                                 "wave":  8,
+                                 "enemies":  27,
+                                 "phase":  "combat",
+                                 "baseHp":  100,
+                                 "total":  54
+                             },
+                   "wave12a":  {
+                                   "wave":  12,
+                                   "enemies":  28,
+                                   "phase":  "combat",
+                                   "baseHp":  100,
+                                   "total":  64,
+                                   "bosses":  [
+
+                                              ]
+                               },
+                   "wave12b":  {
+                                   "wave":  12,
+                                   "enemies":  58,
+                                   "phase":  "combat",
+                                   "baseHp":  81,
+                                   "bosses":  [
+                                                  [
+                                                      1,
+                                                      6500,
+                                                      2.7,
+                                                      1.5
+                                                  ]
+                                              ]
+                               }
+               },
+    "showcase":  {
+                     "count":  38,
+                     "actors":  38,
+                     "types":  {
+                                   "walker":  16,
+                                   "runner":  9,
+                                   "brute":  6,
+                                   "screamer":  5,
+                                   "colossus":  2
+                               },
+                     "inView":  32,
+                     "edgeClipped":  6,
+                     "coveredByText":  0,
+                     "visibleClear":  32,
+                     "cards":  0,
+                     "W":  1280,
+                     "H":  720,
+                     "title1280":  {
+                                       "count":  38,
+                                       "actors":  38,
+                                       "types":  {
+                                                     "walker":  16,
+                                                     "runner":  9,
+                                                     "brute":  6,
+                                                     "screamer":  5,
+                                                     "colossus":  2
+                                                 },
+                                       "inView":  32,
+                                       "edgeClipped":  6,
+                                       "coveredByText":  8,
+                                       "visibleClear":  24,
+                                       "cards":  11,
+                                       "W":  1280,
+                                       "H":  720
+                                   },
+                     "title1920":  {
+                                       "count":  38,
+                                       "actors":  38,
+                                       "types":  {
+                                                     "walker":  16,
+                                                     "runner":  9,
+                                                     "brute":  6,
+                                                     "screamer":  5,
+                                                     "colossus":  2
+                                                 },
+                                       "inView":  32,
+                                       "edgeClipped":  6,
+                                       "coveredByText":  7,
+                                       "visibleClear":  25,
+                                       "cards":  11,
+                                       "W":  1920,
+                                       "H":  1080
+                                   }
+                 },
+    "contract":  {
+                     "ok":  true,
+                     "preserved":  [
+                                       true,
+                                       true
+                                   ]
+                 },
+    "telemetry":  {
+                      "titleDomDisplay":  "none",
+                      "prepText":  "NAV HOLD PT WG-01 FOV 56.0° [RNG --.-] TIME 11:29:36 IR 18.0°C CAM 02 // STBY NAV [100] METRICS SPD 1.0X ALT 220 DEST 0T CTRL PREP STAB 100% DRONE POD LAT WG-01C LON 0/0 DP 100/100",
+                      "combatText":  "NAV TRACK PT WG-01 FOV 58.0° [RNG 7.3] TIME 11:29:49 IR 21.3°C CAM 02 // LIVE NAV [100] METRICS SPD 1.0X ALT 220 DEST 13T CTRL CMBT STAB 100% DRONE POD LAT WG-01C LON 0/13 DP 100/100",
+                      "reducedShell":  {
+                                           "dataScreen":  "playing",
+                                           "dataPhase":  "combat",
+                                           "dataGrain":  "false",
+                                           "dataReduced":  "true"
+                                       }
+                  },
+    "rects":  {
+                  "topbar":  {
+                                 "hidden":  false,
+                                 "display":  "flex",
+                                 "visibility":  "visible",
+                                 "opacity":  1,
+                                 "pe":  "none",
+                                 "rect":  [
+                                              0,
+                                              0,
+                                              1280,
+                                              64
+                                          ]
+                             },
+                  "dock":  {
+                               "hidden":  false,
+                               "display":  "block",
+                               "visibility":  "visible",
+                               "opacity":  1,
+                               "pe":  "none",
+                               "rect":  [
+                                            0,
+                                            614,
+                                            1280,
+                                            106
+                                        ]
+                           },
+                  "blocks":  [
+                                 {
+                                     "cls":  "telemetry__block--tl",
+                                     "rect":  [
+                                                  24,
+                                                  65,
+                                                  177,
+                                                  10
+                                              ]
+                                 },
+                                 {
+                                     "cls":  "telemetry__block--lm",
+                                     "rect":  [
+                                                  26,
+                                                  425,
+                                                  108,
+                                                  36
+                                              ]
+                                 },
+                                 {
+                                     "cls":  "telemetry__block--tr",
+                                     "rect":  [
+                                                  1009,
+                                                  65,
+                                                  247,
+                                                  10
+                                              ]
+                                 },
+                                 {
+                                     "cls":  "telemetry__block--rm",
+                                     "rect":  [
+                                                  1166,
+                                                  425,
+                                                  88,
+                                                  109
+                                              ]
+                                 },
+                                 {
+                                     "cls":  "telemetry__block--bl",
+                                     "rect":  [
+                                                  24,
+                                                  602,
+                                                  303,
+                                                  9
+                                              ]
+                                 },
+                                 {
+                                     "cls":  "telemetry__block--br",
+                                     "rect":  [
+                                                  1028,
+                                                  602,
+                                                  228,
+                                                  9
+                                              ]
+                                 }
+                             ],
+                  "feedTop":  {
+                                  "hidden":  false,
+                                  "display":  "block",
+                                  "visibility":  "visible",
+                                  "opacity":  1,
+                                  "pe":  "none",
+                                  "rect":  [
+                                               0,
+                                               0,
+                                               1280,
+                                               14
+                                           ]
+                              },
+                  "feedBottom":  {
+                                     "hidden":  false,
+                                     "display":  "block",
+                                     "visibility":  "visible",
+                                     "opacity":  1,
+                                     "pe":  "none",
+                                     "rect":  [
+                                                  0,
+                                                  706,
+                                                  1280,
+                                                  14
+                                              ]
+                                 },
+                  "overflow":  {
+                                   "sw":  1280,
+                                   "sh":  720,
+                                   "iw":  1280,
+                                   "ih":  720
+                               }
+              },
+    "consoleErrors":  0,
+    "shots":  [
+                  "n01-character-contact-1440.png",
+                  "n02-character-scale-1280.png",
+                  "n03-structures-sheet-1600.png",
+                  "n04-death-convulse-1280.png",
+                  "n05-crowd69-1280.png",
+                  "n06-crawl-1280.png",
+                  "n07-title-1280x720.png",
+                  "n08-title-1920x1080.png",
+                  "n09-title-1024x768.png",
+                  "n10-prep-tutorial-1280x720.png",
+                  "n11-prep-1280x720.png",
+                  "n12-prep-sensor-markers-1280x720.png",
+                  "n13-prep-basepanel-1280x720.png",
+                  "n14-prep-1920x1080.png",
+                  "n15-wave1-start-1280x720.png",
+                  "n16-wave1-mid-1280x720.png",
+                  "n17-flare-targeting-1280x720.png",
+                  "n18-wave8-1280x720.png",
+                  "n19-wave12-early-1280x720.png",
+                  "n20-wave12-mid-1280x720.png",
+                  "n21-wave12-1920x1080.png",
+                  "n22-wave12-dpr2-1280.png",
+                  "n23-settings-reduced-grainoff-state-1280.png",
+                  "n24-title-grainoff-reduced-1280.png",
+                  "n25-title-grainoff-reduced-later-1280.png",
+                  "n26-title-normal-pair-a-1280.png",
+                  "n27-title-normal-pair-b-1280.png"
+              ]
+}

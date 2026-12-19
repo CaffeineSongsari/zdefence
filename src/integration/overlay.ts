@@ -19,6 +19,8 @@ export interface OverlaySource {
 
 export interface OverlayInput {
   interactive: boolean;
+  /** Title/attract backdrop (CONCEPT-REDESIGN §4): showcase horde + reticle, no game overlays. */
+  attractMode?: boolean;
   activeTool: ToolId | null;
   activeAbility: AbilityId | null;
   hoverCell: CellCoord | null;
@@ -70,8 +72,11 @@ export class OverlayModel {
   build(input: OverlayInput): RenderOverlay {
     const source = this.getSource();
     const state = source.state;
-    const prep = input.interactive && state.phase === 'prep';
-    const combat = input.interactive && state.phase === 'combat';
+    /* Attract/title feed: renderer draws the showcase swarm + reticle; all gameplay overlays stay empty. */
+    const attract = input.attractMode === true;
+    const gameplay = input.interactive && !attract;
+    const prep = gameplay && state.phase === 'prep';
+    const combat = gameplay && state.phase === 'combat';
 
     let validCells: CellCoord[] = EMPTY_VALID_CELLS;
     if (prep && input.activeTool !== null) {
@@ -104,9 +109,10 @@ export class OverlayModel {
       }
     }
 
-    const pointerWorld: Vec2 | null = input.pointerWorld
-      ? { x: input.pointerWorld.x, y: input.pointerWorld.y }
-      : null;
+    const pointerWorld: Vec2 | null =
+      !attract && input.pointerWorld
+        ? { x: input.pointerWorld.x, y: input.pointerWorld.y }
+        : null;
 
     const fx = input.effects;
     const effects: RenderEffects = {
@@ -116,6 +122,7 @@ export class OverlayModel {
     };
 
     return {
+      attractMode: attract,
       activeTool: prep ? input.activeTool : null,
       activeAbility: combat ? input.activeAbility : null,
       hoverCell: prep ? input.hoverCell : null,

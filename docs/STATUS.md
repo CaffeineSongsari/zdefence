@@ -23,6 +23,27 @@
 - 전역 skill 등록: `C:\Users\82352\.config\opencode\skills\webgame-gun-audio-reference\SKILL.md` + `scripts/analyze-wav.mjs`.
 - 원칙: 레퍼런스 코드/WAV를 복사·번들하지 않고, 측정·기법 참고 후 독립 WebAudio 합성으로 구현(외부 오디오 파일 없음 유지).
 
+## 컨셉 재설계 라운드 (2026-12-19~)
+- 레퍼런스: `docs/concept/reference.png`, 브리프: `docs/CONCEPT-REDESIGN.md`
+- 계약 선반영: `RenderOverlay.attractMode?: boolean` (types.ts), `CharacterDrawContext.actorScale?: number` (캐릭터팀 추가 예정)
+- 진행 중(동시):
+  - 캐릭터 구현팀: 유기적 회백색 살덩어리·노이즈 질감·붉은 열점/링·actorScale
+  - 월드·열영상 렌더팀: 거친 그레인 피드·대형 레티클·쇼케이스 무리·폐허 지형·군용 하드웨어·FX
+  - UI/UX팀: 콘솔 HUD·텔레메트리·레터박스 프레임·타이틀 재디자인·붉은 강조 규율
+  - 전투 시스템팀: 웨이브 밀도/스폰 그룹·페이싱 상향 + 밸런스
+  - 음향팀: 센서 피드/무리/경보 사운드스케이프
+- 후속: 통합/QA팀(`attractMode` 연결·E2E·README) → R1~R4 컨셉 라운드 검증·피드백 루프 → 재배포
+
+## 컨셉 재설계 최종 완료 (2026-12-19)
+- 5개 구현팀(캐릭터·월드 렌더·UI·전투·음향) 컨셉 재설계 + 2차 아트 패스 + 통합/QA 연결 + R1~R4 컨셉 검증 라운드 완료.
+- 컨셉 finding **FB-28~38 전부 VERIFIED, OPEN 0** (기존 FB-01~27 포함 누적 **38건 VERIFIED**).
+- R2 최종(FB-31~37 7/7 VERIFIED): 타이틀 meanLuma 81.4/91.1(REF 75.9)·bright 19.41/25.18%·red 7.06/8.74%(90~96% 감염자 집중), W1/W12 720·1080 mean 71.5/71.6/77.1·bright 10.55/13.26/14.78%·red 3.16/3.62/5.06%, 군집 L>180 13.25~17.97%·클립 0.01~0.10%(REF 4.82%), 쇼케이스 비가림 33/33·2/3단계 보스 UI 밖, reducedMotion diff 0.15, DPR2×80 p95 16.9~17.0ms.
+- R3(FB-28·29·34·FB-32 UI 파트 VERIFIED): audit 87/87·regressions 0/0, truth-table 173/173, UI+통합 341/341, FB-19~27 무회귀.
+- R4(FB-30·38 VERIFIED, 최종 회귀 PASS): typecheck 0, 전체 50파일 1238/1238, build PASS(JS 578.57KB/CSS 163.43KB), E2E 228/228·키보드 109/109·독립 R4 154/154, 프로덕션 전역 17/17, 정적 79/79, 오디오 152/152, `/zdefence/` 하위 경로 200.
+- 메인 최종 확인: typecheck 0, 1238/1238, build PASS, check-prod-globals 17/17, `run-e2e.mjs` PASS, 1MB 초과 소스 파일 없음.
+- 남은 비차단 항목: red가 REF보다 밝고 장밋빛인 경향, 대형 실루엣·스티플의 매끈함, W1 vBright(2.06%) 경계, DPR2 공유 CPU 부하 경계, 실청취·실 GPU·실 스크린리더 미수행, Vite 500KB 청크 경고.
+- 배포: 최종 커밋을 `origin/main`에 푸시하면 Deploy to GitHub Pages가 자동 재실행됩니다.
+
 ## 통합 시 반영할 메모
 - 음향: 첫 pointerdown/keydown에서 `audio.unlock()`; 매 프레임 `audio.update(state.phase, base.hp/base.maxHp, bossActive, dt)`; `drainEvents()` 결과를 `audio.handleEvents(events)`에 그대로 전달; 타이틀은 `phase='prep'`으로 update; `playUi`는 클릭/오류/확인에 연결 권장.
 - 음향 추가 export: `MAX_VOICES`, `MAX_EVENTS_PER_CALL`, `THROTTLE_WINDOWS`, `DEFAULT_VOLUME`, `isBusyEventType`. 계약(`types.ts`/CONTRACTS.md) 변경 없음.

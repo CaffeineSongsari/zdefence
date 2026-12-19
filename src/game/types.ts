@@ -271,6 +271,8 @@ export interface RenderOverlay {
   pathPreview: PathPreview | null;
   showPathPreview: boolean;
   effects: RenderEffects;
+  /** Title/attract backdrop: renderer draws a dense showcase swarm + reticle. */
+  attractMode?: boolean;
 }
 
 /* ------------------------------------------------------------------ */

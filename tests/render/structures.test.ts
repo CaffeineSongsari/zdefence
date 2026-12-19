@@ -83,9 +83,19 @@ class FakeCtx2D {
   nonFinite = 0;
   drawImageCalls: unknown[][] = [];
   textCalls = 0;
+  texts: Array<{ text: string; font: string; fillStyle: string }> = [];
+  fillStyles: string[] = [];
+  strokeStyles: string[] = [];
   rectCalls = 0;
   radialGradientCalls = 0;
+  dashSets = 0;
+  filterSets = 0;
+  shadowBlurSets = 0;
   maxSaveDepth = 0;
+
+  private recordStyle(list: string[], style: unknown): void {
+    if (typeof style === 'string' && list.length < 6000) list.push(style);
+  }
   /* Path-point bounds trace (for cell-alignment / base-containment regression tests). */
   minX = Infinity;
   maxX = -Infinity;
@@ -208,18 +218,22 @@ class FakeCtx2D {
   }
   fill(): void {
     this.fills += 1;
+    this.recordStyle(this.fillStyles, this.props.fillStyle);
     this.rec('fill');
   }
   stroke(): void {
     this.strokes += 1;
+    this.recordStyle(this.strokeStyles, this.props.strokeStyle);
     this.rec('stroke');
   }
   fillRect(x: number, y: number, w: number, h: number): void {
     this.fills += 1;
+    this.recordStyle(this.fillStyles, this.props.fillStyle);
     this.rec('fillRect', [x, y, w, h]);
   }
   strokeRect(x: number, y: number, w: number, h: number): void {
     this.strokes += 1;
+    this.recordStyle(this.strokeStyles, this.props.strokeStyle);
     this.rec('strokeRect', [x, y, w, h]);
   }
   clearRect(x: number, y: number, w: number, h: number): void {
@@ -230,6 +244,7 @@ class FakeCtx2D {
   }
   setLineDash(segments: number[]): void {
     this.dash = [...segments];
+    this.dashSets += 1;
     this.rec('setLineDash');
   }
   getLineDash(): number[] {
@@ -237,6 +252,9 @@ class FakeCtx2D {
   }
   fillText(text: string, x: number, y: number): void {
     this.textCalls += 1;
+    if (this.texts.length < 200) {
+      this.texts.push({ text: String(text), font: String(this.props.font), fillStyle: String(this.props.fillStyle) });
+    }
     this.rec('fillText', [x, y]);
   }
   strokeText(_text: string, x: number, y: number): void {
@@ -314,6 +332,20 @@ class FakeCtx2D {
   }
   set textBaseline(v: unknown) {
     this.props.textBaseline = v;
+  }
+  get filter(): unknown {
+    return this.props.filter;
+  }
+  set filter(v: unknown) {
+    this.filterSets += 1;
+    this.props.filter = v;
+  }
+  get shadowBlur(): unknown {
+    return this.props.shadowBlur;
+  }
+  set shadowBlur(v: unknown) {
+    this.shadowBlurSets += 1;
+    this.props.shadowBlur = v;
   }
 }
 
@@ -842,20 +874,16 @@ describe('TerrainRenderer cache', () => {
     expect(out4.drawImageCalls).toHaveLength(0);
   });
 
-  it('bakes no film-grain speckles and no vignette into the terrain cache (FB-18)', () => {
+  it('rebuilds a rich static terrain cache with balanced state (contract; visual specifics live in terrain.test.ts)', () => {
     const cacheCtx = new FakeCtx2D();
     const canvas = makeFakeCanvas(cacheCtx);
     const terrain = new TerrainRenderer(() => canvas);
     terrain.rebuild(proj1280, 1280, 720, 1);
     expect(terrain.cacheSize.ready).toBe(true);
     expect(cacheCtx.balanced).toBe(true);
-    // Grain specks were a batched path of ctx.rect() calls → must be zero in the cache.
-    expect(cacheCtx.rectCalls).toBe(0);
-    // Vignette used a second radial gradient overlay; only the night-haze radial remains.
-    expect(cacheCtx.radialGradientCalls).toBe(1);
-    // Terrain detail (road cracks/puddles, pads, ruins, apron, markers) is still rich.
+    expect(cacheCtx.nonFinite).toBe(0);
     expect(cacheCtx.fills).toBeGreaterThan(200);
-    expect(cacheCtx.strokes).toBeGreaterThan(150);
+    expect(cacheCtx.strokes).toBeGreaterThan(100);
   });
 
   it('never draws before rebuild and rejects invalid viewports', () => {
@@ -1482,5 +1510,321 @@ describe('StructureRenderer base', () => {
     expect(() => sr.drawBase(env, makeState({ base: null as unknown as GameState['base'] }))).not.toThrow();
     expect(raw.balanced).toBe(true);
     expect(raw.nonFinite).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Concept redesign visuals: dark hardware, crimson LEDs, hover readout */
+/* ------------------------------------------------------------------ */
+
+interface ParsedColor {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+function parseColor(style: string): ParsedColor | null {
+  const s = style.trim().toLowerCase();
+  const m = /^rgba?\(([^)]+)\)$/.exec(s);
+  if (m) {
+    const parts = m[1].split(',').map((v) => Number(v.trim()));
+    if (parts.length < 3 || parts.slice(0, 3).some((v) => !Number.isFinite(v))) return null;
+    return { r: parts[0], g: parts[1], b: parts[2], a: parts.length > 3 && Number.isFinite(parts[3]) ? parts[3] : 1 };
+  }
+  if (/^#[0-9a-f]{6}$/.test(s)) {
+    return {
+      r: parseInt(s.slice(1, 3), 16),
+      g: parseInt(s.slice(3, 5), 16),
+      b: parseInt(s.slice(5, 7), 16),
+      a: 1,
+    };
+  }
+  return null;
+}
+
+/** Crimson-family check: warm red dominant, clearly separated from neutral warm grays. */
+function isCrimsonColor(c: ParsedColor): boolean {
+  return c.a > 0.08 && c.r >= 50 && c.r - c.g >= 30 && c.r > c.b;
+}
+
+function hasCrimson(styles: readonly string[]): boolean {
+  return styles.some((s) => {
+    const c = parseColor(s);
+    return !!c && isCrimsonColor(c);
+  });
+}
+
+function countCrimsonFills(raw: FakeCtx2D): number {
+  return raw.fillStyles.filter((s) => {
+    const c = parseColor(s);
+    return !!c && isCrimsonColor(c);
+  }).length;
+}
+
+function luminance(c: ParsedColor): number {
+  return (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) / 255;
+}
+
+function brightStrokeCount(raw: FakeCtx2D): number {
+  return raw.strokeStyles.reduce((n, s) => {
+    const c = parseColor(s);
+    return n + (c && c.a > 0.5 && luminance(c) > 0.72 ? 1 : 0);
+  }, 0);
+}
+
+function darkFillFraction(raw: FakeCtx2D): number {
+  let parsed = 0;
+  let dark = 0;
+  for (const s of raw.fillStyles) {
+    const c = parseColor(s);
+    if (!c) continue;
+    parsed += 1;
+    if (luminance(c) < 0.5) dark += 1;
+  }
+  return parsed > 0 ? dark / parsed : 0;
+}
+
+function drawFreshBarricade(
+  tier: BarricadeTier,
+  hp = 900,
+  maxHp = 900,
+  opts?: { hovered?: boolean; selected?: boolean; ghost?: boolean },
+): { raw: FakeCtx2D; glow: FakeCtx2D } {
+  const raw = new FakeCtx2D();
+  const glow = new FakeCtx2D();
+  const env: StructureEnv = { ctx: asCanvasContext(raw), glowCtx: asCanvasContext(glow), proj: proj1280, time: 2 };
+  const sr = new StructureRenderer();
+  sr.drawBarricade(env, makeBarricade(tier, tier, 4, 3, hp, maxHp), makeState(), opts);
+  expect(raw.balanced).toBe(true);
+  expect(glow.balanced).toBe(true);
+  return { raw, glow };
+}
+
+function drawFreshTower(
+  type: TowerType,
+  level: TowerLevel,
+  opts?: { hovered?: boolean; selected?: boolean; ghost?: boolean },
+): { raw: FakeCtx2D; glow: FakeCtx2D } {
+  const raw = new FakeCtx2D();
+  const glow = new FakeCtx2D();
+  const env: StructureEnv = { ctx: asCanvasContext(raw), glowCtx: asCanvasContext(glow), proj: proj1280, time: 2 };
+  const sr = new StructureRenderer();
+  sr.drawTower(env, makeTower(level, type, level, 4, 3, 0.9, 0.7), makeState(), opts);
+  expect(raw.balanced).toBe(true);
+  expect(glow.balanced).toBe(true);
+  return { raw, glow };
+}
+
+describe('structure concept visuals (dark hardware + crimson signals)', () => {
+  it('barricades T1-T4: dark fills, restrained rims and crimson status/warning LEDs', () => {
+    for (const tier of [1, 2, 3, 4] as const) {
+      const { raw, glow } = drawFreshBarricade(tier, 900, 900);
+      expect(hasCrimson(raw.fillStyles) || hasCrimson(raw.strokeStyles), `T${tier} crimson`).toBe(true);
+      expect(brightStrokeCount(raw), `T${tier} bright white strokes`).toBe(0);
+      expect(darkFillFraction(raw), `T${tier} dark fills`).toBeGreaterThan(0.5);
+      expect(raw.filterSets).toBe(0);
+      expect(raw.shadowBlurSets).toBe(0);
+      expect(glow.filterSets).toBe(0);
+      expect(glow.shadowBlurSets).toBe(0);
+    }
+    // T4 warning lamps are crimson (bright family) and pulse with time.
+    const t4a = new FakeCtx2D();
+    const t4b = new FakeCtx2D();
+    const sr = new StructureRenderer();
+    sr.drawBarricade(
+      { ctx: asCanvasContext(t4a), glowCtx: null, proj: proj1280, time: 1 },
+      makeBarricade(40, 4, 4, 3, 900, 900),
+      makeState(),
+    );
+    sr.drawBarricade(
+      { ctx: asCanvasContext(t4b), glowCtx: null, proj: proj1280, time: 2.4 },
+      makeBarricade(41, 4, 4, 3, 900, 900),
+      makeState(),
+    );
+    expect(hasCrimson(t4a.fillStyles)).toBe(true);
+    expect(hasCrimson(t4b.fillStyles)).toBe(true);
+    expect(t4a.balanced).toBe(true);
+  });
+
+  it('towers 3 types x Lv1-4: dark hardware fills, no bright white rims, crimson LEDs increase with level', () => {
+    const types: readonly TowerType[] = ['pistol', 'mg', 'grenade'];
+    for (const type of types) {
+      const counts: number[] = [];
+      for (const level of [1, 2, 3, 4] as const) {
+        const { raw } = drawFreshTower(type, level);
+        expect(hasCrimson(raw.fillStyles) || hasCrimson(raw.strokeStyles), `${type} L${level} crimson`).toBe(true);
+        expect(brightStrokeCount(raw), `${type} L${level} bright white strokes`).toBe(0);
+        expect(darkFillFraction(raw), `${type} L${level} dark fills`).toBeGreaterThan(0.6);
+        expect(raw.filterSets).toBe(0);
+        expect(raw.shadowBlurSets).toBe(0);
+        counts.push(countCrimsonFills(raw));
+      }
+      expect(counts[1], `${type} L2 adds crimson LEDs`).toBeGreaterThan(counts[0]);
+      expect(counts[2], `${type} L3 adds crimson LEDs`).toBeGreaterThan(counts[1]);
+      expect(counts[3], `${type} L4 adds crimson LEDs`).toBeGreaterThan(counts[2]);
+    }
+  });
+
+  it('base: dark bunker fills with crimson threat LEDs/LED beacons in normal and crisis states', () => {
+    for (const hp of [100, 18]) {
+      const raw = new FakeCtx2D();
+      const glow = new FakeCtx2D();
+      const env: StructureEnv = { ctx: asCanvasContext(raw), glowCtx: asCanvasContext(glow), proj: proj1280, time: 2 };
+      const sr = new StructureRenderer();
+      sr.drawBase(env, makeState({ base: { hp, maxHp: 100, levels: { fortify: 3, armory: 3, survivors: 3 } } }));
+      expect(hasCrimson(raw.fillStyles) || hasCrimson(raw.strokeStyles), `base hp ${hp} crimson`).toBe(true);
+      expect(brightStrokeCount(raw), `base hp ${hp} bright white strokes`).toBe(0);
+      expect(darkFillFraction(raw), `base hp ${hp} dark fills`).toBeGreaterThan(0.6);
+      expect(raw.filterSets).toBe(0);
+      expect(raw.shadowBlurSets).toBe(0);
+      expect(glow.filterSets).toBe(0);
+      expect(glow.shadowBlurSets).toBe(0);
+      expect(raw.balanced).toBe(true);
+      expect(glow.balanced).toBe(true);
+    }
+  });
+
+  it('hovered / selected draws corner brackets, crimson ticks and a compact mono numeric readout', () => {
+    const towerNormal = drawFreshTower('pistol', 4);
+    const towerHover = drawFreshTower('pistol', 4, { hovered: true });
+    const towerSelected = drawFreshTower('pistol', 4, { selected: true });
+    expect(towerNormal.raw.textCalls).toBe(0);
+    expect(towerHover.raw.textCalls).toBeGreaterThanOrEqual(1);
+    expect(towerHover.raw.texts.some((t) => /Lv4/.test(t.text) && /\d/.test(t.text.replace(/Lv4/, '')))).toBe(true);
+    expect(towerHover.raw.strokes).toBeGreaterThan(towerNormal.raw.strokes);
+    expect(hasCrimson(towerHover.raw.strokeStyles)).toBe(true);
+    expect(towerHover.raw.filterSets).toBe(0);
+    expect(towerHover.raw.balanced).toBe(true);
+    for (const t of towerHover.raw.texts) {
+      const px = Number((/(\d+(?:\.\d+)?)px/.exec(t.font) || [])[1]);
+      expect(px).toBeGreaterThanOrEqual(8);
+      expect(px).toBeLessThanOrEqual(10);
+      expect(/mono|Consolas/i.test(t.font)).toBe(true);
+      const c = parseColor(t.fillStyle);
+      expect(c).not.toBeNull();
+      expect(luminance(c as ParsedColor)).toBeGreaterThan(0.75);
+    }
+    expect(towerSelected.raw.textCalls).toBeGreaterThanOrEqual(1);
+    expect(towerSelected.raw.texts.some((t) => /Lv4/.test(t.text))).toBe(true);
+    expect(towerSelected.raw.strokes).toBeGreaterThanOrEqual(towerHover.raw.strokes);
+    expect(hasCrimson(towerSelected.raw.strokeStyles)).toBe(true);
+    expect(towerSelected.raw.balanced).toBe(true);
+
+    const bNormal = drawFreshBarricade(4, 620, 900);
+    const bHover = drawFreshBarricade(4, 620, 900, { hovered: true });
+    const bSelected = drawFreshBarricade(4, 620, 900, { selected: true });
+    expect(bNormal.raw.textCalls).toBe(0);
+    expect(bHover.raw.textCalls).toBeGreaterThanOrEqual(1);
+    expect(bHover.raw.texts.some((t) => t.text.includes('620/900'))).toBe(true);
+    expect(bHover.raw.strokes).toBeGreaterThan(bNormal.raw.strokes);
+    expect(hasCrimson(bHover.raw.strokeStyles)).toBe(true);
+    expect(bHover.raw.filterSets).toBe(0);
+    expect(bSelected.raw.textCalls).toBeGreaterThanOrEqual(1);
+    expect(bSelected.raw.texts.some((t) => t.text.includes('620/900'))).toBe(true);
+    expect(bSelected.raw.strokes).toBeGreaterThanOrEqual(bHover.raw.strokes);
+    expect(bSelected.raw.balanced).toBe(true);
+  });
+
+  it('ghost silhouettes are dashed warm-white/crimson wireframes with no timers and no time dependence', () => {
+    for (const tier of [1, 2, 3, 4] as const) {
+      const a = new FakeCtx2D();
+      const b = new FakeCtx2D();
+      const ga = new FakeCtx2D();
+      const gb = new FakeCtx2D();
+      const sr = new StructureRenderer();
+      sr.drawBarricade(
+        { ctx: asCanvasContext(a), glowCtx: asCanvasContext(ga), proj: proj1280, time: 1 },
+        makeBarricade(-1, tier, 4, 3, 110, 110),
+        makeState(),
+        { ghost: true },
+      );
+      sr.drawBarricade(
+        { ctx: asCanvasContext(b), glowCtx: asCanvasContext(gb), proj: proj1280, time: 9 },
+        makeBarricade(-1, tier, 4, 3, 110, 110),
+        makeState(),
+        { ghost: true },
+      );
+      expect(a.balanced && b.balanced && ga.balanced && gb.balanced).toBe(true);
+      expect(a.calls).toBe(b.calls);
+      expect(a.fills).toBe(b.fills);
+      expect(a.strokes).toBe(b.strokes);
+      expect(a.textCalls).toBe(0);
+      expect(a.dashSets).toBeGreaterThan(0);
+      expect(ga.calls).toBe(0); // ghosts never create glow/timer effects
+      expect(hasCrimson(a.strokeStyles) || hasCrimson(a.fillStyles)).toBe(true);
+    }
+    for (const type of ['pistol', 'mg', 'grenade'] as const) {
+      const a = new FakeCtx2D();
+      const b = new FakeCtx2D();
+      const sr = new StructureRenderer();
+      const tower = makeTower(-1, type, 4, 4, 3, 1.2);
+      sr.drawTower({ ctx: asCanvasContext(a), glowCtx: null, proj: proj1280, time: 1 }, tower, makeState(), { ghost: true });
+      sr.drawTower({ ctx: asCanvasContext(b), glowCtx: null, proj: proj1280, time: 9 }, tower, makeState(), { ghost: true });
+      expect(a.balanced && b.balanced).toBe(true);
+      expect(a.calls).toBe(b.calls);
+      expect(a.fills).toBe(b.fills);
+      expect(a.strokes).toBe(b.strokes);
+      expect(a.textCalls).toBe(0);
+      expect(a.dashSets).toBeGreaterThan(0);
+      expect(hasCrimson(a.strokeStyles) || hasCrimson(a.fillStyles)).toBe(true);
+    }
+
+    // Drawing a ghost with a real-looking id must not seed per-id timers: the next
+    // normal draw must match a brand-new renderer exactly (no pulse/hit/shot state).
+    const state = makeState();
+    const b = makeBarricade(77, 3, 4, 3, 300, 480);
+    const t = makeTower(77, 'mg', 4, 4, 3, 0.9, 0.4);
+    const barSeq = new StructureRenderer();
+    barSeq.drawBarricade(
+      { ctx: asCanvasContext(new FakeCtx2D()), glowCtx: null, proj: proj1280, time: 1 },
+      b,
+      state,
+      { ghost: true },
+    );
+    const barRaw = new FakeCtx2D();
+    const barGlow = new FakeCtx2D();
+    barSeq.drawBarricade(
+      { ctx: asCanvasContext(barRaw), glowCtx: asCanvasContext(barGlow), proj: proj1280, time: 1 },
+      b,
+      state,
+    );
+    const barFreshRaw = new FakeCtx2D();
+    const barFreshGlow = new FakeCtx2D();
+    new StructureRenderer().drawBarricade(
+      { ctx: asCanvasContext(barFreshRaw), glowCtx: asCanvasContext(barFreshGlow), proj: proj1280, time: 1 },
+      b,
+      state,
+    );
+    expect(barRaw.calls).toBe(barFreshRaw.calls);
+    expect(barRaw.fills).toBe(barFreshRaw.fills);
+    expect(barRaw.strokes).toBe(barFreshRaw.strokes);
+    expect(barGlow.calls).toBe(barFreshGlow.calls);
+
+    const towerSeq = new StructureRenderer();
+    towerSeq.drawTower(
+      { ctx: asCanvasContext(new FakeCtx2D()), glowCtx: null, proj: proj1280, time: 1 },
+      t,
+      state,
+      { ghost: true },
+    );
+    const towerRaw = new FakeCtx2D();
+    const towerGlow = new FakeCtx2D();
+    towerSeq.drawTower(
+      { ctx: asCanvasContext(towerRaw), glowCtx: asCanvasContext(towerGlow), proj: proj1280, time: 1 },
+      t,
+      state,
+    );
+    const towerFreshRaw = new FakeCtx2D();
+    const towerFreshGlow = new FakeCtx2D();
+    new StructureRenderer().drawTower(
+      { ctx: asCanvasContext(towerFreshRaw), glowCtx: asCanvasContext(towerFreshGlow), proj: proj1280, time: 1 },
+      t,
+      state,
+    );
+    expect(towerRaw.calls).toBe(towerFreshRaw.calls);
+    expect(towerRaw.fills).toBe(towerFreshRaw.fills);
+    expect(towerRaw.strokes).toBe(towerFreshRaw.strokes);
+    expect(towerGlow.calls).toBe(towerFreshGlow.calls);
   });
 });

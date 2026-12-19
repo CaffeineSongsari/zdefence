@@ -2,17 +2,19 @@
  * 잔열: AFTERHEAT — structures renderer (barricades, towers, survivor base).
  * Owned by: World/Thermal render team.
  *
- * Visual law (SPEC §2): cold dark monochrome thermal feed. All structures are
- * cold dark neutral grays (THERMAL). The ONLY saturation here is the
- * restrained rust tone (THERMAL.warning*) used for base crisis warnings.
- * Survivors / infected are drawn by the character team and stay white-hot.
+ * Visual law (CONCEPT-REDESIGN §1·§3·§5.2): dark military hardware silhouettes
+ * in the rough neutral thermal pod-feed. Volumes are filled with deep warm
+ * grays (steel/concrete), shadows are near-black, rims are subtle low-alpha
+ * warm-gray highlights (never white line art). The ONLY saturation is the
+ * crimson family: sensor LEDs, warning lamps, status pips, crisis strips and
+ * selection ticks. Warm whites are reserved for muzzle flashes / UI readouts.
  *
  * All drawing happens in CSS pixel space through `env.ctx` (and optionally
- * `env.glowCtx` for small hot accents). No ctx.filter / shadowBlur, no
+ * `env.glowCtx` for small emissive accents). No ctx.filter / shadowBlur, no
  * external images or fonts. Pure helpers are exported above the class.
  */
 
-import { BASE_CENTER, DEFENDER_ANCHORS, GRID_H, GRID_W, getDefenderCount } from '../game/config';
+import { BASE_CENTER, DEFENDER_ANCHORS, GRID_H, GRID_W, TOWERS, getDefenderCount } from '../game/config';
 import { cellKey, getTileKind } from '../game/map';
 import type {
   Barricade,
@@ -39,6 +41,22 @@ import {
 type Paint = string | CanvasGradient;
 
 const TAU = Math.PI * 2;
+/**
+ * Hardware value ramp for the pod-feed: lifted mid-tone fills so dark military
+ * silhouettes stay legible against scorched terrain under grain/vignette/bloom,
+ * but still far below the white-hot defenders. Derived from shared THERMAL tokens.
+ */
+const HW = {
+  steelTop: mixHex(THERMAL.steelMid, THERMAL.steelLight, 0.52),
+  steelLit: mixHex(THERMAL.steelLight, THERMAL.steelHi, 0.34),
+  steelX: mixHex(THERMAL.steel, THERMAL.steelMid, 0.7),
+  steelY: mixHex(THERMAL.steelDark, THERMAL.steel, 0.74),
+  concTop: mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.88),
+  concLit: mixHex(THERMAL.concreteLight, THERMAL.concreteEdge, 0.34),
+  concX: mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.55),
+  concY: mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.74),
+  plank: mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.84),
+} as const;
 const MAX_TIMERS = 96;
 const HIT_DECAY = 1 / 0.24;
 const PULSE_DECAY = 1 / 0.42;
@@ -1252,14 +1270,14 @@ function drawHatch(
   }
 }
 
-/** Soft two-step glow dot in the low-res glow layer (cold-white or rust). */
+/** Soft two-step glow dot in the low-res glow layer (warm-white or crimson). */
 function glowBlob(
   env: StructureEnv,
   x: number,
   y: number,
   radius: number,
   alpha: number,
-  color: string = THERMAL.coolWhite,
+  color: string = THERMAL.hotSoft,
 ): void {
   const g = env.glowCtx;
   if (!g || !(radius > 0) || !(alpha > 0)) return;
@@ -1277,6 +1295,144 @@ function glowBlob(
   } finally {
     g.restore();
   }
+}
+
+/** Deterministic throb for warning lamps / status LEDs (0.35..1). */
+function ledPulse(time: number, seed: number, speed = 2.4): number {
+  const s = 0.5 + 0.5 * Math.sin(time * speed + seed);
+  return 0.35 + 0.65 * s * s;
+}
+
+/**
+ * Small crimson sensor LED / status pip in a dark housing with a restrained
+ * glow bleed. Saturation is only ever crimson-family here.
+ */
+function drawLed(
+  env: StructureEnv,
+  x: number,
+  y: number,
+  r: number,
+  lit: number,
+  glowScale = 3.0,
+  color: string = THERMAL.crimsonBright,
+): void {
+  const ctx = env.ctx;
+  const rad = Math.max(1.35, r * 1.28);
+  const a = clamp01(lit);
+  // Soft crimson halo directly on the feed (so the lamp still reads if bloom is faint).
+  ctx.beginPath();
+  ctx.arc(x, y, rad * 2.3, 0, TAU);
+  ctx.fillStyle = rgba(THERMAL.crimson, 0.08 + 0.13 * a);
+  ctx.fill();
+  // Dark housing bezel + glowing lens + hot core.
+  ctx.beginPath();
+  ctx.arc(x, y, rad * 1.24, 0, TAU);
+  ctx.fillStyle = rgba(THERMAL.ink, 0.94);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, y, rad, 0, TAU);
+  ctx.fillStyle = rgba(THERMAL.crimsonDeep, 0.96);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, y, rad * 0.78, 0, TAU);
+  ctx.fillStyle = rgba(color, 0.5 + 0.5 * a);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, y, rad * 0.38, 0, TAU);
+  ctx.fillStyle = rgba(THERMAL.crimsonBright, 0.55 + 0.45 * a);
+  ctx.fill();
+  glowBlob(env, x, y, rad * glowScale * 1.2, 0.18 + 0.4 * a, THERMAL.crimson);
+}
+
+/** Compact mono numeric readout (HP / level) with dark backing + crimson corner tick. */
+function drawReadout(env: StructureEnv, anchorX: number, anchorY: number, label: string): void {
+  const ctx = env.ctx;
+  const tp = env.proj.tilePx;
+  const fontPx = clamp(Math.round(tp * 0.28), 9, 10);
+  ctx.save();
+  try {
+    ctx.font = `700 ${fontPx}px ui-monospace, "Cascadia Mono", Consolas, monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    let textW = label.length * fontPx * 0.62;
+    if (typeof ctx.measureText === 'function') {
+      const m = ctx.measureText(label);
+      if (m && Number.isFinite(m.width) && m.width > 0) textW = m.width;
+    }
+    const padX = 5;
+    const boxW = Math.ceil(textW + padX * 2 + 6);
+    const boxH = fontPx + 6;
+    const vw = env.proj.viewW > 0 ? env.proj.viewW : 1280;
+    const bx = clamp(anchorX - boxW / 2, 2, Math.max(2, vw - boxW - 2));
+    const by = anchorY - boxH;
+    ctx.fillStyle = rgba(THERMAL.ink, 0.86);
+    ctx.fillRect(bx, by, boxW, boxH);
+    ctx.strokeStyle = rgba(THERMAL.crimson, 0.95);
+    ctx.lineWidth = 1.4;
+    ctx.strokeRect(bx + 0.7, by + 0.7, boxW - 1.4, boxH - 1.4);
+    // Crimson corner tick on the left edge + bright corner cap + warm-white right notch.
+    ctx.fillStyle = THERMAL.crimsonBright;
+    ctx.fillRect(bx, by, Math.max(2, Math.round(tp * 0.048)), boxH);
+    ctx.fillStyle = THERMAL.crimson;
+    ctx.fillRect(bx, by, boxW, 1.5);
+    ctx.fillStyle = rgba(THERMAL.coolWhite, 0.65);
+    ctx.fillRect(bx + boxW - 3, by + 3, 1.5, boxH - 6);
+    ctx.fillStyle = rgba(THERMAL.white, 0.98);
+    ctx.fillText(label, bx + boxW / 2 + 1.5, by + boxH / 2 + 0.5);
+  } finally {
+    ctx.restore();
+  }
+}
+
+/** Small crimson corner ticks (single top-left tick for hover, all four for selected). */
+function drawCrimsonTicks(
+  ctx: CanvasRenderingContext2D,
+  proj: Projection,
+  cellX: number,
+  cellY: number,
+  inset: number,
+  lenTiles: number,
+  width: number,
+  allCorners: boolean,
+): void {
+  const x0 = cellX + inset;
+  const y0 = cellY + inset;
+  const x1 = cellX + 1 - inset;
+  const y1 = cellY + 1 - inset;
+  const corners: ReadonlyArray<[number, number, number, number]> = allCorners
+    ? [
+        [x0, y0, 1, 1],
+        [x1, y0, -1, 1],
+        [x1, y1, -1, -1],
+        [x0, y1, 1, -1],
+      ]
+    : [[x0, y0, 1, 1]];
+  ctx.save();
+  try {
+    ctx.strokeStyle = rgba(THERMAL.crimson, allCorners ? 0.95 : 0.8);
+    ctx.lineWidth = width;
+    ctx.lineJoin = 'miter';
+    ctx.beginPath();
+    for (const [cx, cy, sx, sy] of corners) {
+      const o = proj.project(cx, cy);
+      const px = proj.project(cx + sx * lenTiles, cy);
+      const py = proj.project(cx, cy + sy * lenTiles);
+      ctx.moveTo(px.x, px.y);
+      ctx.lineTo(o.x, o.y);
+      ctx.lineTo(py.x, py.y);
+    }
+    ctx.stroke();
+  } finally {
+    ctx.restore();
+  }
+}
+
+/** Hover/selected readout label for a tower: level + damage rating (numeric). */
+function towerReadoutText(type: TowerType, level: TowerLevel): string {
+  const def = TOWERS[type]?.levels?.[clampInt(level, 1, 4) - 1];
+  const dmg = def && Number.isFinite(def.damage) ? def.damage : 0;
+  const trimmed = Math.abs(dmg - Math.round(dmg)) < 0.05 ? String(Math.round(dmg)) : dmg.toFixed(1);
+  return `Lv${clampInt(level, 1, 4)} ${trimmed}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1323,9 +1479,9 @@ function drawCracksOnFaces(
       v = clamp(v - 0.1 - hash01(base, s, 37) * 0.11, 0.06, 0.95);
       pts.push(facePoint(a, b, hPx, u, v));
     }
-    strokePolyline(ctx, pts, rgba(THERMAL.ink, 0.82), Math.max(1.2, tp * (stage >= 2 ? 0.034 : 0.024)));
-    const lip: ScreenPoint[] = pts.map((q) => ({ x: q.x + 0.9, y: q.y + 0.5 }));
-    strokePolyline(ctx, lip, rgba(THERMAL.coolWhite, stage >= 2 ? 0.16 : 0.1), 1);
+    strokePolyline(ctx, pts, rgba(THERMAL.ink, 0.9), Math.max(1.4, tp * (stage >= 2 ? 0.038 : 0.028)));
+    const lip: ScreenPoint[] = pts.map((q) => ({ x: q.x + 1.1, y: q.y + 0.7 }));
+    strokePolyline(ctx, lip, rgba(THERMAL.steelHi, stage >= 2 ? 0.5 : 0.36), 1.2);
     if (stage >= 2 && pts.length >= 3) {
       const o = pts[1];
       const br = facePoint(a, b, hPx, clamp(u + 0.12, 0.05, 0.95), clamp(v + 0.06, 0.06, 0.95));
@@ -1377,7 +1533,7 @@ function drawTopNotch(ctx: CanvasRenderingContext2D, p: PrismPoints, tp: number,
     [a, p.t1, { x: lerp(mid.x, p.t1.x, 0.45), y: mid.y + depth * 1.15 }, { x: lerp(a.x, mid.x, 0.55), y: mid.y + depth * 0.72 }],
     rgba(THERMAL.ink, 0.82),
   );
-  strokePolyline(ctx, [a, { x: lerp(a.x, mid.x, 0.55), y: mid.y + depth * 0.72 }], rgba(THERMAL.coolWhite, 0.16), 1);
+  strokePolyline(ctx, [a, { x: lerp(a.x, mid.x, 0.55), y: mid.y + depth * 0.72 }], rgba(THERMAL.steelHi, 0.48), 1.2);
 }
 
 function drawWireCrown(
@@ -1388,18 +1544,28 @@ function drawWireCrown(
   tp: number,
   alpha: number,
 ): void {
-  strokeSegment(ctx, a.x, a.y, a.x, a.y - postH, rgba(THERMAL.steelLight, 0.8 * alpha), 1.6);
-  strokeSegment(ctx, b.x, b.y, b.x, b.y - postH, rgba(THERMAL.steelLight, 0.8 * alpha), 1.6);
+  // Dark welded posts + two ragged strands of barbed wire (messy scrap crown).
+  strokeSegment(ctx, a.x, a.y, a.x, a.y - postH, rgba(THERMAL.ink, 0.96), Math.max(2.4, tp * 0.05));
+  strokeSegment(ctx, b.x, b.y, b.x, b.y - postH, rgba(THERMAL.ink, 0.96), Math.max(2.4, tp * 0.05));
+  strokeSegment(ctx, a.x, a.y, a.x, a.y - postH, rgba(THERMAL.steelLight, 0.8 * alpha), 1.3);
+  strokeSegment(ctx, b.x, b.y, b.x, b.y - postH, rgba(THERMAL.steelLight, 0.8 * alpha), 1.3);
   const wire: ScreenPoint[] = [];
+  const wire2: ScreenPoint[] = [];
   const steps = 6;
   for (let i = 0; i <= steps; i += 1) {
     const t = i / steps;
-    wire.push({
-      x: lerp(a.x, b.x, t),
-      y: lerp(a.y, b.y, t) - postH + (i % 2 === 0 ? 0 : tp * 0.045),
-    });
+    const baseX = lerp(a.x, b.x, t);
+    const baseY = lerp(a.y, b.y, t) - postH;
+    wire.push({ x: baseX, y: baseY + (i % 2 === 0 ? 0 : tp * 0.045) });
+    wire2.push({ x: baseX, y: baseY - tp * 0.028 + ((i + 1) % 2 === 0 ? 0 : tp * 0.04) });
   }
-  strokePolyline(ctx, wire, rgba(THERMAL.steelHi, 0.36 * alpha), 1.1);
+  strokePolyline(ctx, wire, rgba(THERMAL.steelLight, 0.85 * alpha), 1.35);
+  strokePolyline(ctx, wire2, rgba(THERMAL.steelHi, 0.52 * alpha), 1.1);
+  // Barbs.
+  for (let i = 1; i < steps; i += 2) {
+    const w = wire[i];
+    strokeSegment(ctx, w.x - tp * 0.018, w.y - tp * 0.018, w.x + tp * 0.018, w.y + tp * 0.018, rgba(THERMAL.steelHi, 0.72 * alpha), 1.1);
+  }
 }
 
 function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BarricadeBodyInfo): void {
@@ -1421,22 +1587,37 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
   let crackH = hPx;
 
   if (tier === 1) {
-    // T1 허름한: sheet metal, tire stack, chain-link wire.
-    fillPolygon(ctx, [p.b0, p.b1, p.t1, p.t0], tone(THERMAL.steelDark, dim, 0.12));
-    fillPolygon(ctx, [p.b1, p.b2, p.t2, p.t1], tone(THERMAL.steel, dim, 0.04));
-    fillPolygon(ctx, [p.t0, p.t1, p.t2, p.t3], tone(mixHex(THERMAL.steel, THERMAL.steelMid, 0.6), dim));
+    // T1 허름한: scavenged scorched sheet metal, tire stack, barbed wire — messy dark pile.
+    fillPolygon(ctx, [p.b0, p.b1, p.t1, p.t0], tone(mixHex(HW.steelY, THERMAL.ink, 0.32), dim, 0.03));
+    fillPolygon(ctx, [p.b1, p.b2, p.t2, p.t1], tone(HW.steelX, dim, 0.02));
+    fillPolygon(ctx, [p.t0, p.t1, p.t2, p.t3], tone(mixHex(HW.steelTop, THERMAL.steelMid, 0.28), dim));
+    strokePolyline(ctx, [p.b0, p.b1, p.b2], rgba(THERMAL.ink, 0.9), 1.6);
 
-    // Corrugated sheet ribs.
+    // Corrugated sheet ribs (dark grooves + worn warm-gray ridges).
     for (let i = 1; i <= 4; i += 1) {
       const u = i / 5;
       const a = facePoint(p.b1, p.b2, hPx, u, 0.08);
       const b = facePoint(p.b1, p.b2, hPx, u, 0.92);
-      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.steelDark, 0.7), 1.2);
+      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.86), 1.5);
+      strokeSegment(ctx, a.x + 1.2, a.y, b.x + 1.2, b.y, rgba(THERMAL.steelHi, 0.36 * rim), 1.1);
     }
     // Sheet overlap seam on the -y face.
     const s0 = facePoint(p.b0, p.b1, hPx, 0.05, 0.55);
     const s1 = facePoint(p.b0, p.b1, hPx, 0.95, 0.55);
-    strokeSegment(ctx, s0.x, s0.y, s1.x, s1.y, rgba(THERMAL.steelHi, 0.3 * rim), 1.1);
+    strokeSegment(ctx, s0.x, s0.y, s1.x, s1.y, rgba(THERMAL.ink, 0.8), 1.4);
+    strokeSegment(ctx, s0.x, s0.y + 1.2, s1.x, s1.y + 1.2, rgba(THERMAL.steelHi, 0.4 * rim), 1.1);
+    // Scorch patch + ragged plate seam on the top face.
+    const scorch = [
+      lerpPoint(p.t1, p.t2, 0.22),
+      lerpPoint(p.t1, p.t2, 0.6),
+      lerpPoint(p.t0, p.t3, 0.66),
+      lerpPoint(p.t0, p.t3, 0.3),
+    ];
+    fillPolygon(ctx, scorch, rgba(THERMAL.ink, 0.42));
+    const seamA = lerpPoint(p.t0, p.t1, 0.42);
+    const seamB = lerpPoint(p.t3, p.t2, 0.42);
+    strokeSegment(ctx, seamA.x, seamA.y, seamB.x, seamB.y, rgba(THERMAL.ink, 0.68), 1.3);
+    strokeSegment(ctx, seamA.x, seamA.y - 1, seamB.x, seamB.y - 1, rgba(THERMAL.steelHi, 0.34 * rim), 1);
 
     // Bent flap of sheet metal poking up on the left end.
     const flapA = lerpPoint(p.t0, p.t1, 0.05);
@@ -1444,9 +1625,14 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
     fillPolygon(
       ctx,
       [flapA, flapB, { x: lerp(flapB.x, p.t1.x, 0.18), y: flapB.y - tp * 0.06 }, { x: flapA.x + tp * 0.03, y: flapA.y - tp * 0.035 }],
-      tone(THERMAL.steelMid, dim),
+      tone(mixHex(HW.steelTop, THERMAL.steelMid, 0.35), dim),
     );
-    strokeSegment(ctx, flapA.x, flapA.y, flapA.x + tp * 0.03, flapA.y - tp * 0.035, rgba(THERMAL.steelHi, 0.5 * rim), 1.1);
+    strokePolyline(
+      ctx,
+      [flapA, { x: flapA.x + tp * 0.03, y: flapA.y - tp * 0.035 }, { x: lerp(flapB.x, p.t1.x, 0.18), y: flapB.y - tp * 0.06 }],
+      rgba(THERMAL.steelHi, 0.6 * rim),
+      1.4,
+    );
 
     // Tire stack leaning at the left-front corner.
     const tg = proj.project(x0 - 0.03, y0 + 0.42);
@@ -1454,33 +1640,56 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
       const ty = tg.y - tp * (0.035 + i * 0.085);
       ctx.beginPath();
       ctx.ellipse(tg.x, ty, tp * 0.115, tp * 0.075, 0, 0, TAU);
-      ctx.fillStyle = tone(THERMAL.steelDark, dim, 0.08);
+      ctx.fillStyle = tone(mixHex(HW.steelY, THERMAL.steel, 0.48), dim, 0.02);
       ctx.fill();
-      ctx.strokeStyle = rgba(THERMAL.steelMid, 0.8 * rim);
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = rgba(THERMAL.steelLight, 0.78 * rim);
+      ctx.lineWidth = 1.8;
       ctx.stroke();
+      // Tread lugs around the rubber wall.
+      for (let k = 0; k < 6; k += 1) {
+        const ang = (k / 6) * TAU + i * 0.4;
+        strokeSegment(
+          ctx,
+          tg.x + Math.cos(ang) * tp * 0.094,
+          ty + Math.sin(ang) * tp * 0.058,
+          tg.x + Math.cos(ang) * tp * 0.108,
+          ty + Math.sin(ang) * tp * 0.07,
+          rgba(THERMAL.ink, 0.9),
+          1.5,
+        );
+      }
       ctx.beginPath();
       ctx.ellipse(tg.x, ty, tp * 0.05, tp * 0.03, 0, 0, TAU);
-      ctx.fillStyle = rgba(THERMAL.ink, 0.92);
+      ctx.fillStyle = rgba(THERMAL.ink, 0.96);
       ctx.fill();
+      ctx.strokeStyle = rgba(THERMAL.steelHi, 0.36 * rim);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
     }
 
-    // Top edge + wire crown.
-    strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.steelHi, 0.42 * rim), 1.3);
+    // Top edge + barbed wire crown.
+    strokePolyline(ctx, [p.b0, p.b1, p.b2], rgba(THERMAL.ink, 0.9), 1.8);
+    strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.ink, 0.85), 2.2);
+    strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.steelHi, 0.64 * rim), 1.5);
     const wA = lerpPoint(p.t0, p.t1, 0.14);
     const wB = lerpPoint(p.t1, p.t2, 0.18);
     drawWireCrown(ctx, wA, wB, tp * 0.13, tp, rim);
+
+    // Scavenged red tail-light reflector stuck on top (dim status pip).
+    const pip = lerpPoint(p.t1, p.t2, 0.76);
+    drawLed(env, pip.x, pip.y - tp * 0.012, Math.max(1.6, tp * 0.026), 0.28 + 0.34 * ledPulse(time, id + 3, 1.1), 2.2, THERMAL.crimson);
   } else if (tier === 2) {
-    // T2 보수된: planks added, weld seams, straps.
+    // T2 보수된: dark salvaged planks, welded straps, corner braces, bolts.
     fillPrism(
       ctx,
       p,
-      tone(mixHex(THERMAL.steelDark, THERMAL.steel, 0.7), dim),
-      tone(mixHex(THERMAL.steel, THERMAL.steelMid, 0.5), dim),
-      tone(mixHex(THERMAL.steelMid, THERMAL.steelLight, 0.35), dim),
+      tone(HW.steelY, dim),
+      tone(HW.steelX, dim),
+      tone(mixHex(HW.steelTop, THERMAL.steelMid, 0.18), dim),
     );
-    const plank = tone(mixHex(THERMAL.steel, THERMAL.concreteLight, 0.45), dim);
-    const plankEdge = rgba(THERMAL.ink, 0.7);
+    strokePolyline(ctx, [p.b0, p.b1, p.b2], rgba(THERMAL.ink, 0.92), 1.8);
+    const plank = tone(mixHex(HW.plank, THERMAL.concreteLight, 0.3), dim);
+    const plankEdge = rgba(THERMAL.ink, 0.86);
     const board = (a: ScreenPoint, b: ScreenPoint, u0: number, u1: number, v0: number, v1: number, th: number): void => {
       const q = [
         facePoint(a, b, hPx, u0, v0),
@@ -1489,8 +1698,18 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
         facePoint(a, b, hPx, u0, v0 + th),
       ];
       fillPolygon(ctx, q, plank);
-      strokePolygon(ctx, q, plankEdge, 1);
-      strokeSegment(ctx, q[3].x, q[3].y, q[2].x, q[2].y, rgba(THERMAL.coolWhite, 0.22 * rim), 1);
+      strokePolygon(ctx, q, plankEdge, 1.2);
+      strokeSegment(ctx, q[3].x, q[3].y, q[2].x, q[2].y, rgba(THERMAL.steelHi, 0.5 * rim), 1.3);
+      // Wood grain / split scratches.
+      const g0 = lerpPoint(q[0], q[3], 0.42);
+      const g1 = lerpPoint(q[1], q[2], 0.58);
+      strokeSegment(ctx, g0.x, g0.y, g1.x, g1.y, rgba(THERMAL.ink, 0.48), 1);
+      const g2 = lerpPoint(q[0], q[3], 0.72);
+      const g3 = lerpPoint(q[1], q[2], 0.26);
+      strokeSegment(ctx, g2.x, g2.y, g3.x, g3.y, rgba(THERMAL.ink, 0.36), 0.9);
+      const g4 = lerpPoint(q[0], q[3], 0.25);
+      const g5 = lerpPoint(q[1], q[2], 0.42);
+      strokeSegment(ctx, g4.x, g4.y, g5.x, g5.y, rgba(THERMAL.steelHi, 0.24 * rim), 0.8);
     };
     // +x face planks (diagonal brace + lower rail).
     board(p.b1, p.b2, 0.05, 0.95, 0.14, 0.38, 0.14);
@@ -1498,27 +1717,41 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
     // -y face plank.
     board(p.b0, p.b1, 0.09, 0.91, 0.22, 0.44, 0.15);
 
-    // Corner posts.
+    // Corner posts with rivet studs.
     const post = (a: ScreenPoint, b: ScreenPoint, u0: number, u1: number): void => {
       const q = faceQuad(a, b, hPx, u0, 0, u1, 0.98);
-      fillPolygon(ctx, q, tone(THERMAL.steelDark, dim, 0.02));
+      fillPolygon(ctx, q, tone(HW.steelY, dim, 0.01));
       const e0 = facePoint(a, b, hPx, u0, 0.02);
       const e1 = facePoint(a, b, hPx, u0, 0.98);
-      strokeSegment(ctx, e0.x, e0.y, e1.x, e1.y, rgba(THERMAL.steelHi, 0.4 * rim), 1);
+      strokeSegment(ctx, e0.x, e0.y, e1.x, e1.y, rgba(THERMAL.steelHi, 0.5 * rim), 1.3);
+      const mid = facePoint(a, b, hPx, (u0 + u1) / 2, 0.5);
+      ctx.beginPath();
+      ctx.arc(mid.x, mid.y, Math.max(1, tp * 0.018), 0, TAU);
+      ctx.fillStyle = rgba(THERMAL.steelHi, 0.62 * rim);
+      ctx.fill();
     };
     post(p.b1, p.b2, 0.0, 0.07);
     post(p.b1, p.b2, 0.93, 1.0);
     post(p.b0, p.b1, 0.0, 0.06);
     post(p.b0, p.b1, 0.94, 1.0);
 
-    // Dark straps wrapping over the top.
+    // Diagonal welded brace across the +x face.
+    const brA = facePoint(p.b1, p.b2, hPx, 0.12, 0.1);
+    const brB = facePoint(p.b1, p.b2, hPx, 0.88, 0.82);
+    strokeSegment(ctx, brA.x, brA.y, brB.x, brB.y, rgba(THERMAL.ink, 0.86), Math.max(3.2, tp * 0.066));
+    strokeSegment(ctx, brA.x, brA.y, brB.x, brB.y, tone(mixHex(HW.steelTop, THERMAL.steelLight, 0.3), dim), Math.max(2, tp * 0.042));
+    strokeSegment(ctx, brA.x, brA.y - 1, brB.x, brB.y - 1, rgba(THERMAL.steelHi, 0.56 * rim), 1.1);
+
+    // Dark metal straps wrapping over the top.
     for (const u of [0.33, 0.68]) {
       const topIn = lerpPoint(p.t1, p.t2, u);
       const topOut = lerpPoint(p.t0, p.t3, u);
-      strokeSegment(ctx, topIn.x, topIn.y, topOut.x, topOut.y, rgba(THERMAL.ink, 0.5), Math.max(2.4, tp * 0.055));
+      strokeSegment(ctx, topIn.x, topIn.y, topOut.x, topOut.y, rgba(THERMAL.ink, 0.82), Math.max(3.2, tp * 0.068));
+      strokeSegment(ctx, topIn.x, topIn.y - 1, topOut.x, topOut.y - 1, rgba(THERMAL.steelLight, 0.72 * rim), Math.max(1.2, tp * 0.024));
       const sa = facePoint(p.b1, p.b2, hPx, u, 0.02);
       const sb = facePoint(p.b1, p.b2, hPx, u, 0.98);
-      strokeSegment(ctx, sa.x, sa.y, sb.x, sb.y, rgba(THERMAL.ink, 0.48), Math.max(2, tp * 0.045));
+      strokeSegment(ctx, sa.x, sa.y, sb.x, sb.y, rgba(THERMAL.ink, 0.78), Math.max(2.6, tp * 0.058));
+      strokeSegment(ctx, sa.x, sa.y, sb.x, sb.y, rgba(THERMAL.steelLight, 0.62 * rim), Math.max(1.2, tp * 0.022));
     }
 
     // Weld beads along the corner seam.
@@ -1526,48 +1759,65 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
     for (let i = 0; i < 5; i += 1) {
       const w = facePoint(p.b1, p.b2, hPx, 0.085, 0.14 + i * 0.18);
       ctx.beginPath();
-      ctx.arc(w.x, w.y, Math.max(1.1, tp * 0.02), 0, TAU);
+      ctx.arc(w.x, w.y, Math.max(1.3, tp * 0.023), 0, TAU);
       ctx.fillStyle = bead;
       ctx.fill();
     }
-    strokePolyline(ctx, [p.b0, p.t0], rgba(THERMAL.steelHi, 0.35 * rim), 1.2);
-    strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.steelHi, 0.5 * rim), 1.4);
-    const wA = lerpPoint(p.t0, p.t1, 0.12);
-    const wB = lerpPoint(p.t1, p.t2, 0.14);
-    drawWireCrown(ctx, wA, wB, tp * 0.11, tp, rim);
+    strokePolyline(ctx, [p.b0, p.t0], rgba(THERMAL.steelHi, 0.48 * rim), 1.5);
+    strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.ink, 0.85), 2.3);
+    strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.steelHi, 0.66 * rim), 1.6);
+
+    // Wired crimson status pip on the receiver edge.
+    const pip = facePoint(p.b1, p.b2, hPx, 0.48, 0.72);
+    drawLed(env, pip.x, pip.y, Math.max(1.7, tp * 0.026), 0.32 + 0.36 * ledPulse(time, id + 7, 1.6), 2.4, THERMAL.crimson);
   } else if (tier === 3) {
-    // T3 견고한: steel frame + concrete blocks.
+    // T3 견고한: industrial steel frame + weathered concrete blocks.
     const concH = hPx * 0.84;
     crackPrism = prismPoints(proj, x0, y0, x1, y1, concH);
     crackH = concH;
     fillPrism(
       ctx,
       crackPrism,
-      tone(mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.35), dim),
-      tone(mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.6), dim),
-      tone(mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.5), dim),
+      tone(mixHex(HW.concY, THERMAL.ink, 0.12), dim),
+      tone(HW.concX, dim),
+      tone(HW.concTop, dim),
     );
-    // Block joints.
+    strokePolyline(ctx, [crackPrism.b0, crackPrism.b1, crackPrism.b2], rgba(THERMAL.ink, 0.92), 1.8);
+    // Block joints + bolt studs + scorch streaks.
     for (const [a, b] of [
       [crackPrism.b1, crackPrism.b2],
       [crackPrism.b0, crackPrism.b1],
     ] as const) {
       const h0 = facePoint(a, b, concH, 0.02, 0.5);
       const h1 = facePoint(a, b, concH, 0.98, 0.5);
-      strokeSegment(ctx, h0.x, h0.y, h1.x, h1.y, rgba(THERMAL.ink, 0.5), 1.1);
+      strokeSegment(ctx, h0.x, h0.y, h1.x, h1.y, rgba(THERMAL.ink, 0.78), 1.4);
+      strokeSegment(ctx, h0.x, h0.y + 1.2, h1.x, h1.y + 1.2, rgba(THERMAL.steelHi, 0.24 * rim), 1);
       for (const u of [0.33, 0.66]) {
         const v0 = facePoint(a, b, concH, u, 0.02);
         const v1 = facePoint(a, b, concH, u, 0.98);
-        strokeSegment(ctx, v0.x, v0.y, v1.x, v1.y, rgba(THERMAL.ink, 0.45), 1.1);
+        strokeSegment(ctx, v0.x, v0.y, v1.x, v1.y, rgba(THERMAL.ink, 0.68), 1.3);
       }
+      const sc0 = facePoint(a, b, concH, 0.16, 0.58);
+      const sc1 = facePoint(a, b, concH, 0.32, 0.9);
+      strokeSegment(ctx, sc0.x, sc0.y, sc1.x, sc1.y, rgba(THERMAL.ink, 0.42), Math.max(2, tp * 0.05));
     }
 
     // Steel frame posts on both visible faces.
     const post = (a: ScreenPoint, b: ScreenPoint, u0: number, u1: number): void => {
-      fillPolygon(ctx, faceQuad(a, b, concH, u0, 0, u1, 0.99), tone(THERMAL.steelMid, dim));
+      fillPolygon(ctx, faceQuad(a, b, concH, u0, 0, u1, 0.99), tone(mixHex(HW.steelX, HW.steelTop, 0.45), dim));
       const e0 = facePoint(a, b, concH, u0, 0.02);
       const e1 = facePoint(a, b, concH, u0, 0.98);
-      strokeSegment(ctx, e0.x, e0.y, e1.x, e1.y, rgba(THERMAL.steelHi, 0.5 * rim), 1.2);
+      strokeSegment(ctx, e0.x, e0.y, e1.x, e1.y, rgba(THERMAL.steelHi, 0.52 * rim), 1.3);
+      const e2 = facePoint(a, b, concH, u1, 0.02);
+      const e3 = facePoint(a, b, concH, u1, 0.98);
+      strokeSegment(ctx, e2.x, e2.y, e3.x, e3.y, rgba(THERMAL.ink, 0.82), 1.1);
+      for (const v of [0.24, 0.74]) {
+        const rp = facePoint(a, b, concH, (u0 + u1) / 2, v);
+        ctx.beginPath();
+        ctx.arc(rp.x, rp.y, Math.max(1.1, tp * 0.017), 0, TAU);
+        ctx.fillStyle = rgba(THERMAL.steelHi, 0.6 * rim);
+        ctx.fill();
+      }
     };
     post(crackPrism.b1, crackPrism.b2, 0.03, 0.12);
     post(crackPrism.b1, crackPrism.b2, 0.44, 0.52);
@@ -1578,39 +1828,60 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
     // Diagonal steel brace on the +x face.
     const da = facePoint(crackPrism.b1, crackPrism.b2, concH, 0.12, 0.12);
     const db = facePoint(crackPrism.b1, crackPrism.b2, concH, 0.86, 0.82);
-    strokeSegment(ctx, da.x, da.y, db.x, db.y, tone(THERMAL.steelMid, dim), Math.max(2.6, tp * 0.055));
-    strokeSegment(ctx, da.x, da.y - 0.8, db.x, db.y - 0.8, rgba(THERMAL.steelHi, 0.45 * rim), 1);
+    strokeSegment(ctx, da.x, da.y, db.x, db.y, rgba(THERMAL.ink, 0.85), Math.max(3.4, tp * 0.07));
+    strokeSegment(ctx, da.x, da.y, db.x, db.y, tone(mixHex(HW.steelTop, THERMAL.steelLight, 0.35), dim), Math.max(2.2, tp * 0.046));
+    strokeSegment(ctx, da.x, da.y - 1, db.x, db.y - 1, rgba(THERMAL.steelHi, 0.55 * rim), 1.2);
 
     // Top steel beam frame (overhangs slightly).
     const beamH = hPx - concH;
     const beam = prismPoints(proj, x0 - 0.015, y0 - 0.015, x1 + 0.015, y1 + 0.015, beamH, concH);
-    fillPrism(ctx, beam, tone(THERMAL.steel, dim), tone(THERMAL.steelMid, dim), tone(mixHex(THERMAL.steelMid, THERMAL.steelLight, 0.5), dim));
-    strokePolyline(ctx, [beam.t0, beam.t1, beam.t2], rgba(THERMAL.steelHi, 0.58 * rim), 1.5);
-    strokeSegment(ctx, beam.t0.x, beam.t0.y, beam.b0.x, beam.b0.y, rgba(THERMAL.steelHi, 0.32 * rim), 1);
+    fillPrism(
+      ctx,
+      beam,
+      tone(HW.steelY, dim),
+      tone(HW.steelX, dim),
+      tone(mixHex(HW.steelTop, THERMAL.steelMid, 0.2), dim),
+    );
+    strokePolyline(ctx, [beam.t0, beam.t1, beam.t2], rgba(THERMAL.ink, 0.78), 2.2);
+    strokePolyline(ctx, [beam.t0, beam.t1, beam.t2], rgba(THERMAL.steelHi, 0.68 * rim), 1.5);
+    strokeSegment(ctx, beam.t0.x, beam.t0.y, beam.b0.x, beam.b0.y, rgba(THERMAL.steelHi, 0.42 * rim), 1.3);
+    // Beam rivets.
+    for (let i = 0; i < 4; i += 1) {
+      const rp = lerpPoint(beam.t1, beam.t2, 0.15 + i * 0.23);
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y + tp * 0.018, Math.max(1.1, tp * 0.017), 0, TAU);
+      ctx.fillStyle = rgba(THERMAL.steelHi, 0.62 * rim);
+      ctx.fill();
+    }
 
     // Concrete cap block on top.
     const cap = prismPoints(proj, x0 + 0.16, y0 + 0.2, x1 - 0.16, y1 - 0.2, tp * 0.075, hPx);
     fillPrism(
       ctx,
       cap,
-      tone(THERMAL.concreteDark, dim),
-      tone(THERMAL.concrete, dim),
-      tone(mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.6), dim),
+      tone(mixHex(HW.concY, THERMAL.ink, 0.1), dim),
+      tone(HW.concX, dim),
+      tone(HW.concLit, dim),
     );
-    strokePolyline(ctx, [cap.t0, cap.t1, cap.t2], rgba(THERMAL.coolWhite, 0.26 * rim), 1.1);
+    strokePolyline(ctx, [cap.t0, cap.t1, cap.t2], rgba(THERMAL.ink, 0.8), 1.6);
+    strokePolyline(ctx, [cap.t0, cap.t1, cap.t2], rgba(THERMAL.steelHi, 0.58 * rim), 1.2);
+    // Work-light LED on the concrete cap.
+    const capMid = lerpPoint(cap.t1, cap.t2, 0.52);
+    drawLed(env, capMid.x, capMid.y - tp * 0.012, Math.max(1.8, tp * 0.028), 0.38 + 0.4 * ledPulse(time, id + 11, 1.8), 2.6, THERMAL.crimson);
   } else {
-    // T4 완성된: thick wall, reinforced plates, buttresses, warning lamps.
+    // T4 완성된: thick armored wall, bolted steel plates, buttresses, crimson warning lamps.
     const wallH = hPx * 0.84;
     crackPrism = prismPoints(proj, x0, y0, x1, y1, wallH);
     crackH = wallH;
     fillPrism(
       ctx,
       crackPrism,
-      tone(mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.36), dim),
-      tone(mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.62), dim),
-      tone(mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.5), dim),
+      tone(mixHex(HW.concY, THERMAL.ink, 0.1), dim),
+      tone(HW.concX, dim),
+      tone(HW.concTop, dim),
     );
-    // Formwork lines.
+    strokePolyline(ctx, [crackPrism.b0, crackPrism.b1, crackPrism.b2], rgba(THERMAL.ink, 0.94), 2);
+    // Formwork lines + warm worn lips.
     for (const [a, b] of [
       [crackPrism.b1, crackPrism.b2],
       [crackPrism.b0, crackPrism.b1],
@@ -1618,12 +1889,13 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
       for (const v of [0.34, 0.67]) {
         const l0 = facePoint(a, b, wallH, 0.03, v);
         const l1 = facePoint(a, b, wallH, 0.97, v);
-        strokeSegment(ctx, l0.x, l0.y, l1.x, l1.y, rgba(THERMAL.ink, 0.45), 1.1);
+        strokeSegment(ctx, l0.x, l0.y, l1.x, l1.y, rgba(THERMAL.ink, 0.62), 1.3);
+        strokeSegment(ctx, l0.x, l0.y + 1.2, l1.x, l1.y + 1.2, rgba(THERMAL.steelHi, 0.22 * rim), 1);
       }
       for (const u of [0.33, 0.66]) {
         const l0 = facePoint(a, b, wallH, u, 0.03);
         const l1 = facePoint(a, b, wallH, u, 0.97);
-        strokeSegment(ctx, l0.x, l0.y, l1.x, l1.y, rgba(THERMAL.ink, 0.38), 1);
+        strokeSegment(ctx, l0.x, l0.y, l1.x, l1.y, rgba(THERMAL.ink, 0.52), 1.2);
       }
     }
     // Buttress bands at the wall ends.
@@ -1635,22 +1907,30 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
         [0.0, 0.07],
         [0.93, 1.0],
       ] as const) {
-        fillPolygon(ctx, faceQuad(a, b, wallH, u0, 0, u1, 0.97), tone(THERMAL.steelMid, dim));
+        fillPolygon(ctx, faceQuad(a, b, wallH, u0, 0, u1, 0.97), tone(mixHex(HW.steelX, HW.steelTop, 0.42), dim));
         const e0 = facePoint(a, b, wallH, u0, 0.02);
         const e1 = facePoint(a, b, wallH, u0, 0.96);
-        strokeSegment(ctx, e0.x, e0.y, e1.x, e1.y, rgba(THERMAL.steelHi, 0.45 * rim), 1.2);
+        strokeSegment(ctx, e0.x, e0.y, e1.x, e1.y, rgba(THERMAL.steelHi, 0.55 * rim), 1.4);
+        const e2 = facePoint(a, b, wallH, u1, 0.02);
+        const e3 = facePoint(a, b, wallH, u1, 0.96);
+        strokeSegment(ctx, e2.x, e2.y, e3.x, e3.y, rgba(THERMAL.ink, 0.85), 1.1);
       }
     }
     // Bolted steel armor plates on the +x face.
-    const plateFill = tone(mixHex(THERMAL.steel, THERMAL.steelMid, 0.55), dim);
+    const plateFill = tone(mixHex(HW.steelX, HW.steelTop, 0.5), dim);
     for (const [u0, u1] of [
       [0.11, 0.47],
       [0.53, 0.89],
     ] as const) {
       const q = faceQuad(crackPrism.b1, crackPrism.b2, wallH, u0, 0.16, u1, 0.64);
       fillPolygon(ctx, q, plateFill);
-      strokePolygon(ctx, q, rgba(THERMAL.ink, 0.78), 1.3);
-      strokeSegment(ctx, q[3].x, q[3].y, q[2].x, q[2].y, rgba(THERMAL.steelHi, 0.45 * rim), 1.1);
+      strokePolygon(ctx, q, rgba(THERMAL.ink, 0.92), 1.5);
+      strokeSegment(ctx, q[3].x, q[3].y, q[2].x, q[2].y, rgba(THERMAL.steelHi, 0.55 * rim), 1.4);
+      // Weld seam across the plate.
+      const w0 = facePoint(crackPrism.b1, crackPrism.b2, wallH, u0 + 0.02, 0.3);
+      const w1 = facePoint(crackPrism.b1, crackPrism.b2, wallH, u1 - 0.02, 0.3);
+      strokeSegment(ctx, w0.x, w0.y, w1.x, w1.y, rgba(THERMAL.ink, 0.68), 1.2);
+      strokeSegment(ctx, w0.x, w0.y - 1, w1.x, w1.y - 1, rgba(THERMAL.steelHi, 0.32 * rim), 1);
       for (const [ru, rv] of [
         [u0 + 0.04, 0.21],
         [u1 - 0.04, 0.21],
@@ -1659,20 +1939,22 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
       ] as const) {
         const rp = facePoint(crackPrism.b1, crackPrism.b2, wallH, ru, rv);
         ctx.beginPath();
-        ctx.arc(rp.x, rp.y, Math.max(1, tp * 0.018), 0, TAU);
-        ctx.fillStyle = rgba(THERMAL.steelHi, 0.62 * rim);
+        ctx.arc(rp.x, rp.y, Math.max(1.2, tp * 0.021), 0, TAU);
+        ctx.fillStyle = rgba(THERMAL.steelHi, 0.6 * rim);
         ctx.fill();
       }
     }
-    // Plate + hazard slashes on the -y face.
+    // Plate + crimson hazard slashes on the -y face.
     const plateY = faceQuad(crackPrism.b0, crackPrism.b1, wallH, 0.16, 0.2, 0.84, 0.62);
-    fillPolygon(ctx, plateY, tone(mixHex(THERMAL.steel, THERMAL.steelMid, 0.45), dim));
-    strokePolygon(ctx, plateY, rgba(THERMAL.ink, 0.75), 1.3);
+    fillPolygon(ctx, plateY, tone(mixHex(HW.steelX, HW.steelTop, 0.36), dim));
+    strokePolygon(ctx, plateY, rgba(THERMAL.ink, 0.9), 1.5);
+    strokeSegment(ctx, plateY[3].x, plateY[3].y, plateY[2].x, plateY[2].y, rgba(THERMAL.steelHi, 0.45 * rim), 1.2);
     for (let i = 0; i < 3; i += 1) {
       const u = 0.3 + i * 0.16;
       const a = facePoint(crackPrism.b0, crackPrism.b1, wallH, u, 0.24);
       const b = facePoint(crackPrism.b0, crackPrism.b1, wallH, u + 0.05, 0.58);
-      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.6), Math.max(1.6, tp * 0.034));
+      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.85), Math.max(2.4, tp * 0.045));
+      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.crimson, 0.72 * rim), Math.max(1.2, tp * 0.022));
     }
 
     // Parapet cap with steel cladding.
@@ -1680,14 +1962,15 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
     fillPrism(
       ctx,
       cap,
-      tone(THERMAL.steel, dim),
-      tone(THERMAL.steelMid, dim),
-      tone(mixHex(THERMAL.steelMid, THERMAL.steelLight, 0.55), dim),
+      tone(HW.steelY, dim),
+      tone(HW.steelX, dim),
+      tone(mixHex(HW.steelTop, THERMAL.steelMid, 0.15), dim),
     );
-    strokePolyline(ctx, [cap.t0, cap.t1, cap.t2], rgba(THERMAL.steelHi, 0.62 * rim), 1.6);
-    strokePolyline(ctx, [cap.t3, cap.t0], rgba(THERMAL.steelHi, 0.35 * rim), 1.2);
+    strokePolyline(ctx, [cap.t0, cap.t1, cap.t2], rgba(THERMAL.ink, 0.85), 2.2);
+    strokePolyline(ctx, [cap.t0, cap.t1, cap.t2], rgba(THERMAL.steelHi, 0.68 * rim), 1.6);
+    strokePolyline(ctx, [cap.t3, cap.t0], rgba(THERMAL.steelHi, 0.42 * rim), 1.3);
 
-    // Warning lamps on posts (cold-white blink — the only bright elements).
+    // Crimson warning beacons on short posts (pulsing sensor lamps — the only saturated elements).
     const lamps: ReadonlyArray<{ a: ScreenPoint; b: ScreenPoint; t: number }> = [
       { a: cap.t0, b: cap.t1, t: 0.12 },
       { a: cap.t1, b: cap.t2, t: 0.56 },
@@ -1695,23 +1978,19 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
     for (let li = 0; li < lamps.length; li += 1) {
       const lp = lamps[li];
       const base = lerpPoint(lp.a, lp.b, lp.t);
-      const postH = tp * 0.12;
-      strokeSegment(ctx, base.x, base.y, base.x, base.y - postH, tone(THERMAL.steelDark, dim, 0.12), Math.max(2, tp * 0.032));
+      const postH = tp * 0.14;
+      strokeSegment(ctx, base.x, base.y, base.x, base.y - postH, tone(THERMAL.ink, dim, 0.06), Math.max(2.6, tp * 0.042));
+      strokeSegment(ctx, base.x, base.y, base.x, base.y - postH, tone(HW.steelX, dim), Math.max(1.2, tp * 0.02));
       const hy = base.y - postH - tp * 0.02;
       ctx.beginPath();
-      ctx.arc(base.x, hy, Math.max(2.6, tp * 0.05), 0, TAU);
-      ctx.fillStyle = tone(THERMAL.steel, dim);
+      ctx.arc(base.x, hy, Math.max(3.2, tp * 0.058), 0, TAU);
+      ctx.fillStyle = tone(HW.steelY, dim);
       ctx.fill();
       ctx.strokeStyle = rgba(THERMAL.steelHi, 0.55 * rim);
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 1.2;
       ctx.stroke();
-      const blink = 0.5 + 0.5 * Math.sin(time * 2.6 + id * 1.7 + li * 2.3);
-      const lit = 0.3 + 0.7 * blink * blink;
-      ctx.beginPath();
-      ctx.arc(base.x, hy - 0.5, Math.max(1.8, tp * 0.03), 0, TAU);
-      ctx.fillStyle = rgba(THERMAL.hot, 0.35 + 0.65 * lit);
-      ctx.fill();
-      glowBlob(env, base.x, hy, tp * (0.1 + 0.05 * lit), 0.2 * lit, THERMAL.coolWhite);
+      const lit = ledPulse(time, id * 0.21 + li * 2.3, 3.1);
+      drawLed(env, base.x, hy - 0.5, Math.max(2.4, tp * 0.044), 0.55 + 0.45 * lit, 5.2, THERMAL.crimsonBright);
     }
   }
 
@@ -1737,21 +2016,22 @@ function drawBarricadeBody(ctx: CanvasRenderingContext2D, env: StructureEnv, inf
     ctx.fill();
   }
 
-  // Hit flash + glow pop.
+  // Hit flash + glow pop (warm-white dust flash).
   if (hit > 0) {
-    fillPolygon(ctx, prismSilhouette(p), rgba(THERMAL.coolWhite, 0.26 * hit));
+    fillPolygon(ctx, prismSilhouette(p), rgba(THERMAL.hotSoft, 0.2 * hit));
     const mid = { x: (p.t1.x + p.b1.x) * 0.5, y: (p.t1.y + p.b1.y) * 0.5 };
-    glowBlob(env, mid.x, mid.y, tp * 0.5, 0.2 * hit, THERMAL.coolWhite);
+    glowBlob(env, mid.x, mid.y, tp * 0.5, 0.16 * hit, THERMAL.hotSoft);
   }
 
-  // Built / upgraded pulse ring.
+  // Built / upgraded pulse ring (warm-white rim + crimson accent).
   if (pulse > 0) {
     const grow = 1 - pulse;
     const ring = prismPoints(proj, x0 - 0.04 - grow * 0.12, y0 - 0.04 - grow * 0.12, x1 + 0.04 + grow * 0.12, y1 + 0.04 + grow * 0.12, hPx);
-    strokePolyline(ctx, [ring.b0, ring.b1, ring.b2], rgba(THERMAL.hot, 0.72 * pulse), 2.2);
-    strokePolygon(ctx, [ring.t0, ring.t1, ring.t2, ring.t3], rgba(THERMAL.hot, 0.55 * pulse), 1.8);
-    fillPolygon(ctx, prismSilhouette(p), rgba(THERMAL.coolWhite, 0.18 * pulse));
-    glowBlob(env, p.t1.x, p.t1.y - tp * 0.08, tp * (0.5 + 0.28 * pulse), 0.24 * pulse, THERMAL.coolWhite);
+    strokePolyline(ctx, [ring.b0, ring.b1, ring.b2], rgba(THERMAL.coolWhite, 0.55 * pulse), 1.8);
+    strokePolygon(ctx, [ring.t0, ring.t1, ring.t2, ring.t3], rgba(THERMAL.white, 0.4 * pulse), 1.4);
+    strokeSegment(ctx, ring.t0.x, ring.t0.y, ring.t0.x + (ring.t1.x - ring.t0.x) * 0.35, ring.t0.y + (ring.t1.y - ring.t0.y) * 0.35, rgba(THERMAL.crimson, 0.75 * pulse), 2);
+    fillPolygon(ctx, prismSilhouette(p), rgba(THERMAL.coolWhite, 0.13 * pulse));
+    glowBlob(env, p.t1.x, p.t1.y - tp * 0.08, tp * (0.5 + 0.28 * pulse), 0.18 * pulse, THERMAL.hotSoft);
   }
 
   // Dust ticks from recent hits.
@@ -1820,21 +2100,38 @@ function drawSelectionBracket(
   cellX: number,
   cellY: number,
   tp: number,
+  strong = true,
 ): void {
   const inset = 0.025;
   const quad = cellQuad(env.proj, cellX, cellY, inset);
-  strokePolygon(ctx, quad, rgba(THERMAL.coolWhite, 0.6), 1.6);
-  drawCellBrackets(ctx, env.proj, cellX, cellY, inset, rgba(THERMAL.hot, 0.95), Math.max(2, tp * 0.05), 0.2);
-  const g = env.glowCtx;
-  if (g) {
-    g.save();
-    try {
-      tracePolygon(g, quad);
-      g.strokeStyle = rgba(THERMAL.coolWhite, 0.26);
-      g.lineWidth = Math.max(4, tp * 0.12);
-      g.stroke();
-    } finally {
-      g.restore();
+  // Dark underlay keeps the bracket readable over light rubble/characters.
+  strokePolygon(ctx, quad, rgba(THERMAL.ink, strong ? 0.72 : 0.5), strong ? 3.2 : 2.4);
+  strokePolygon(ctx, quad, rgba(THERMAL.coolWhite, strong ? 0.72 : 0.4), strong ? 1.6 : 1.2);
+  const bw = Math.max(1.7, tp * (strong ? 0.052 : 0.036));
+  drawCellBrackets(ctx, env.proj, cellX, cellY, inset, rgba(THERMAL.ink, 0.8), bw + 2, strong ? 0.22 : 0.17);
+  drawCellBrackets(
+    ctx,
+    env.proj,
+    cellX,
+    cellY,
+    inset,
+    rgba(THERMAL.coolWhite, strong ? 0.96 : 0.74),
+    bw,
+    strong ? 0.22 : 0.17,
+  );
+  drawCrimsonTicks(ctx, env.proj, cellX, cellY, inset, strong ? 0.1 : 0.08, Math.max(1.9, tp * (strong ? 0.052 : 0.038)), strong);
+  if (strong) {
+    const g = env.glowCtx;
+    if (g) {
+      g.save();
+      try {
+        tracePolygon(g, quad);
+        g.strokeStyle = rgba(THERMAL.coolWhite, 0.28);
+        g.lineWidth = Math.max(4, tp * 0.12);
+        g.stroke();
+      } finally {
+        g.restore();
+      }
     }
   }
 }
@@ -1854,18 +2151,23 @@ function drawBarricadeGhost(env: StructureEnv, b: Barricade): void {
   ctx.save();
   try {
     ctx.lineJoin = 'miter';
-    // Ground footprint + cell frame.
-    fillPolygon(ctx, cellQuad(proj, cell.x, cell.y, 0.06), rgba(THERMAL.coolWhite, 0.1));
-    strokePolygon(ctx, cellQuad(proj, cell.x, cell.y, 0.04), rgba(THERMAL.hotSoft, 0.6), 1.4);
-    // Translucent cold-white mass.
-    fillPolygon(ctx, [p.b0, p.b1, p.t1, p.t0], rgba(THERMAL.coolWhite, 0.14));
-    fillPolygon(ctx, [p.b1, p.b2, p.t2, p.t1], rgba(THERMAL.coolWhite, 0.2));
-    fillPolygon(ctx, [p.t0, p.t1, p.t2, p.t3], rgba(THERMAL.hot, 0.24));
-    // Hatching + wireframe.
-    drawHatch(ctx, sil, Math.max(4.5, tp * 0.13), rgba(THERMAL.hot, 0.5), 1);
-    strokePolygon(ctx, sil, rgba(THERMAL.hot, 0.85), 1.5);
-    strokePolygon(ctx, [p.t0, p.t1, p.t2, p.t3], rgba(THERMAL.white, 0.9), 1.4);
-    strokeSegment(ctx, p.b1.x, p.b1.y, p.t1.x, p.t1.y, rgba(THERMAL.hot, 0.55), 1);
+    ctx.lineCap = 'butt';
+    // Ground footprint + cell frame (first traced polygon stays the inset cell quad).
+    fillPolygon(ctx, cellQuad(proj, cell.x, cell.y, 0.06), rgba(THERMAL.coolWhite, 0.12));
+    strokePolygon(ctx, cellQuad(proj, cell.x, cell.y, 0.04), rgba(THERMAL.coolWhite, 0.74), 1.6);
+    // Translucent warm-white mass with a crimson top face.
+    fillPolygon(ctx, [p.b0, p.b1, p.t1, p.t0], rgba(THERMAL.coolWhite, 0.17));
+    fillPolygon(ctx, [p.b1, p.b2, p.t2, p.t1], rgba(THERMAL.coolWhite, 0.23));
+    fillPolygon(ctx, [p.t0, p.t1, p.t2, p.t3], rgba(THERMAL.crimson, 0.26));
+    // Hatching + dashed wireframe silhouette.
+    drawHatch(ctx, sil, Math.max(4.5, tp * 0.13), rgba(THERMAL.coolWhite, 0.52), 1.2);
+    ctx.setLineDash([Math.max(3.5, tp * 0.12), Math.max(2.2, tp * 0.075)]);
+    strokePolygon(ctx, sil, rgba(THERMAL.coolWhite, 0.96), 1.9);
+    strokePolygon(ctx, [p.t0, p.t1, p.t2, p.t3], rgba(THERMAL.crimsonBright, 0.96), 1.8);
+    strokeSegment(ctx, p.b1.x, p.b1.y, p.t1.x, p.t1.y, rgba(THERMAL.coolWhite, 0.7), 1.3);
+    // Crimson corner ticks.
+    drawCrimsonTicks(ctx, proj, cell.x, cell.y, 0.04, 0.09, Math.max(1.7, tp * 0.038), false);
+    ctx.setLineDash([]);
   } finally {
     ctx.restore();
   }
@@ -1956,16 +2258,23 @@ function drawSandbagEllipse(
   tp: number,
   scale = 1,
 ): void {
+  // Lifted burlap lump with a warm-gray top ridge + tie crease (reads under post).
   ctx.beginPath();
   ctx.ellipse(x, y, tp * 0.12 * scale, tp * 0.08 * scale, 0, 0, TAU);
-  ctx.fillStyle = mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.45);
+  ctx.fillStyle = mixHex(HW.concX, THERMAL.concreteLight, 0.35);
   ctx.fill();
-  ctx.strokeStyle = rgba(THERMAL.ink, 0.65);
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = rgba(THERMAL.ink, 0.92);
+  ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.beginPath();
-  ctx.ellipse(x, y - 1, tp * 0.085 * scale, tp * 0.048 * scale, 0, Math.PI, TAU);
-  ctx.strokeStyle = rgba(THERMAL.concreteEdge, 0.55);
+  ctx.ellipse(x - tp * 0.012 * scale, y - 1, tp * 0.072 * scale, tp * 0.036 * scale, 0, Math.PI * 1.05, TAU * 0.97);
+  ctx.strokeStyle = rgba(THERMAL.concreteEdge, 0.86);
+  ctx.lineWidth = 1.35;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - tp * 0.075 * scale, y + tp * 0.025 * scale);
+  ctx.lineTo(x + tp * 0.06 * scale, y + tp * 0.03 * scale);
+  ctx.strokeStyle = rgba(THERMAL.ink, 0.58);
   ctx.lineWidth = 1.1;
   ctx.stroke();
 }
@@ -1992,8 +2301,8 @@ function drawSandbagCollar(
 
 function drawTowerPlinth(ctx: CanvasRenderingContext2D, env: StructureEnv, info: TowerDrawInfo): void {
   const proj = env.proj;
-  const { cx, cy, tp, spec } = info;
-  fillGroundDisc(ctx, proj, cx, cy, spec.baseRadius + 0.1, rgba(THERMAL.ink, 0.55), 14);
+  const { cx, cy, tp, spec, time, id } = info;
+  fillGroundDisc(ctx, proj, cx, cy, spec.baseRadius + 0.1, rgba(THERMAL.ink, 0.72), 14);
   drawCylinder(
     ctx,
     proj,
@@ -2002,20 +2311,29 @@ function drawTowerPlinth(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
     spec.baseRadius,
     0,
     tp * 0.11,
-    mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.42),
-    THERMAL.concreteDark,
-    rgba(THERMAL.concreteEdge, 0.85),
+    mixHex(HW.concTop, HW.concLit, 0.3),
+    mixHex(HW.concY, THERMAL.ink, 0.15),
+    rgba(THERMAL.concreteEdge, 0.95),
     14,
   );
-  // Anchor bolts around the plate.
-  ctx.fillStyle = rgba(THERMAL.steelHi, 0.55);
+  // Dark outer grounding ring + bright inner wear ring so the tower footprint reads on ruins.
+  strokeGroundRing(ctx, proj, cx, cy, spec.baseRadius + 0.035, rgba(THERMAL.ink, 0.75), Math.max(1.6, tp * 0.04), 16);
+  strokeGroundRing(ctx, proj, cx, cy, spec.baseRadius + 0.015, rgba(THERMAL.steelHi, 0.46), Math.max(1.1, tp * 0.024), 16);
+  // Panel seams + anchor bolts around the plate.
   for (let i = 0; i < 4; i += 1) {
     const a = Math.PI * 0.25 + i * Math.PI * 0.5;
+    const ia = proj.project(cx + Math.cos(a) * spec.baseRadius * 0.42, cy + Math.sin(a) * spec.baseRadius * 0.42, tp * 0.11);
+    const oa = proj.project(cx + Math.cos(a) * spec.baseRadius * 0.94, cy + Math.sin(a) * spec.baseRadius * 0.94, tp * 0.11);
+    strokeSegment(ctx, ia.x, ia.y, oa.x, oa.y, rgba(THERMAL.ink, 0.72), 1.3);
     const bp = proj.project(cx + Math.cos(a) * spec.baseRadius * 0.76, cy + Math.sin(a) * spec.baseRadius * 0.76, tp * 0.11);
     ctx.beginPath();
-    ctx.arc(bp.x, bp.y, Math.max(1, tp * 0.02), 0, TAU);
+    ctx.arc(bp.x, bp.y, Math.max(1.3, tp * 0.026), 0, TAU);
+    ctx.fillStyle = rgba(THERMAL.steelHi, 0.68);
     ctx.fill();
   }
+  // Small crimson base status LED on the plinth front lip.
+  const lip = proj.project(cx + spec.baseRadius * 0.5, cy + spec.baseRadius * 0.5, tp * 0.07);
+  drawLed(env, lip.x, lip.y, Math.max(1.6, tp * 0.026), 0.45 + 0.35 * ledPulse(time, id + 5, 1.7), 2.8, THERMAL.crimson);
   // Overdrive pulse ring.
   if (info.overdrivePulse > 0) {
     strokeGroundRing(
@@ -2024,10 +2342,11 @@ function drawTowerPlinth(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
       cx,
       cy,
       spec.baseRadius + 0.07,
-      rgba(THERMAL.coolWhite, 0.22 + 0.45 * info.overdrivePulse),
-      2,
+      rgba(THERMAL.coolWhite, 0.28 + 0.42 * info.overdrivePulse),
+      2.2,
       24,
     );
+    strokeGroundRing(ctx, proj, cx, cy, spec.baseRadius + 0.105, rgba(THERMAL.crimson, 0.35 + 0.4 * info.overdrivePulse), 1.4, 24);
   }
 }
 
@@ -2052,18 +2371,20 @@ function drawPistolTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
     mastR,
     plateH,
     mastH,
-    THERMAL.steel,
-    THERMAL.steelDark,
-    rgba(THERMAL.steelMid, 0.9),
+    mixHex(HW.steelX, HW.steelTop, 0.5),
+    HW.steelY,
+    rgba(THERMAL.steelHi, 0.72),
     10,
   );
   // Cross braces + sheen on the mast front.
   const mastTop = g0.y - plateH - mastH;
   const rx = tp * mastR * 0.85;
-  const brace = rgba(THERMAL.steelLight, 0.6);
-  strokeSegment(ctx, g0.x - rx, g0.y - plateH - 1, g0.x + rx * 0.72, mastTop + 1, brace, 1.3);
-  strokeSegment(ctx, g0.x + rx, g0.y - plateH - 1, g0.x - rx * 0.72, mastTop + 1, brace, 1.3);
-  strokeSegment(ctx, g0.x - rx * 0.3, g0.y - plateH - 2, g0.x - rx * 0.3, mastTop + 2, rgba(THERMAL.steelHi, 0.24), 1.2);
+  const brace = rgba(THERMAL.steelLight, 0.92);
+  strokeSegment(ctx, g0.x - rx, g0.y - plateH - 1, g0.x + rx * 0.72, mastTop + 1, rgba(THERMAL.ink, 0.85), 2.2);
+  strokeSegment(ctx, g0.x + rx, g0.y - plateH - 1, g0.x - rx * 0.72, mastTop + 1, rgba(THERMAL.ink, 0.85), 2.2);
+  strokeSegment(ctx, g0.x - rx, g0.y - plateH - 1, g0.x + rx * 0.72, mastTop + 1, brace, 1.2);
+  strokeSegment(ctx, g0.x + rx, g0.y - plateH - 1, g0.x - rx * 0.72, mastTop + 1, brace, 1.2);
+  strokeSegment(ctx, g0.x - rx * 0.3, g0.y - plateH - 2, g0.x - rx * 0.3, mastTop + 2, rgba(THERMAL.steelHi, 0.5), 1.4);
 
   // Platform disc + railing.
   const platH = tp * 0.065;
@@ -2076,24 +2397,27 @@ function drawPistolTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
     platR,
     platformZ,
     platH,
-    mixHex(THERMAL.steel, THERMAL.steelMid, 0.6),
-    THERMAL.steelDark,
-    rgba(THERMAL.steelHi, 0.6),
+    mixHex(HW.steelTop, THERMAL.steelLight, 0.28),
+    HW.steelY,
+    rgba(THERMAL.steelHi, 0.82),
     12,
   );
   const railZ = platformZ + platH;
   const railY = g0.y - railZ;
   const railHalf = tp * platR * 0.94;
   const railH = tp * 0.085;
-  ctx.strokeStyle = rgba(THERMAL.steelLight, 0.62);
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = rgba(THERMAL.ink, 0.8);
+  ctx.lineWidth = 2.3;
   ctx.beginPath();
   ctx.moveTo(g0.x - railHalf, railY - 2);
   ctx.lineTo(g0.x - railHalf, railY - railH);
   ctx.lineTo(g0.x + railHalf, railY - railH);
   ctx.lineTo(g0.x + railHalf, railY - 2);
   ctx.stroke();
-  strokeSegment(ctx, g0.x - railHalf, railY - railH * 0.55, g0.x + railHalf, railY - railH * 0.55, rgba(THERMAL.steelLight, 0.4), 1);
+  ctx.strokeStyle = rgba(THERMAL.steelLight, 0.95);
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  strokeSegment(ctx, g0.x - railHalf, railY - railH * 0.55, g0.x + railHalf, railY - railH * 0.55, rgba(THERMAL.steelHi, 0.62), 1.2);
 
   // Turret pivot.
   const pivotZ = railZ + tp * 0.1;
@@ -2101,10 +2425,10 @@ function drawPistolTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
   const recoil = shot * spec.recoil * U;
   ctx.beginPath();
   ctx.arc(pivot.x, pivot.y + tp * 0.02, tp * 0.075, 0, TAU);
-  ctx.fillStyle = THERMAL.steelDark;
+  ctx.fillStyle = HW.steelY;
   ctx.fill();
-  ctx.strokeStyle = rgba(THERMAL.steelMid, 0.9);
-  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = rgba(THERMAL.steelHi, 0.65);
+  ctx.lineWidth = 1.4;
   ctx.stroke();
 
   // Searchlight (small lamp Lv1-3, large searchlight Lv4) on the left of the gun.
@@ -2112,51 +2436,47 @@ function drawPistolTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
   const lampOff = (large ? 0.2 : 0.15) * tp;
   const lampDist = (large ? 0.12 : 0.03) * tp;
   const lampC = alongPoint(pivot, aimX, aimY, px, py, lampDist, -lampOff);
-  strokeSegment(ctx, pivot.x, pivot.y, lampC.x, lampC.y, rgba(THERMAL.steelMid, 0.8), Math.max(1.5, tp * 0.03));
+  strokeSegment(ctx, pivot.x, pivot.y, lampC.x, lampC.y, rgba(THERMAL.steelMid, 0.68), Math.max(1.5, tp * 0.03));
   const lampR = large ? tp * 0.105 : tp * 0.07;
 
   if (large) {
-    // Subtle cold searchlight cone.
+    // Subtle warm searchlight cone (low alpha, never white line art).
     const coneLen = tp * 1.45;
     const spread = 0.3;
     const c1 = { x: lampC.x + (aimX * Math.cos(spread) - aimY * Math.sin(spread)) * coneLen, y: lampC.y + (aimX * Math.sin(spread) + aimY * Math.cos(spread)) * coneLen };
     const c2 = { x: lampC.x + (aimX * Math.cos(-spread) - aimY * Math.sin(-spread)) * coneLen, y: lampC.y + (aimX * Math.sin(-spread) + aimY * Math.cos(-spread)) * coneLen };
-    fillPolygon(ctx, [lampC, c1, c2], rgba(THERMAL.coolWhite, 0.055));
-    strokeSegment(ctx, lampC.x, lampC.y, c1.x, c1.y, rgba(THERMAL.coolWhite, 0.1), 1);
-    strokeSegment(ctx, lampC.x, lampC.y, c2.x, c2.y, rgba(THERMAL.coolWhite, 0.1), 1);
+    fillPolygon(ctx, [lampC, c1, c2], rgba(THERMAL.hotSoft, 0.045));
+    strokeSegment(ctx, lampC.x, lampC.y, c1.x, c1.y, rgba(THERMAL.hotSoft, 0.08), 1);
+    strokeSegment(ctx, lampC.x, lampC.y, c2.x, c2.y, rgba(THERMAL.hotSoft, 0.08), 1);
   }
   ctx.beginPath();
   ctx.arc(lampC.x, lampC.y, lampR, 0, TAU);
-  ctx.fillStyle = THERMAL.steelDark;
+  ctx.fillStyle = HW.steelY;
   ctx.fill();
-  ctx.strokeStyle = rgba(THERMAL.steelLight, 0.82);
-  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = rgba(THERMAL.steelLight, 0.95);
+  ctx.lineWidth = 1.6;
   ctx.stroke();
   const lens = { x: lampC.x + aimX * lampR * 0.45, y: lampC.y + aimY * lampR * 0.45 };
-  const flick = 0.75 + 0.25 * Math.sin(time * 7.3 + id);
+  const flick = 0.78 + 0.22 * Math.sin(time * 7.3 + id);
   ctx.beginPath();
-  ctx.arc(lens.x, lens.y, lampR * 0.52, 0, TAU);
-  ctx.fillStyle = rgba(THERMAL.hot, 0.84 * flick);
+  ctx.arc(lens.x, lens.y, lampR * 0.58, 0, TAU);
+  ctx.fillStyle = rgba(THERMAL.hotSoft, 0.9 * flick);
   ctx.fill();
-  glowBlob(env, lens.x, lens.y, lampR * (large ? 3.0 : 2.1), (large ? 0.26 : 0.16) * flick, THERMAL.coolWhite);
+  glowBlob(env, lens.x, lens.y, lampR * (large ? 3.0 : 2.1), (large ? 0.26 : 0.16) * flick, THERMAL.hotSoft);
 
-  // Sensor / monitor lamp (Lv2+) on the opposite side.
+  // Sensor / monitor lamp (Lv2+) on the opposite side — crimson sensor LED.
   if (spec.sensor) {
     const senC = alongPoint(pivot, aimX, aimY, px, py, -0.02 * tp, 0.17 * tp);
-    strokeSegment(ctx, pivot.x, pivot.y, senC.x, senC.y, rgba(THERMAL.steelMid, 0.72), Math.max(1.2, tp * 0.022));
+    strokeSegment(ctx, pivot.x, pivot.y, senC.x, senC.y, rgba(THERMAL.steelMid, 0.62), Math.max(1.2, tp * 0.022));
     ctx.beginPath();
     ctx.ellipse(senC.x, senC.y, tp * 0.065, tp * 0.048, Math.atan2(aimY, aimX), 0, TAU);
-    ctx.fillStyle = THERMAL.steelDark;
+    ctx.fillStyle = mixHex(THERMAL.ink, THERMAL.steelDark, 0.5);
     ctx.fill();
-    ctx.strokeStyle = rgba(THERMAL.steelLight, 0.75);
+    ctx.strokeStyle = rgba(THERMAL.steelMid, 0.62);
     ctx.lineWidth = 1.2;
     ctx.stroke();
     const dot = { x: senC.x + aimX * tp * 0.03, y: senC.y + aimY * tp * 0.03 };
-    ctx.beginPath();
-    ctx.arc(dot.x, dot.y, Math.max(1.3, tp * 0.024), 0, TAU);
-    ctx.fillStyle = rgba(THERMAL.hot, 0.9);
-    ctx.fill();
-    glowBlob(env, dot.x, dot.y, tp * 0.12, 0.2, THERMAL.coolWhite);
+    drawLed(env, dot.x, dot.y, Math.max(1.5, tp * 0.028), 0.55 + 0.4 * ledPulse(time, id + 1.3, 2.6), 3.0, THERMAL.crimsonBright);
   }
 
   // Receiver + barrel.
@@ -2169,21 +2489,43 @@ function drawPistolTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
   const rB = alongPoint(rc, aimX, aimY, px, py, recHalfL, -recHalfW);
   const rC = alongPoint(rc, aimX, aimY, px, py, recHalfL, recHalfW);
   const rD = alongPoint(rc, aimX, aimY, px, py, -recHalfL, recHalfW);
-  fillPolygon(ctx, [rA, rB, rC, rD], THERMAL.steelMid);
-  strokePolygon(ctx, [rA, rB, rC, rD], rgba(THERMAL.ink, 0.82), 1.2);
-  strokeSegment(ctx, rA.x, rA.y - 1.2, rB.x, rB.y - 1.2, rgba(THERMAL.steelHi, 0.45), 1);
+  fillPolygon(ctx, [rA, rB, rC, rD], mixHex(HW.steelX, HW.steelTop, 0.55));
+  strokePolygon(ctx, [rA, rB, rC, rD], rgba(THERMAL.ink, 0.95), 1.6);
+  strokeSegment(ctx, rA.x, rA.y - 1.4, rB.x, rB.y - 1.4, rgba(THERMAL.steelHi, 0.62), 1.4);
+  // Status pips: one extra crimson LED per upgrade level along the receiver.
+  for (let li = 0; li < level; li += 1) {
+    const pip = alongPoint(
+      rc,
+      aimX,
+      aimY,
+      px,
+      py,
+      -recHalfL * 0.72 + (level > 1 ? (li / (level - 1)) * recHalfL * 1.3 : 0),
+      recHalfW * 0.62,
+    );
+    drawLed(
+      env,
+      pip.x,
+      pip.y,
+      Math.max(1.2, tp * 0.02),
+      0.38 + 0.45 * ledPulse(time, id * 0.17 + li * 0.9, 2.2),
+      2.1,
+      THERMAL.crimson,
+    );
+  }
 
   const bStart = alongPoint(rc, aimX, aimY, px, py, 0.04 * tp, 0);
   const bEnd = alongPoint(rc, aimX, aimY, px, py, 0.04 * tp + barrelLen, 0);
-  drawGunBarrel(ctx, bStart, bEnd, bw, mixHex(THERMAL.steelMid, THERMAL.steelLight, 0.35), THERMAL.steelDark, rgba(THERMAL.steelHi, 0.55));
+  drawGunBarrel(ctx, bStart, bEnd, bw, mixHex(THERMAL.steelMid, THERMAL.steelLight, 0.55), THERMAL.ink, rgba(THERMAL.steelHi, 0.58));
 
   if (large) {
     // Lv4 처형자: stock, muzzle brake, long scope.
     const stockEnd = alongPoint(rc, aimX, aimY, px, py, -0.3 * tp, 0);
     const stockRoot = alongPoint(rc, aimX, aimY, px, py, -0.1 * tp, 0);
     ctx.lineCap = 'round';
-    strokeSegment(ctx, stockRoot.x, stockRoot.y, stockEnd.x, stockEnd.y, THERMAL.steelDark, Math.max(3.4, bw * 2.0));
-    strokeSegment(ctx, stockRoot.x, stockRoot.y, stockEnd.x, stockEnd.y, THERMAL.steel, Math.max(1.6, bw * 1.05));
+    strokeSegment(ctx, stockRoot.x, stockRoot.y, stockEnd.x, stockEnd.y, THERMAL.ink, Math.max(3.8, bw * 2.2));
+    strokeSegment(ctx, stockRoot.x, stockRoot.y, stockEnd.x, stockEnd.y, HW.steelX, Math.max(2.0, bw * 1.2));
+    strokeSegment(ctx, stockRoot.x, stockRoot.y - 1.2, stockEnd.x, stockEnd.y - 1.2, rgba(THERMAL.steelHi, 0.42), Math.max(1, bw * 0.28));
     ctx.lineCap = 'butt';
     const brakeC = alongPoint(rc, aimX, aimY, px, py, 0.04 * tp + barrelLen - tp * 0.055, 0);
     strokeSegment(
@@ -2198,15 +2540,18 @@ function drawPistolTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
     const scopeA = alongPoint(rc, aimX, aimY, px, py, -0.06 * tp, 0, tp * 0.09);
     const scopeB = alongPoint(rc, aimX, aimY, px, py, 0.15 * tp, 0, tp * 0.09);
     ctx.lineCap = 'round';
-    strokeSegment(ctx, scopeA.x, scopeA.y, scopeB.x, scopeB.y, THERMAL.steelDark, Math.max(2.6, bw * 1.55));
-    strokeSegment(ctx, scopeA.x, scopeA.y, scopeB.x, scopeB.y, rgba(THERMAL.steelLight, 0.88), Math.max(1.2, bw * 0.62));
+    strokeSegment(ctx, scopeA.x, scopeA.y, scopeB.x, scopeB.y, THERMAL.ink, Math.max(3.0, bw * 1.75));
+    strokeSegment(ctx, scopeA.x, scopeA.y, scopeB.x, scopeB.y, HW.steelX, Math.max(1.5, bw * 0.8));
+    strokeSegment(ctx, scopeA.x, scopeA.y - 1, scopeB.x, scopeB.y - 1, rgba(THERMAL.steelHi, 0.5), Math.max(0.9, bw * 0.3));
     ctx.lineCap = 'butt';
     // Scope mounts.
     strokeSegment(ctx, scopeA.x, scopeA.y, lerp(scopeA.x, rA.x, 0.5), scopeA.y + tp * 0.08, THERMAL.steelDark, 1.6);
     ctx.beginPath();
     ctx.arc(scopeB.x, scopeB.y, Math.max(1.4, bw * 0.48), 0, TAU);
-    ctx.fillStyle = rgba(THERMAL.hotSoft, 0.86);
+    ctx.fillStyle = rgba(THERMAL.hotSoft, 0.72);
     ctx.fill();
+    // Scope reticle LED (crimson).
+    drawLed(env, scopeB.x - aimX * bw * 0.6, scopeB.y - aimY * bw * 0.6, Math.max(1.2, tp * 0.02), 0.62, 2.4, THERMAL.crimsonBright);
   }
 
   // Reinforced shield plate (Lv3+) in front of the gun.
@@ -2218,24 +2563,31 @@ function drawPistolTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
     const leftB = { x: base.x - px * halfW, y: base.y - py * halfW + tp * 0.075 };
     const rightB = { x: base.x + px * halfW, y: base.y + py * halfW + tp * 0.075 };
     const q = [leftB, rightB, { x: rightB.x, y: rightB.y - plateH }, { x: leftB.x, y: leftB.y - plateH }];
-    fillPolygon(ctx, q, large ? THERMAL.steelMid : mixHex(THERMAL.steel, THERMAL.steelMid, 0.62));
-    strokePolygon(ctx, q, rgba(THERMAL.ink, 0.85), 1.4);
-    strokeSegment(ctx, q[3].x, q[3].y, q[2].x, q[2].y, rgba(THERMAL.steelHi, 0.82), 1.6);
+    fillPolygon(ctx, q, large ? mixHex(HW.steelX, HW.steelTop, 0.62) : mixHex(HW.steelX, HW.steelTop, 0.45));
+    strokePolygon(ctx, q, rgba(THERMAL.ink, 0.96), 1.9);
+    strokeSegment(ctx, q[3].x, q[3].y, q[2].x, q[2].y, rgba(THERMAL.steelHi, 0.68), 1.8);
+    // Weld seam across the plate + scorch patch.
+    const wm = lerpPoint(q[0], q[3], 0.72);
+    const wn = lerpPoint(q[1], q[2], 0.72);
+    strokeSegment(ctx, wm.x, wm.y, wn.x, wn.y, rgba(THERMAL.ink, 0.5), 1);
     // Viewing slit.
     const sl = lerpPoint(leftB, rightB, 0.28);
     const sr = lerpPoint(leftB, rightB, 0.72);
-    strokeSegment(ctx, sl.x, sl.y - plateH * 0.58, sr.x, sr.y - plateH * 0.58, rgba(THERMAL.ink, 0.88), Math.max(1.6, tp * 0.036));
+    strokeSegment(ctx, sl.x, sl.y - plateH * 0.58, sr.x, sr.y - plateH * 0.58, rgba(THERMAL.ink, 0.9), Math.max(1.6, tp * 0.036));
     // Rivets.
-    ctx.fillStyle = rgba(THERMAL.steelHi, 0.65);
+    ctx.fillStyle = rgba(THERMAL.steelHi, 0.62);
     for (const s of [0.1, 0.9]) {
       for (const v of [0.2, 0.8]) {
         const rp = lerpPoint(leftB, rightB, s);
         rp.y -= plateH * v;
         ctx.beginPath();
-        ctx.arc(rp.x, rp.y, Math.max(1, tp * 0.017), 0, TAU);
+        ctx.arc(rp.x, rp.y, Math.max(1.2, tp * 0.019), 0, TAU);
         ctx.fill();
       }
     }
+    // Shield warning LED.
+    const sp = lerpPoint(leftB, rightB, 0.86);
+    drawLed(env, sp.x, sp.y - plateH * 0.84, Math.max(1.4, tp * 0.022), 0.45 + 0.4 * ledPulse(time, id + 2.1, 2.0), 2.4, THERMAL.crimson);
   }
 
   // Muzzle flash cue on shot.
@@ -2245,7 +2597,7 @@ function drawPistolTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info:
 
 function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: TowerDrawInfo): void {
   const proj = env.proj;
-  const { cx, cy, tp, U, spec, level, aimX, aimY, shot, ramp, overdrivePulse } = info;
+  const { cx, cy, tp, U, spec, level, aimX, aimY, shot, ramp, time, id, overdrivePulse } = info;
   const px = -aimY;
   const py = aimX;
   const g0 = proj.project(cx, cy, 0);
@@ -2258,14 +2610,15 @@ function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: Tow
         y: g0.y + py * s * tp * 0.46 + aimY * tp * 0.05 + tp * 0.02,
       };
       const root = { x: g0.x + px * s * tp * 0.16, y: g0.y + py * s * tp * 0.16 - tp * 0.09 };
-      strokeSegment(ctx, root.x, root.y, foot.x, foot.y, THERMAL.steelDark, Math.max(3.4, tp * 0.085));
-      strokeSegment(ctx, root.x, root.y, foot.x, foot.y, THERMAL.steelMid, Math.max(1.6, tp * 0.042));
+      strokeSegment(ctx, root.x, root.y, foot.x, foot.y, THERMAL.ink, Math.max(4.0, tp * 0.1));
+      strokeSegment(ctx, root.x, root.y, foot.x, foot.y, HW.steelX, Math.max(2.0, tp * 0.052));
+      strokeSegment(ctx, root.x, root.y - 1, foot.x, foot.y - 1, rgba(THERMAL.steelHi, 0.5), 1.3);
       ctx.beginPath();
       ctx.ellipse(foot.x, foot.y + 1, tp * 0.075, tp * 0.046, 0, 0, TAU);
-      ctx.fillStyle = THERMAL.steelDark;
+      ctx.fillStyle = HW.steelY;
       ctx.fill();
-      ctx.strokeStyle = rgba(THERMAL.steelMid, 0.85);
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = rgba(THERMAL.steelLight, 0.85);
+      ctx.lineWidth = 1.4;
       ctx.stroke();
     }
   }
@@ -2277,8 +2630,24 @@ function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: Tow
   const mountZ = tp * 0.11;
   const mountH = tp * (0.14 + 0.05 * (level - 1));
   const mb = prismPoints(proj, cx - 0.17, cy - 0.17, cx + 0.17, cy + 0.17, mountH, mountZ);
-  fillPrism(ctx, mb, THERMAL.steelDark, THERMAL.steel, THERMAL.steelMid);
-  strokePolyline(ctx, [mb.t0, mb.t1, mb.t2], rgba(THERMAL.steelHi, 0.55), 1.3);
+  fillPrism(
+    ctx,
+    mb,
+    HW.steelY,
+    HW.steelX,
+    mixHex(HW.steelTop, THERMAL.steelMid, 0.16),
+  );
+  strokePolyline(ctx, [mb.b0, mb.b1, mb.b2], rgba(THERMAL.ink, 0.9), 1.8);
+  strokePolyline(ctx, [mb.t0, mb.t1, mb.t2], rgba(THERMAL.steelHi, 0.62), 1.5);
+  strokePolyline(ctx, [mb.t0, mb.b0], rgba(THERMAL.ink, 0.82), 1.2);
+  // Mount plate bolts.
+  for (const f of [0.16, 0.84]) {
+    const bp = lerpPoint(mb.t0, mb.t1, f);
+    ctx.beginPath();
+    ctx.arc(bp.x, bp.y + tp * 0.012, Math.max(1.1, tp * 0.018), 0, TAU);
+    ctx.fillStyle = rgba(THERMAL.steelHi, 0.6);
+    ctx.fill();
+  }
 
   const pivotZ = mountZ + mountH + tp * 0.085;
   const pivot = proj.project(cx, cy, pivotZ);
@@ -2293,20 +2662,35 @@ function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: Tow
   const rB = alongPoint(rc, aimX, aimY, px, py, halfL, -halfW);
   const rC = alongPoint(rc, aimX, aimY, px, py, halfL, halfW);
   const rD = alongPoint(rc, aimX, aimY, px, py, -halfL, halfW);
-  fillPolygon(ctx, [rA, rB, rC, rD], THERMAL.steelMid);
-  strokePolygon(ctx, [rA, rB, rC, rD], rgba(THERMAL.ink, 0.85), 1.3);
-  strokeSegment(ctx, rA.x, rA.y - tp * 0.036, rB.x, rB.y - tp * 0.036, rgba(THERMAL.steelHi, 0.62), 1.4);
+  fillPolygon(ctx, [rA, rB, rC, rD], mixHex(HW.steelX, HW.steelTop, 0.55));
+  strokePolygon(ctx, [rA, rB, rC, rD], rgba(THERMAL.ink, 0.96), 1.6);
+  strokeSegment(ctx, rA.x, rA.y - tp * 0.036, rB.x, rB.y - tp * 0.036, rgba(THERMAL.steelHi, 0.62), 1.5);
+  // Receiver cover seam + bolts.
+  strokeSegment(
+    ctx,
+    alongPoint(rc, aimX, aimY, px, py, -halfL * 0.5, -halfW * 0.45).x,
+    alongPoint(rc, aimX, aimY, px, py, -halfL * 0.5, -halfW * 0.45).y + tp * 0.012,
+    alongPoint(rc, aimX, aimY, px, py, halfL * 0.35, -halfW * 0.45).x,
+    alongPoint(rc, aimX, aimY, px, py, halfL * 0.35, -halfW * 0.45).y + tp * 0.012,
+    rgba(THERMAL.ink, 0.55),
+    1,
+  );
   ctx.beginPath();
   ctx.arc(rc.x, rc.y + tp * 0.01, tp * 0.036, 0, TAU);
-  ctx.fillStyle = THERMAL.steelDark;
+  ctx.fillStyle = mixHex(THERMAL.ink, THERMAL.steelDark, 0.5);
   ctx.fill();
+  // Status pips: +1 crimson LED per level along the receiver rear.
+  for (let li = 0; li < level; li += 1) {
+    const pip = alongPoint(rc, aimX, aimY, px, py, -halfL * 0.74 + li * halfL * 0.3, halfW * 0.66, tp * 0.018);
+    drawLed(env, pip.x, pip.y, Math.max(1.3, tp * 0.021), 0.4 + 0.42 * ledPulse(time, id * 0.19 + li * 0.8, 2.4), 2.2, THERMAL.crimson);
+  }
 
   // Barrels (single Lv1-3, twin Lv4).
   const barrelBase = 0.13 * tp;
   const barrelLen = spec.barrelLength * U;
   const offsets = spec.barrels >= 2 ? [-bw * 0.78, bw * 0.78] : [0];
   const heat = spec.rampGlow ? clamp01(ramp) : 0;
-  const barrelColor = heat > 0 ? mixHex(THERMAL.steelMid, THERMAL.hotSoft, 0.55 * heat) : mixHex(THERMAL.steel, THERMAL.steelLight, 0.45);
+  const barrelColor = heat > 0 ? mixHex(THERMAL.steelMid, THERMAL.hotSoft, 0.4 * heat) : mixHex(THERMAL.steelMid, THERMAL.steelLight, 0.6);
   for (const off of offsets) {
     const bs = alongPoint(rc, aimX, aimY, px, py, barrelBase, off);
     const be = alongPoint(rc, aimX, aimY, px, py, barrelBase + barrelLen, off);
@@ -2317,16 +2701,16 @@ function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: Tow
         bs,
         shroudEnd,
         bw * 1.72,
-        mixHex(THERMAL.steel, THERMAL.steelMid, 0.52),
-        THERMAL.steelDark,
-        rgba(THERMAL.steelHi, 0.45),
+        mixHex(HW.steelX, HW.steelTop, 0.5),
+        THERMAL.ink,
+        rgba(THERMAL.steelHi, 0.55),
       );
       // Shroud vents.
       for (let k = 1; k <= 3; k += 1) {
         const vp = alongPoint(rc, aimX, aimY, px, py, barrelBase + barrelLen * 0.46 * (k / 4), off);
-        strokeSegment(ctx, vp.x, vp.y - bw * 0.36, vp.x + aimX * tp * 0.012, vp.y + aimY * tp * 0.012 - bw * 0.36, rgba(THERMAL.ink, 0.78), Math.max(1, bw * 0.34));
+        strokeSegment(ctx, vp.x, vp.y - bw * 0.36, vp.x + aimX * tp * 0.012, vp.y + aimY * tp * 0.012 - bw * 0.36, rgba(THERMAL.ink, 0.84), Math.max(1, bw * 0.34));
       }
-      drawGunBarrel(ctx, shroudEnd, be, bw * 0.92, barrelColor, THERMAL.steelDark, rgba(THERMAL.steelHi, 0.5));
+      drawGunBarrel(ctx, shroudEnd, be, bw * 0.92, barrelColor, THERMAL.ink, rgba(THERMAL.steelHi, 0.55));
       strokeSegment(
         ctx,
         be.x - px * bw * 0.85,
@@ -2337,19 +2721,19 @@ function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: Tow
         Math.max(2.2, bw * 0.6),
       );
     } else {
-      drawGunBarrel(ctx, bs, be, bw, barrelColor, THERMAL.steelDark, rgba(THERMAL.steelHi, 0.5));
+      drawGunBarrel(ctx, bs, be, bw, barrelColor, THERMAL.ink, rgba(THERMAL.steelHi, 0.55));
       const fs = alongPoint(rc, aimX, aimY, px, py, barrelBase + barrelLen * 0.88, off, bw * 0.9);
       strokeSegment(ctx, fs.x, fs.y, fs.x, fs.y + bw * 0.35, THERMAL.steelDark, Math.max(1.4, tp * 0.025));
     }
     if (heat > 0.02) {
       const hs = alongPoint(rc, aimX, aimY, px, py, barrelBase + barrelLen * 0.35, off);
       const he = alongPoint(rc, aimX, aimY, px, py, barrelBase + barrelLen, off);
-      strokeSegment(ctx, hs.x, hs.y, he.x, he.y, rgba(THERMAL.hotSoft, 0.45 * heat), Math.max(1.2, bw * 0.42));
-      glowBlob(env, be.x, be.y, tp * (0.1 + 0.07 * heat), 0.1 + 0.24 * heat, THERMAL.coolWhite);
+      strokeSegment(ctx, hs.x, hs.y, he.x, he.y, rgba(THERMAL.hotSoft, 0.3 * heat), Math.max(1.2, bw * 0.38));
+      glowBlob(env, be.x, be.y, tp * (0.09 + 0.06 * heat), 0.08 + 0.18 * heat, THERMAL.hotSoft);
     }
   }
 
-  // Shot flash at each muzzle (small, rapid for MG).
+  // Shot flash at each muzzle (warm-white, small, rapid for MG).
   if (shot > 0.02) {
     const s = clamp01(shot);
     for (const off of offsets) {
@@ -2358,8 +2742,8 @@ function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: Tow
       const tip = alongPoint(rc, aimX, aimY, px, py, barrelBase + barrelLen + r * 1.7, off);
       const l = alongPoint(rc, aimX, aimY, px, py, barrelBase + barrelLen + r * 0.3, off - r * 0.55);
       const rr = alongPoint(rc, aimX, aimY, px, py, barrelBase + barrelLen + r * 0.3, off + r * 0.55);
-      fillPolygon(ctx, [mz, l, tip, rr], rgba(THERMAL.hot, 0.82 * s));
-      glowBlob(env, tip.x, tip.y, tp * 0.17, 0.34 * s, THERMAL.coolWhite);
+      fillPolygon(ctx, [mz, l, tip, rr], rgba(THERMAL.hot, 0.78 * s));
+      glowBlob(env, tip.x, tip.y, tp * 0.17, 0.28 * s, THERMAL.hotSoft);
     }
   }
 
@@ -2369,18 +2753,36 @@ function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: Tow
     const dr = tp * (0.092 + 0.008 * (level - 2));
     ctx.beginPath();
     ctx.arc(dc.x, dc.y, dr, 0, TAU);
-    ctx.fillStyle = THERMAL.steelDark;
+    ctx.fillStyle = HW.steelX;
     ctx.fill();
-    ctx.strokeStyle = rgba(THERMAL.steelMid, 0.95);
-    ctx.lineWidth = Math.max(1.8, tp * 0.04);
+    ctx.strokeStyle = rgba(THERMAL.ink, 0.92);
+    ctx.lineWidth = Math.max(2.6, tp * 0.052);
     ctx.stroke();
+    ctx.strokeStyle = rgba(THERMAL.steelHi, 0.55);
+    ctx.lineWidth = Math.max(1.1, tp * 0.02);
+    ctx.stroke();
+    // Drum ribs.
+    for (let k = 0; k < 6; k += 1) {
+      const a = (k / 6) * TAU;
+      strokeSegment(
+        ctx,
+        dc.x + Math.cos(a) * dr * 0.72,
+        dc.y + Math.sin(a) * dr * 0.72,
+        dc.x + Math.cos(a) * dr * 0.94,
+        dc.y + Math.sin(a) * dr * 0.94,
+        rgba(THERMAL.ink, 0.75),
+        1.2,
+      );
+    }
     ctx.beginPath();
     ctx.arc(dc.x, dc.y, dr * 0.42, 0, TAU);
-    ctx.fillStyle = THERMAL.steel;
+    ctx.fillStyle = HW.steelTop;
     ctx.fill();
-    ctx.strokeStyle = rgba(THERMAL.steelHi, 0.6);
-    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = rgba(THERMAL.steelHi, 0.55);
+    ctx.lineWidth = 1.3;
     ctx.stroke();
+    // Drum status LED.
+    drawLed(env, dc.x, dc.y, Math.max(1.5, tp * 0.024), 0.45 + 0.45 * ledPulse(time, id + 4.1, 2.1), 2.6, THERMAL.crimsonBright);
     // Belt links into the receiver.
     ctx.fillStyle = rgba(THERMAL.steelHi, 0.65);
     for (let k = 0; k < 3; k += 1) {
@@ -2393,9 +2795,13 @@ function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: Tow
     const b = alongPoint(bc, aimX, aimY, px, py, 0.075 * tp, -0.055 * tp);
     const c = alongPoint(bc, aimX, aimY, px, py, 0.075 * tp, 0.055 * tp);
     const d = alongPoint(bc, aimX, aimY, px, py, -0.075 * tp, 0.055 * tp);
-    fillPolygon(ctx, [a, b, c, d], mixHex(THERMAL.steel, THERMAL.steelMid, 0.55));
-    strokePolygon(ctx, [a, b, c, d], rgba(THERMAL.ink, 0.85), 1.3);
-    strokeSegment(ctx, a.x, a.y - 1.5, b.x, b.y - 1.5, rgba(THERMAL.steelHi, 0.55), 1);
+    fillPolygon(ctx, [a, b, c, d], mixHex(HW.steelX, HW.steelTop, 0.55));
+    strokePolygon(ctx, [a, b, c, d], rgba(THERMAL.ink, 0.95), 1.6);
+    strokeSegment(ctx, a.x, a.y - 1.8, b.x, b.y - 1.8, rgba(THERMAL.steelHi, 0.62), 1.4);
+    // Ammo box latch + status LED.
+    const latch = lerpPoint(a, b, 0.5);
+    strokeSegment(ctx, latch.x, latch.y + 2, latch.x, latch.y + tp * 0.04, rgba(THERMAL.ink, 0.65), 1.2);
+    drawLed(env, a.x + (b.x - a.x) * 0.2, a.y + 2, Math.max(1.3, tp * 0.02), 0.4 + 0.35 * ledPulse(time, id + 6, 1.9), 2.2, THERMAL.crimson);
   }
 
   // Twin cooling vents (Lv3+) on the rear receiver top.
@@ -2403,35 +2809,35 @@ function drawMgTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info: Tow
     for (const s of [-1, 1]) {
       for (let k = 0; k < 2; k += 1) {
         const vp = alongPoint(rc, aimX, aimY, px, py, -halfL * 0.72 + k * tp * 0.04, s * halfW * 0.55, tp * 0.048);
-        strokeSegment(ctx, vp.x - px * tp * 0.035, vp.y - py * tp * 0.035, vp.x + px * tp * 0.035, vp.y + py * tp * 0.035, rgba(THERMAL.ink, 0.85), Math.max(1.6, tp * 0.032));
+        strokeSegment(ctx, vp.x - px * tp * 0.035, vp.y - py * tp * 0.035, vp.x + px * tp * 0.035, vp.y + py * tp * 0.035, rgba(THERMAL.ink, 0.88), Math.max(1.6, tp * 0.032));
         strokeSegment(
           ctx,
           vp.x - px * tp * 0.035,
           vp.y - py * tp * 0.035 - 1.3,
           vp.x + px * tp * 0.035,
           vp.y + py * tp * 0.035 - 1.3,
-          rgba(THERMAL.steelHi, 0.45),
-          1,
+          rgba(THERMAL.steelHi, 0.52),
+          1.2,
         );
       }
     }
   }
 
-  // Ramp pips (Lv4): receiver heat indicator fills with `tower.ramp`.
+  // Ramp pips (Lv4): crimson heat indicator fills with `tower.ramp`.
   if (spec.rampGlow) {
     for (let i = 0; i < 3; i += 1) {
       const pip = alongPoint(rc, aimX, aimY, px, py, -halfL * 0.55 + i * halfL * 0.32, -halfW * 0.52, tp * 0.055);
       const on = heat >= (i + 1) / 3 - 0.05;
       ctx.beginPath();
       ctx.arc(pip.x, pip.y, Math.max(1.4, tp * 0.024), 0, TAU);
-      ctx.fillStyle = on ? rgba(THERMAL.hot, 0.55 + 0.45 * heat) : rgba(THERMAL.ink, 0.8);
+      ctx.fillStyle = on ? rgba(THERMAL.crimsonBright, 0.55 + 0.45 * heat) : rgba(THERMAL.crimsonDeep, 0.9);
       ctx.fill();
-      if (on) glowBlob(env, pip.x, pip.y, tp * 0.09, 0.24 * heat, THERMAL.coolWhite);
+      if (on) glowBlob(env, pip.x, pip.y, tp * 0.09, 0.2 * heat, THERMAL.crimson);
     }
   }
 
   if (overdrivePulse > 0.6) {
-    glowBlob(env, pivot.x, pivot.y - tp * 0.05, tp * 0.2, 0.12 * overdrivePulse, THERMAL.coolWhite);
+    glowBlob(env, pivot.x, pivot.y - tp * 0.05, tp * 0.2, 0.1 * overdrivePulse, THERMAL.hotSoft);
   }
 }
 
@@ -2445,8 +2851,8 @@ function drawGrenadeTube(
   dim: number,
 ): void {
   const casing = mixHex(THERMAL.ink, THERMAL.steelDark, 0.5);
-  const main = mixHex(THERMAL.steelMid, THERMAL.ink, dim);
-  const light = mixHex(THERMAL.steelLight, THERMAL.ink, dim);
+  const main = mixHex(HW.steelTop, THERMAL.ink, dim * 0.72);
+  const light = mixHex(HW.steelLit, THERMAL.ink, dim * 0.72);
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.moveTo(a.x, a.y);
@@ -2465,8 +2871,8 @@ function drawGrenadeTube(
   ctx.beginPath();
   ctx.moveTo(a.x, a.y - w * 0.26);
   ctx.lineTo(b.x, b.y - w * 0.26);
-  ctx.strokeStyle = rgba(THERMAL.steelHi, dim > 0 ? 0.2 : 0.5);
-  ctx.lineWidth = Math.max(1, w * 0.2);
+  ctx.strokeStyle = rgba(THERMAL.steelHi, dim > 0 ? 0.34 : 0.64);
+  ctx.lineWidth = Math.max(1.2, w * 0.22);
   ctx.stroke();
   // Muzzle collar + bore.
   const collarW = w * 0.68;
@@ -2476,8 +2882,8 @@ function drawGrenadeTube(
   ctx.arc(b.x, b.y, Math.max(1.6, w * 0.3), 0, TAU);
   ctx.fillStyle = rgba(THERMAL.ink, 0.95);
   ctx.fill();
-  ctx.strokeStyle = rgba(THERMAL.steelLight, 0.55 * (1 - dim));
-  ctx.lineWidth = 1;
+  ctx.strokeStyle = rgba(THERMAL.steelHi, 0.78 * (1 - dim));
+  ctx.lineWidth = 1.3;
   ctx.stroke();
 }
 
@@ -2499,7 +2905,19 @@ function drawGrenadeTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info
   // Pedestal drum.
   const pedZ = tp * 0.11;
   const pedH = tp * (0.15 + 0.03 * (level - 1));
-  drawCylinder(ctx, proj, cx, cy, 0.185, pedZ, pedH, THERMAL.steel, THERMAL.steelDark, rgba(THERMAL.steelMid, 0.9), 12);
+  drawCylinder(
+    ctx,
+    proj,
+    cx,
+    cy,
+    spec.multiTube ? 0.205 : 0.185,
+    pedZ,
+    pedH,
+    mixHex(HW.steelX, HW.steelTop, 0.5),
+    HW.steelY,
+    rgba(THERMAL.steelHi, 0.72),
+    12,
+  );
 
   const pivotZ = pedZ + pedH + tp * 0.11;
   const pivot = proj.project(cx, cy, pivotZ);
@@ -2511,15 +2929,28 @@ function drawGrenadeTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info
   // Trunnion yoke arms + cradle block.
   const yokeA = alongPoint(pivot, ax, ay, px, py, 0, -bw * 0.98);
   const yokeB = alongPoint(pivot, ax, ay, px, py, 0, bw * 0.98);
-  strokeSegment(ctx, yokeA.x, yokeA.y + tp * 0.075, yokeA.x, yokeA.y - tp * 0.02, THERMAL.steel, Math.max(2.4, tp * 0.055));
-  strokeSegment(ctx, yokeB.x, yokeB.y + tp * 0.075, yokeB.x, yokeB.y - tp * 0.02, THERMAL.steel, Math.max(2.4, tp * 0.055));
+  strokeSegment(ctx, yokeA.x, yokeA.y + tp * 0.075, yokeA.x, yokeA.y - tp * 0.02, THERMAL.ink, Math.max(3.2, tp * 0.075));
+  strokeSegment(ctx, yokeA.x, yokeA.y + tp * 0.075, yokeA.x, yokeA.y - tp * 0.02, HW.steelX, Math.max(1.5, tp * 0.034));
+  strokeSegment(ctx, yokeA.x - 0.8, yokeA.y + tp * 0.06, yokeA.x - 0.8, yokeA.y - tp * 0.01, rgba(THERMAL.steelHi, 0.55), 1);
+  strokeSegment(ctx, yokeB.x, yokeB.y + tp * 0.075, yokeB.x, yokeB.y - tp * 0.02, THERMAL.ink, Math.max(3.2, tp * 0.075));
+  strokeSegment(ctx, yokeB.x, yokeB.y + tp * 0.075, yokeB.x, yokeB.y - tp * 0.02, HW.steelX, Math.max(1.5, tp * 0.034));
+  strokeSegment(ctx, yokeB.x - 0.8, yokeB.y + tp * 0.06, yokeB.x - 0.8, yokeB.y - tp * 0.01, rgba(THERMAL.steelHi, 0.55), 1);
 
   const cA = alongPoint(rc, ax, ay, px, py, -tp * 0.11, -bw * 0.74);
   const cB = alongPoint(rc, ax, ay, px, py, tp * 0.08, -bw * 0.74);
   const cC = alongPoint(rc, ax, ay, px, py, tp * 0.08, bw * 0.74);
   const cD = alongPoint(rc, ax, ay, px, py, -tp * 0.11, bw * 0.74);
-  fillPolygon(ctx, [cA, cB, cC, cD], THERMAL.steelMid);
-  strokePolygon(ctx, [cA, cB, cC, cD], rgba(THERMAL.ink, 0.85), 1.3);
+  fillPolygon(ctx, [cA, cB, cC, cD], mixHex(HW.steelX, HW.steelTop, 0.5));
+  strokePolygon(ctx, [cA, cB, cC, cD], rgba(THERMAL.ink, 0.96), 1.6);
+  strokeSegment(ctx, cA.x, cA.y, cB.x, cB.y, rgba(THERMAL.steelHi, 0.6), 1.4);
+  // Cradle rivets.
+  for (const s of [0.22, 0.78]) {
+    const rp = lerpPoint(cA, cD, s);
+    ctx.beginPath();
+    ctx.arc(rp.x, rp.y - tp * 0.012, Math.max(1.1, tp * 0.018), 0, TAU);
+    ctx.fillStyle = rgba(THERMAL.steelHi, 0.58);
+    ctx.fill();
+  }
 
   let primaryMuzzle: ScreenPoint;
   if (spec.multiTube) {
@@ -2554,26 +2985,30 @@ function drawGrenadeTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info
     const sB = alongPoint(sc, ax, ay, px, py, tp * 0.05, -tp * 0.032);
     const sC = alongPoint(sc, ax, ay, px, py, tp * 0.05, tp * 0.032);
     const sD = alongPoint(sc, ax, ay, px, py, -tp * 0.055, tp * 0.032);
-    fillPolygon(ctx, [sA, sB, sC, sD], THERMAL.steelMid);
-    strokePolygon(ctx, [sA, sB, sC, sD], rgba(THERMAL.ink, 0.85), 1.2);
+    fillPolygon(ctx, [sA, sB, sC, sD], mixHex(HW.steelX, HW.steelTop, 0.55));
+    strokePolygon(ctx, [sA, sB, sC, sD], rgba(THERMAL.ink, 0.96), 1.6);
+    strokeSegment(ctx, sA.x, sA.y, sB.x, sB.y, rgba(THERMAL.steelHi, 0.62), 1.3);
+    // Crimson optic lens (sensor lamp).
     const lens = alongPoint(sc, ax, ay, px, py, tp * 0.056, 0);
-    ctx.beginPath();
-    ctx.arc(lens.x, lens.y, Math.max(1.4, tp * 0.024), 0, TAU);
-    ctx.fillStyle = rgba(THERMAL.hot, 0.9);
-    ctx.fill();
-    glowBlob(env, lens.x, lens.y, tp * 0.11, 0.18, THERMAL.coolWhite);
+    drawLed(env, lens.x, lens.y, Math.max(1.5, tp * 0.026), 0.55 + 0.4 * ledPulse(time, id + 0.7, 2.8), 3.0, THERMAL.crimsonBright);
   }
 
-  // Heat vents (Lv3+): louvers on the rear-top of the tube + faint residual glow.
+  // Heat vents (Lv3+): louvers on the rear-top of the tube + faint residual ember glow.
   if (spec.heatVents) {
     for (let i = 0; i < 3; i += 1) {
       const vc = alongPoint(rc, ax, ay, px, py, -tp * 0.01 + i * tp * 0.048, 0, bw * 0.72);
       strokeSegment(ctx, vc.x - px * tp * 0.028, vc.y - py * tp * 0.028, vc.x + px * tp * 0.028, vc.y + py * tp * 0.028, rgba(THERMAL.ink, 0.88), Math.max(1.6, tp * 0.032));
-      strokeSegment(ctx, vc.x - px * tp * 0.028, vc.y - py * tp * 0.028 - 1.2, vc.x + px * tp * 0.028, vc.y + py * tp * 0.028 - 1.2, rgba(THERMAL.steelHi, 0.45), 1);
+      strokeSegment(ctx, vc.x - px * tp * 0.028, vc.y - py * tp * 0.028 - 1.2, vc.x + px * tp * 0.028, vc.y + py * tp * 0.028 - 1.2, rgba(THERMAL.steelHi, 0.24), 1);
     }
     const rear = alongPoint(rc, ax, ay, px, py, tp * 0.03, 0, bw * 0.5);
     const ember = 0.07 + 0.035 * Math.sin(time * 3.1 + id);
-    glowBlob(env, rear.x, rear.y, tp * 0.3, ember, THERMAL.coolWhite);
+    glowBlob(env, rear.x, rear.y, tp * 0.3, ember, THERMAL.crimson);
+    // Glowing vent slit between louvers.
+    const emberP = alongPoint(rc, ax, ay, px, py, tp * 0.038, 0, bw * 0.72);
+    ctx.beginPath();
+    ctx.ellipse(emberP.x, emberP.y, tp * 0.03, tp * 0.012, Math.atan2(ay, ax), 0, TAU);
+    ctx.fillStyle = rgba(THERMAL.crimsonDim, 0.65);
+    ctx.fill();
   }
 
   // Auto-loader drum (Lv3+) on the right side.
@@ -2582,10 +3017,13 @@ function drawGrenadeTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info
     const dc = alongPoint(rc, ax, ay, px, py, -tp * 0.02, bw * 0.86 + dr * 0.72, -tp * 0.01);
     ctx.beginPath();
     ctx.arc(dc.x, dc.y, dr, 0, TAU);
-    ctx.fillStyle = THERMAL.steelDark;
+    ctx.fillStyle = HW.steelX;
     ctx.fill();
-    ctx.strokeStyle = rgba(THERMAL.steelMid, 0.95);
-    ctx.lineWidth = Math.max(2, tp * 0.042);
+    ctx.strokeStyle = rgba(THERMAL.ink, 0.92);
+    ctx.lineWidth = Math.max(2.6, tp * 0.052);
+    ctx.stroke();
+    ctx.strokeStyle = rgba(THERMAL.steelHi, 0.52);
+    ctx.lineWidth = Math.max(1, tp * 0.02);
     ctx.stroke();
     // Chambers.
     for (let i = 0; i < 3; i += 1) {
@@ -2594,31 +3032,38 @@ function drawGrenadeTower(ctx: CanvasRenderingContext2D, env: StructureEnv, info
       const cyh = dc.y + Math.sin(a) * dr * 0.5;
       ctx.beginPath();
       ctx.arc(cxh, cyh, Math.max(1.8, dr * 0.3), 0, TAU);
-      ctx.fillStyle = rgba(THERMAL.ink, 0.92);
+      ctx.fillStyle = rgba(THERMAL.ink, 0.94);
       ctx.fill();
-      ctx.strokeStyle = rgba(THERMAL.steelHi, 0.55);
-      ctx.lineWidth = 1;
+      ctx.strokeStyle = rgba(THERMAL.steelHi, 0.56);
+      ctx.lineWidth = 1.2;
       ctx.stroke();
     }
     ctx.beginPath();
     ctx.arc(dc.x, dc.y, dr * 0.2, 0, TAU);
-    ctx.fillStyle = rgba(THERMAL.steelHi, 0.6);
+    ctx.fillStyle = HW.steelTop;
     ctx.fill();
+    drawLed(env, dc.x, dc.y, Math.max(1.4, tp * 0.022), 0.45 + 0.42 * ledPulse(time, id + 3.4, 2.0), 2.4, THERMAL.crimsonBright);
   }
 
-  // Muzzle flash / powder puff on shot (strong for grenade launchers).
+  // Status pips: +1 crimson LED per level along the cradle side.
+  for (let li = 0; li < level; li += 1) {
+    const pip = alongPoint(rc, ax, ay, px, py, -tp * 0.09 + li * tp * 0.036, -bw * 0.86, tp * 0.028);
+    drawLed(env, pip.x, pip.y, Math.max(1.3, tp * 0.021), 0.4 + 0.42 * ledPulse(time, id * 0.13 + li * 0.7, 2.3), 2.2, THERMAL.crimson);
+  }
+
+  // Muzzle flash / powder puff on shot (strong for grenade launchers, warm white).
   if (shot > 0.02) {
     const s = clamp01(shot);
     const mz = primaryMuzzle;
     const r = tp * (0.075 + 0.075 * (1 - s));
     ctx.beginPath();
     ctx.arc(mz.x + ax * tp * 0.07, mz.y + ay * tp * 0.07, r, 0, TAU);
-    ctx.fillStyle = rgba(THERMAL.hotSoft, 0.3 * s);
+    ctx.fillStyle = rgba(THERMAL.hotSoft, 0.26 * s);
     ctx.fill();
-    ctx.strokeStyle = rgba(THERMAL.coolWhite, 0.42 * s);
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = rgba(THERMAL.hotSoft, 0.36 * s);
+    ctx.lineWidth = 1.6;
     ctx.stroke();
-    glowBlob(env, mz.x + ax * tp * 0.09, mz.y + ay * tp * 0.09, tp * 0.3, 0.42 * s, THERMAL.coolWhite);
+    glowBlob(env, mz.x + ax * tp * 0.09, mz.y + ay * tp * 0.09, tp * 0.3, 0.32 * s, THERMAL.hotSoft);
   }
 }
 
@@ -2629,23 +3074,39 @@ function drawTowerSelection(
   cy: number,
   spec: TowerVisualSpec,
   tp: number,
+  strong = true,
 ): void {
   const proj = env.proj;
-  const ringR = spec.baseRadius + 0.15;
-  strokeGroundRing(ctx, proj, cx, cy, ringR, rgba(THERMAL.coolWhite, 0.32), Math.max(4, tp * 0.1), 28);
-  strokeGroundRing(ctx, proj, cx, cy, ringR, rgba(THERMAL.hot, 0.95), 2.2, 28);
-  drawCellBrackets(ctx, proj, Math.floor(cx), Math.floor(cy), 0.035, rgba(THERMAL.hot, 0.92), Math.max(2, tp * 0.05), 0.18);
-  const g = env.glowCtx;
-  if (g) {
-    g.save();
-    try {
-      projectCircle(proj, cx, cy, ringR, 28, ringScratch);
-      tracePolygon(g, ringScratch.slice(0, 28));
-      g.strokeStyle = rgba(THERMAL.coolWhite, 0.26);
-      g.lineWidth = Math.max(4, tp * 0.12);
-      g.stroke();
-    } finally {
-      g.restore();
+  const ringR = spec.baseRadius + (strong ? 0.15 : 0.12);
+  strokeGroundRing(ctx, proj, cx, cy, ringR, rgba(THERMAL.ink, strong ? 0.75 : 0.55), strong ? Math.max(3.4, tp * 0.09) : Math.max(2.4, tp * 0.06), 28);
+  strokeGroundRing(ctx, proj, cx, cy, ringR, rgba(THERMAL.coolWhite, strong ? 0.72 : 0.42), strong ? 2 : 1.4, 28);
+  strokeGroundRing(ctx, proj, cx, cy, ringR + 0.025, rgba(THERMAL.crimson, strong ? 0.9 : 0.62), strong ? 1.6 : 1.2, 28);
+  const cwb = Math.max(1.7, tp * (strong ? 0.052 : 0.036));
+  drawCellBrackets(ctx, proj, Math.floor(cx), Math.floor(cy), 0.035, rgba(THERMAL.ink, 0.8), cwb + 2, strong ? 0.21 : 0.16);
+  drawCellBrackets(
+    ctx,
+    proj,
+    Math.floor(cx),
+    Math.floor(cy),
+    0.035,
+    rgba(THERMAL.coolWhite, strong ? 0.96 : 0.72),
+    cwb,
+    strong ? 0.21 : 0.16,
+  );
+  drawCrimsonTicks(ctx, proj, Math.floor(cx), Math.floor(cy), 0.035, strong ? 0.1 : 0.075, Math.max(1.8, tp * (strong ? 0.05 : 0.036)), strong);
+  if (strong) {
+    const g = env.glowCtx;
+    if (g) {
+      g.save();
+      try {
+        projectCircle(proj, cx, cy, ringR, 28, ringScratch);
+        tracePolygon(g, ringScratch.slice(0, 28));
+        g.strokeStyle = rgba(THERMAL.coolWhite, 0.26);
+        g.lineWidth = Math.max(4, tp * 0.12);
+        g.stroke();
+      } finally {
+        g.restore();
+      }
     }
   }
 }
@@ -2656,13 +3117,15 @@ function drawTowerStructure(ctx: CanvasRenderingContext2D, env: StructureEnv, in
   else if (type === 'grenade') drawGrenadeTower(ctx, env, info);
   else drawPistolTower(ctx, env, info);
 
-  // Built / upgraded pulse ring expanding over the ground plate.
+  // Built / upgraded pulse ring expanding over the ground plate (warm white + crimson accent).
   if (info.pulse > 0) {
     const grow = 1 - info.pulse;
     const ringR = info.spec.baseRadius + 0.1 + grow * 0.38;
-    strokeGroundRing(ctx, env.proj, info.cx, info.cy, ringR, rgba(THERMAL.hot, 0.8 * info.pulse), 2.2, 26);
+    strokeGroundRing(ctx, env.proj, info.cx, info.cy, ringR, rgba(THERMAL.ink, 0.6 * info.pulse), 3.2, 26);
+    strokeGroundRing(ctx, env.proj, info.cx, info.cy, ringR, rgba(THERMAL.coolWhite, 0.82 * info.pulse), 2.2, 26);
+    strokeGroundRing(ctx, env.proj, info.cx, info.cy, ringR + 0.025, rgba(THERMAL.crimsonBright, 0.72 * info.pulse), 1.5, 26);
     const c = env.proj.project(info.cx, info.cy, env.proj.tilePx * 0.3);
-    glowBlob(env, c.x, c.y, info.tp * 0.7, 0.2 * info.pulse, THERMAL.coolWhite);
+    glowBlob(env, c.x, c.y, info.tp * 0.7, 0.2 * info.pulse, THERMAL.hotSoft);
   }
 }
 
@@ -2684,12 +3147,14 @@ function drawTowerGhost(env: StructureEnv, t: Tower): void {
   ctx.save();
   try {
     ctx.lineJoin = 'miter';
-    // Ground footprint ring + cell frame.
+    ctx.lineCap = 'butt';
+    // Ground footprint ring + cell frame (dashed warm-white/crimson wireframe; no timers).
     projectCircle(proj, cx, cy, spec.baseRadius + 0.1, 20, ghostScratch);
     const ring = ghostScratch.slice(0, 20);
-    fillPolygon(ctx, ring, rgba(THERMAL.coolWhite, 0.1));
-    strokePolygon(ctx, ring, rgba(THERMAL.hotSoft, 0.65), 1.4);
-    drawCellBrackets(ctx, proj, cell.x, cell.y, 0.04, rgba(THERMAL.hotSoft, 0.55), 1.3, 0.16);
+    fillPolygon(ctx, ring, rgba(THERMAL.coolWhite, 0.13));
+    strokePolygon(ctx, ring, rgba(THERMAL.coolWhite, 0.82), 1.7);
+    drawCellBrackets(ctx, proj, cell.x, cell.y, 0.04, rgba(THERMAL.coolWhite, 0.86), 1.7, 0.18);
+    drawCrimsonTicks(ctx, proj, cell.x, cell.y, 0.04, 0.09, Math.max(1.7, tp * 0.038), false);
 
     // Pedestal/turret mass silhouette.
     const baseZ = tp * 0.08;
@@ -2697,12 +3162,14 @@ function drawTowerGhost(env: StructureEnv, t: Tower): void {
     const half = 0.19;
     const p = prismPoints(proj, cx - half, cy - half, cx + half, cy + half, bodyH, baseZ);
     const sil = prismSilhouette(p);
-    fillPolygon(ctx, [p.b0, p.b1, p.t1, p.t0], rgba(THERMAL.coolWhite, 0.14));
-    fillPolygon(ctx, [p.b1, p.b2, p.t2, p.t1], rgba(THERMAL.coolWhite, 0.2));
-    fillPolygon(ctx, [p.t0, p.t1, p.t2, p.t3], rgba(THERMAL.hot, 0.24));
-    drawHatch(ctx, sil, Math.max(4.5, tp * 0.13), rgba(THERMAL.hot, 0.5), 1);
-    strokePolygon(ctx, sil, rgba(THERMAL.hot, 0.85), 1.5);
-    strokePolygon(ctx, [p.t0, p.t1, p.t2, p.t3], rgba(THERMAL.white, 0.9), 1.4);
+    fillPolygon(ctx, [p.b0, p.b1, p.t1, p.t0], rgba(THERMAL.coolWhite, 0.17));
+    fillPolygon(ctx, [p.b1, p.b2, p.t2, p.t1], rgba(THERMAL.coolWhite, 0.23));
+    fillPolygon(ctx, [p.t0, p.t1, p.t2, p.t3], rgba(THERMAL.crimson, 0.26));
+    drawHatch(ctx, sil, Math.max(4.5, tp * 0.13), rgba(THERMAL.coolWhite, 0.52), 1.2);
+    // Dashed silhouette + crimson top edge.
+    ctx.setLineDash([Math.max(3.5, tp * 0.12), Math.max(2.2, tp * 0.075)]);
+    strokePolygon(ctx, sil, rgba(THERMAL.coolWhite, 0.96), 1.9);
+    strokePolygon(ctx, [p.t0, p.t1, p.t2, p.t3], rgba(THERMAL.crimsonBright, 0.96), 1.8);
 
     // Barrel wireframe(s).
     const pivot = proj.project(cx, cy, baseZ + bodyH);
@@ -2723,10 +3190,11 @@ function drawTowerGhost(env: StructureEnv, t: Tower): void {
       const a = alongPoint(pivot, aim.x, aim.y, px, py, 0, lat, lift);
       const b = alongPoint(pivot, aim.x, aim.y, px, py, len, lat, lift);
       ctx.lineCap = 'round';
-      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.hot, 0.55), bw + 2.4);
-      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.white, 0.92), Math.max(1.4, bw * 0.55));
+      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.coolWhite, 0.42), bw + 2.8);
+      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.coolWhite, 0.96), Math.max(1.6, bw * 0.58));
     }
     ctx.lineCap = 'butt';
+    ctx.setLineDash([]);
   } finally {
     ctx.restore();
   }
@@ -2787,16 +3255,24 @@ function drawAmmoCrate(
   fillPrism(
     ctx,
     p,
-    tone(mixHex(THERMAL.steel, THERMAL.steelMid, 0.3), dim, 0.05),
-    tone(mixHex(THERMAL.steel, THERMAL.steelMid, 0.6), dim),
-    tone(mixHex(THERMAL.steelMid, THERMAL.steelLight, 0.35), dim),
+    tone(HW.steelY, dim, 0.01),
+    tone(HW.steelX, dim),
+    tone(mixHex(HW.steelTop, THERMAL.steelMid, 0.16), dim),
   );
-  strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.steelHi, 0.55 * (1 - dim)), 1.1);
+  strokePolyline(ctx, [p.b0, p.b1, p.b2], rgba(THERMAL.ink, 0.86), 1.5);
+  strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.steelHi, 0.64 * (1 - dim)), 1.4);
+  strokeSegment(ctx, p.t0.x, p.t0.y, p.b0.x, p.b0.y, rgba(THERMAL.ink, 0.82), 1.1);
   const sA = lerpPoint(p.t0, p.t1, 0.5);
   const sB = lerpPoint(p.t1, p.t2, 0.5);
-  strokeSegment(ctx, sA.x, sA.y, sB.x, sB.y, rgba(THERMAL.ink, 0.55), 1.2);
+  strokeSegment(ctx, sA.x, sA.y, sB.x, sB.y, rgba(THERMAL.ink, 0.72), 1.4);
   const mid = lerpPoint(p.b1, p.b2, 0.5);
-  strokeSegment(ctx, mid.x - 2.2, mid.y - hPx * 0.5, mid.x + 2.2, mid.y - hPx * 0.5, rgba(THERMAL.coolGray, 0.6), 1.2);
+  strokeSegment(ctx, mid.x - 2.2, mid.y - hPx * 0.5, mid.x + 2.2, mid.y - hPx * 0.5, rgba(THERMAL.steelHi, 0.5 * (1 - dim)), 1.3);
+  // Stencil band + bolt dot.
+  strokeSegment(ctx, sA.x, sA.y + hPx * 0.32, sB.x, sB.y + hPx * 0.32, rgba(THERMAL.steelHi, 0.5 * (1 - dim)), 1.1);
+  ctx.beginPath();
+  ctx.arc(lerpPoint(p.t0, p.t1, 0.18).x, lerpPoint(p.t0, p.t1, 0.18).y + hPx * 0.18, Math.max(1, hPx * 0.11), 0, TAU);
+  ctx.fillStyle = rgba(THERMAL.steelHi, 0.6 * (1 - dim));
+  ctx.fill();
 }
 
 function drawWeaponRack(
@@ -2814,10 +3290,10 @@ function drawWeaponRack(
   const rackH = tp * 0.25;
   const left = { x: base.x - rackW / 2, y: base.y };
   const right = { x: base.x + rackW / 2, y: base.y + tp * 0.03 };
-  strokeSegment(ctx, left.x, left.y, left.x, left.y - rackH, tone(THERMAL.steelDark, dim, 0.08), Math.max(2, tp * 0.04));
-  strokeSegment(ctx, right.x, right.y, right.x, right.y - rackH, tone(THERMAL.steelDark, dim, 0.08), Math.max(2, tp * 0.04));
-  strokeSegment(ctx, left.x - 2, left.y - rackH, right.x + 2, right.y - rackH, tone(THERMAL.steelMid, dim), Math.max(1.8, tp * 0.036));
-  strokeSegment(ctx, left.x, left.y - rackH * 0.42, right.x, right.y - rackH * 0.42, tone(THERMAL.steel, dim), Math.max(1.4, tp * 0.028));
+  strokeSegment(ctx, left.x, left.y, left.x, left.y - rackH, tone(THERMAL.ink, dim, 0.02), Math.max(2.8, tp * 0.052));
+  strokeSegment(ctx, right.x, right.y, right.x, right.y - rackH, tone(THERMAL.ink, dim, 0.02), Math.max(2.8, tp * 0.052));
+  strokeSegment(ctx, left.x - 2, left.y - rackH, right.x + 2, right.y - rackH, tone(HW.steelTop, dim), Math.max(2.2, tp * 0.042));
+  strokeSegment(ctx, left.x, left.y - rackH * 0.42, right.x, right.y - rackH * 0.42, tone(HW.steelX, dim), Math.max(1.8, tp * 0.032));
   const n = Math.max(1, guns);
   for (let i = 0; i < n; i += 1) {
     const t = n === 1 ? 0.5 : i / (n - 1);
@@ -2826,8 +3302,10 @@ function drawWeaponRack(
     const gy = lerp(left.y, right.y, f) - rackH * 0.12;
     const lean = (t - 0.5) * tp * 0.06;
     ctx.lineCap = 'butt';
-    strokeSegment(ctx, gx, gy, gx + lean, gy - rackH * 0.95, tone(THERMAL.steelDark, dim, 0.02), Math.max(2.6, tp * 0.05));
-    strokeSegment(ctx, gx, gy, gx + lean, gy - rackH * 0.95, tone(THERMAL.steelLight, dim), Math.max(1, tp * 0.018));
+    strokeSegment(ctx, gx, gy, gx + lean, gy - rackH * 0.95, tone(THERMAL.ink, dim, 0.04), Math.max(3.0, tp * 0.056));
+    strokeSegment(ctx, gx + lean * 0.4, gy - rackH * 0.2, gx + lean, gy - rackH * 0.95, tone(HW.steelTop, dim), Math.max(1.4, tp * 0.024));
+    // Highlight glint along the barrel only (restrained warm gray).
+    strokeSegment(ctx, gx + lean * 0.5 - 0.8, gy - rackH * 0.28, gx + lean - 0.8, gy - rackH * 0.92, rgba(THERMAL.steelHi, 0.52 * (1 - dim)), 1.1);
   }
 }
 
@@ -2848,7 +3326,7 @@ function drawFiringApron(
 ): void {
   for (const s of apron.strips) {
     const outer = rectPolygonLocal(proj, s.x0, s.y0, s.x1, s.y1);
-    fillPolygon(ctx, outer, mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.42));
+    fillPolygon(ctx, outer, mixHex(HW.concY, THERMAL.ink, 0.2));
 
     const ix0 = s.x0 + 0.045;
     const ix1 = s.x1 - 0.045;
@@ -2856,19 +3334,20 @@ function drawFiringApron(
     const iy1 = s.y1 - 0.045;
     if (ix1 - ix0 > 0.08 && iy1 - iy0 > 0.08) {
       const inner = rectPolygonLocal(proj, ix0, iy0, ix1, iy1);
-      fillPolygon(ctx, inner, mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.58));
-      strokePolygon(ctx, inner, rgba(THERMAL.concreteEdge, 0.42), 1.1);
+      fillPolygon(ctx, inner, mixHex(THERMAL.padMark, THERMAL.coolWhite, 0.4));
+      strokePolygon(ctx, inner, rgba(THERMAL.concreteEdge, 0.72), 1.4);
 
       // Expansion joints inside the plate.
       for (const t of [0.33, 0.66]) {
         const x = lerp(ix0, ix1, t);
         const p0 = proj.project(x, iy0 + 0.02);
         const p1 = proj.project(x, iy1 - 0.02);
-        strokeSegment(ctx, p0.x, p0.y, p1.x, p1.y, rgba(THERMAL.ink, 0.34), 1);
+        strokeSegment(ctx, p0.x, p0.y, p1.x, p1.y, rgba(THERMAL.ink, 0.48), 1.3);
+        strokeSegment(ctx, p0.x, p0.y + 1, p1.x, p1.y + 1, rgba(THERMAL.steelHi, 0.22), 1);
       }
       const m0 = proj.project(ix0 + 0.02, (iy0 + iy1) / 2);
       const m1 = proj.project(ix1 - 0.02, (iy0 + iy1) / 2);
-      strokeSegment(ctx, m0.x, m0.y, m1.x, m1.y, rgba(THERMAL.ink, 0.28), 1);
+      strokeSegment(ctx, m0.x, m0.y, m1.x, m1.y, rgba(THERMAL.ink, 0.42), 1.2);
 
       // Edge wear scuffs (subtle darker streaks inside the plate).
       for (const sc of [
@@ -2877,7 +3356,7 @@ function drawFiringApron(
       ] as const) {
         const p0 = proj.project(clamp(sc[0], ix0, ix1), clamp(sc[1], iy0, iy1));
         const p1 = proj.project(clamp(sc[0] + sc[2], ix0, ix1), clamp(sc[1] + 0.03, iy0, iy1));
-        strokeSegment(ctx, p0.x, p0.y, p1.x, p1.y, rgba(THERMAL.ink, 0.28), Math.max(2, tp * 0.05));
+        strokeSegment(ctx, p0.x, p0.y, p1.x, p1.y, rgba(THERMAL.ink, 0.42), Math.max(2.2, tp * 0.055));
       }
     }
 
@@ -2890,16 +3369,16 @@ function drawFiringApron(
         strokeSegment(ctx, p0.x, p0.y, p1.x, p1.y, rgba(THERMAL.ink, 0.5), 1.3);
         const q0 = proj.project(bx + 0.018, s.y0 + 0.01);
         const q1 = proj.project(bx + 0.018, s.y1 - 0.01);
-        strokeSegment(ctx, q0.x, q0.y, q1.x, q1.y, rgba(THERMAL.coolWhite, 0.07), 1);
+        strokeSegment(ctx, q0.x, q0.y, q1.x, q1.y, rgba(THERMAL.steelHi, 0.1), 1);
       }
       const by = c.y + 1;
       if (by > s.y0 + 0.1 && by < s.y1 - 0.1) {
         const p0 = proj.project(s.x0 + 0.01, by);
         const p1 = proj.project(s.x1 - 0.01, by);
-        strokeSegment(ctx, p0.x, p0.y, p1.x, p1.y, rgba(THERMAL.ink, 0.5), 1.3);
+        strokeSegment(ctx, p0.x, p0.y, p1.x, p1.y, rgba(THERMAL.ink, 0.56), 1.3);
         const q0 = proj.project(s.x0 + 0.01, by + 0.018);
         const q1 = proj.project(s.x1 - 0.01, by + 0.018);
-        strokeSegment(ctx, q0.x, q0.y, q1.x, q1.y, rgba(THERMAL.coolWhite, 0.07), 1);
+        strokeSegment(ctx, q0.x, q0.y, q1.x, q1.y, rgba(THERMAL.steelHi, 0.1), 1);
       }
     }
 
@@ -2917,7 +3396,7 @@ function drawFiringApron(
             proj.project(clamp(x + 0.15, s.x0, s.x1), s.y0 + 0.095),
             proj.project(clamp(x + 0.065, s.x0, s.x1), s.y0 + 0.095),
           ],
-          rgba(THERMAL.protectedLine, 0.4),
+          rgba(THERMAL.crimson, 0.55),
         );
       }
     } finally {
@@ -2930,11 +3409,11 @@ function drawFiringApron(
       const x = lerp(s.x0 + 0.08, s.x1 - 0.08, k / ticks);
       const p0 = proj.project(x, s.y0 + 0.025);
       const p1 = proj.project(x, s.y0 + 0.085);
-      strokeSegment(ctx, p0.x, p0.y, p1.x, p1.y, rgba(THERMAL.concreteEdge, 0.5), 1);
+      strokeSegment(ctx, p0.x, p0.y, p1.x, p1.y, rgba(THERMAL.concreteEdge, 0.66), 1.2);
     }
 
     // Outer edge + corner brackets.
-    strokePolygon(ctx, outer, rgba(THERMAL.concreteEdge, 0.62), 1.5);
+    strokePolygon(ctx, outer, rgba(THERMAL.steelHi, 0.55), 1.7);
     const br = 0.1;
     const corners: ReadonlyArray<[number, number, number, number]> = [
       [s.x0, s.y0, 1, 1],
@@ -2942,8 +3421,8 @@ function drawFiringApron(
       [s.x1, s.y1, -1, -1],
       [s.x0, s.y1, 1, -1],
     ];
-    ctx.strokeStyle = rgba(THERMAL.padMark, 0.45);
-    ctx.lineWidth = Math.max(1.4, tp * 0.03);
+    ctx.strokeStyle = rgba(THERMAL.crimson, 0.82);
+    ctx.lineWidth = Math.max(1.7, tp * 0.036);
     ctx.beginPath();
     for (const [cx, cy, sx, sy] of corners) {
       const o = proj.project(cx, cy);
@@ -2969,8 +3448,12 @@ function drawFiringApron(
     const x0 = clamp(tx0 - 0.02, slab.x0 + 0.005, slab.x1 - 0.005);
     const x1 = clamp(tx1 + 0.02, slab.x0 + 0.005, slab.x1 - 0.005);
     const th = rectPolygonLocal(proj, x0, slab.y0 + 0.012, x1, slab.y0 + 0.086);
-    fillPolygon(ctx, th, mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.45));
-    strokePolygon(ctx, th, rgba(THERMAL.ink, 0.45), 1.1);
+    fillPolygon(ctx, th, mixHex(HW.concX, HW.concLit, 0.35));
+    strokePolygon(ctx, th, rgba(THERMAL.ink, 0.72), 1.2);
+    // Thin crimson threshold tick inside the slab front lip.
+    const tk0 = proj.project(lerp(x0, x1, 0.42), slab.y0 + 0.05);
+    const tk1 = proj.project(lerp(x0, x1, 0.58), slab.y0 + 0.05);
+    strokeSegment(ctx, tk0.x, tk0.y, tk1.x, tk1.y, rgba(THERMAL.crimsonBright, 0.82), Math.max(1.8, tp * 0.026));
   }
 }
 
@@ -3004,8 +3487,8 @@ function drawDefenderSlots(
     const arm = 0.07;
     ctx.save();
     try {
-      ctx.strokeStyle = rgba(THERMAL.padMark, slot.active ? 0.44 : 0.24);
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = slot.active ? rgba(THERMAL.steelHi, 0.86) : rgba(THERMAL.coolGray, 0.38);
+      ctx.lineWidth = 1.6;
       ctx.lineJoin = 'miter';
       ctx.beginPath();
       for (const [sx, sy] of [
@@ -3034,20 +3517,11 @@ function drawDefenderSlots(
     if (!slot.active || !slot.post) continue;
     const postBase = proj.project(slot.post.x, slot.post.y);
     const postH = tp * slot.post.heightTiles;
-    strokeSegment(ctx, postBase.x, postBase.y, postBase.x, postBase.y - postH, THERMAL.steelDark, Math.max(2.2, tp * 0.045));
-    strokeSegment(ctx, postBase.x, postBase.y, postBase.x, postBase.y - postH, rgba(THERMAL.steelMid, 0.9), Math.max(1, tp * 0.02));
-    ctx.beginPath();
-    ctx.arc(postBase.x, postBase.y - postH - tp * 0.018, Math.max(1.6, tp * 0.028), 0, TAU);
-    ctx.fillStyle = rgba(THERMAL.coolGray, 0.85);
-    ctx.fill();
-    if (info.overdrive) {
-      const pulse = 0.5 + 0.5 * Math.sin(time * 9 - slot.index * 0.8);
-      ctx.beginPath();
-      ctx.arc(postBase.x, postBase.y - postH - tp * 0.018, Math.max(2, tp * 0.038), 0, TAU);
-      ctx.fillStyle = rgba(THERMAL.hot, 0.4 + 0.55 * pulse);
-      ctx.fill();
-      glowBlob(env, postBase.x, postBase.y - postH - tp * 0.018, tp * 0.13, 0.16 + 0.2 * pulse, THERMAL.coolWhite);
-    }
+    strokeSegment(ctx, postBase.x, postBase.y, postBase.x, postBase.y - postH, THERMAL.ink, Math.max(2.8, tp * 0.056));
+    strokeSegment(ctx, postBase.x, postBase.y, postBase.x, postBase.y - postH, rgba(THERMAL.steelLight, 0.9), Math.max(1.2, tp * 0.022));
+    // Post-top status pip: crimson LED (brighter pulse during overdrive).
+    const odPulse = info.overdrive ? 0.62 + 0.38 * Math.sin(time * 9 - slot.index * 0.8) : 0.44 + 0.3 * ledPulse(time, slot.index * 1.4, 1.8);
+    drawLed(env, postBase.x, postBase.y - postH - tp * 0.018, Math.max(1.7, tp * 0.028), clamp01(odPulse), info.overdrive ? 3.6 : 2.8, info.overdrive ? THERMAL.crimsonBright : THERMAL.crimson);
     // Firing tick: flat ground-plane chevron just beyond the cover pair, clamped inside its strip.
     if (slot.tick) {
       const strip = apron.strips.length > 0 ? apronStripAt(apron, slot.tick.x, slot.tick.y) : missing;
@@ -3063,8 +3537,8 @@ function drawDefenderSlots(
       const tA = tickAt(oA);
       const tB = tickAt(oB);
       const tC = tickAt(oC);
-      ctx.strokeStyle = rgba(THERMAL.padMark, 0.6);
-      ctx.lineWidth = Math.max(1.5, tp * 0.03);
+      ctx.strokeStyle = rgba(THERMAL.crimson, 0.92);
+      ctx.lineWidth = Math.max(1.9, tp * 0.038);
       ctx.lineJoin = 'miter';
       ctx.beginPath();
       ctx.moveTo(tA.x, tA.y);
@@ -3081,14 +3555,20 @@ function drawDefenderSlots(
     for (const bp of bags) {
       ctx.beginPath();
       ctx.ellipse(bp.x, bp.y, tp * SLOT_BAG_RX, tp * SLOT_BAG_RY, 0, 0, TAU);
-      ctx.fillStyle = mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.5);
+      ctx.fillStyle = mixHex(HW.concX, THERMAL.concreteLight, 0.38);
       ctx.fill();
-      ctx.strokeStyle = rgba(THERMAL.ink, 0.7);
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = rgba(THERMAL.ink, 0.94);
+      ctx.lineWidth = 1.5;
       ctx.stroke();
       ctx.beginPath();
-      ctx.ellipse(bp.x, bp.y - 1, tp * SLOT_BAG_RX * 0.7, tp * SLOT_BAG_RY * 0.6, 0, Math.PI, TAU);
-      ctx.strokeStyle = rgba(THERMAL.concreteEdge, 0.6);
+      ctx.ellipse(bp.x - tp * 0.008, bp.y - 1, tp * SLOT_BAG_RX * 0.68, tp * SLOT_BAG_RY * 0.56, 0, Math.PI * 1.05, TAU * 0.97);
+      ctx.strokeStyle = rgba(THERMAL.concreteEdge, 0.86);
+      ctx.lineWidth = 1.35;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bp.x - tp * SLOT_BAG_RX * 0.62, bp.y + tp * SLOT_BAG_RY * 0.34);
+      ctx.lineTo(bp.x + tp * SLOT_BAG_RX * 0.56, bp.y + tp * SLOT_BAG_RY * 0.38);
+      ctx.strokeStyle = rgba(THERMAL.ink, 0.56);
       ctx.lineWidth = 1.1;
       ctx.stroke();
     }
@@ -3129,14 +3609,19 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
   /* ---- 2. Firing line: slots, sandbag cover, posts, empty ticks ---- */
   drawDefenderSlots(ctx, env, tp, apron, defenderSlotLayouts(info.defenders), info);
 
-  /* ---- 3. Bunker mass ---- */
+  /* ---- 3. Bunker mass (dark reinforced field HQ: concrete core + steel armor) ---- */
   const p = prismPoints(proj, x0, y0, x1, y1, bodyH);
-  fillPolygon(ctx, [p.b0, p.b1, p.t1, p.t0], tone(mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.35), dim));
-  fillPolygon(ctx, [p.b1, p.b2, p.t2, p.t1], tone(mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.62), dim));
-  fillPolygon(ctx, [p.t0, p.t1, p.t2, p.t3], tone(mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.55), dim));
-  strokePolyline(ctx, [p.b0, p.b1, p.b2], rgba(THERMAL.ink, 0.78), 1.8);
+  fillPolygon(ctx, [p.b0, p.b1, p.t1, p.t0], tone(mixHex(HW.concY, THERMAL.ink, 0.08), dim));
+  fillPolygon(ctx, [p.b1, p.b2, p.t2, p.t1], tone(mixHex(THERMAL.padMark, THERMAL.coolWhite, 0.3), dim));
+  fillPolygon(ctx, [p.t0, p.t1, p.t2, p.t3], tone(HW.concTop, dim));
+  strokePolyline(ctx, [p.b0, p.b1, p.b2], rgba(THERMAL.ink, 0.94), 2.4);
+  // Corner armor buttresses (steel bands at the base corners).
+  fillPolygon(ctx, faceQuad(p.b0, p.b1, bodyH, 0.0, 0, 0.06, 0.96), tone(mixHex(HW.steelX, HW.steelTop, 0.45), dim));
+  fillPolygon(ctx, faceQuad(p.b1, p.b2, bodyH, 0.0, 0, 0.055, 0.96), tone(mixHex(HW.steelX, HW.steelTop, 0.55), dim));
+  strokeSegment(ctx, p.b1.x, p.b1.y, p.t1.x, p.t1.y, rgba(THERMAL.ink, 0.8), 1.6);
+  strokeSegment(ctx, p.t1.x + 1, p.t1.y, p.b1.x + 1, p.b1.y - 1, rgba(THERMAL.steelHi, 0.55 * rim), 1.4);
 
-  // Formwork seams.
+  // Formwork seams with worn light lips.
   const fyA = p.b0;
   const fyB = p.b1;
   const fxA = p.b1;
@@ -3144,72 +3629,112 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
   for (const u of [0.25, 0.5, 0.75]) {
     const a = facePoint(fyA, fyB, bodyH, u, 0.02);
     const b = facePoint(fyA, fyB, bodyH, u, 0.98);
-    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.42), 1);
+    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.58), 1.3);
+    strokeSegment(ctx, a.x + 1.2, a.y, b.x + 1.2, b.y, rgba(THERMAL.steelHi, 0.22 * rim), 1);
   }
   {
     const a = facePoint(fyA, fyB, bodyH, 0.02, 0.44);
     const b = facePoint(fyA, fyB, bodyH, 0.98, 0.44);
-    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.35), 1);
+    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.5), 1.2);
   }
   for (const u of [0.33, 0.66]) {
     const a = facePoint(fxA, fxB, bodyH, u, 0.02);
     const b = facePoint(fxA, fxB, bodyH, u, 0.98);
-    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.42), 1);
+    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.58), 1.3);
+    strokeSegment(ctx, a.x + 1.2, a.y, b.x + 1.2, b.y, rgba(THERMAL.steelHi, 0.24 * rim), 1);
   }
   {
     const a = facePoint(fxA, fxB, bodyH, 0.02, 0.52);
     const b = facePoint(fxA, fxB, bodyH, 0.98, 0.52);
-    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.35), 1);
+    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.5), 1.2);
   }
 
-  // Roof plate seam.
+  // Roof plate seam (inset steel deck with worn edge).
   const roof = prismPoints(proj, x0 + 0.08, y0 + 0.08, x1 - 0.08, y1 - 0.08, 0, bodyH);
   const roofQ = [roof.t0, roof.t1, roof.t2, roof.t3];
-  fillPolygon(ctx, roofQ, rgba(THERMAL.concreteLight, 0.24));
-  strokePolygon(ctx, roofQ, rgba(THERMAL.concreteEdge, 0.42), 1.1);
+  fillPolygon(ctx, roofQ, tone(mixHex(THERMAL.concreteEdge, THERMAL.padMark, 0.4), dim));
+  strokePolygon(ctx, roofQ, rgba(THERMAL.ink, 0.78), 1.7);
+  strokePolyline(ctx, [roof.t0, roof.t1, roof.t2], rgba(THERMAL.steelHi, 0.52 * rim), 1.3);
+  // Roof deck bolts.
+  ctx.fillStyle = rgba(THERMAL.steelHi, 0.58 * rim);
+  for (const t of [0.12, 0.88]) {
+    for (const s of [0.12, 0.88]) {
+      const bp = lerpPoint(lerpPoint(roof.t0, roof.t1, t), lerpPoint(roof.t3, roof.t2, t), s);
+      ctx.beginPath();
+      ctx.arc(bp.x, bp.y, Math.max(1, tp * 0.014), 0, TAU);
+      ctx.fill();
+    }
+  }
+
+  // Survivor track status pips along the front roof edge (0..3).
+  for (let i = 0; i < 3; i += 1) {
+    const a = lerpPoint(lerpPoint(p.t0, p.t1, 0.1 + i * 0.05), lerpPoint(p.t3, p.t2, 0.1 + i * 0.05), 0.16);
+    ctx.fillStyle = i < info.survivors ? rgba(THERMAL.crimsonBright, 0.95) : rgba(THERMAL.ink, 0.8);
+    ctx.fillRect(a.x - tp * 0.022, a.y - tp * 0.013, tp * 0.044, tp * 0.026);
+    ctx.strokeStyle = rgba(THERMAL.steelHi, 0.6 * rim);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(a.x - tp * 0.022, a.y - tp * 0.013, tp * 0.044, tp * 0.026);
+  }
 
   // Entrance step + blast hatch on the -y face.
   const step = rectPolygonLocal(proj, x0 + 0.12, y0 - 0.14, x0 + 0.54, y0);
-  fillPolygon(ctx, step, mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.28));
-  strokePolygon(ctx, step, rgba(THERMAL.ink, 0.55), 1.1);
+  fillPolygon(ctx, step, mixHex(HW.concX, HW.concLit, 0.3));
+  strokePolygon(ctx, step, rgba(THERMAL.ink, 0.82), 1.3);
   const frame = faceQuad(fyA, fyB, bodyH, 0.12, 0.0, 0.5, 0.78);
-  fillPolygon(ctx, frame, tone(mixHex(THERMAL.steelDark, THERMAL.steel, 0.45), dim));
-  strokePolygon(ctx, frame, rgba(THERMAL.steelMid, 0.85 * rim), 1.6);
+  fillPolygon(ctx, frame, tone(mixHex(HW.steelX, HW.steelTop, 0.4), dim));
+  strokePolygon(ctx, frame, rgba(THERMAL.ink, 0.9), 1.8);
+  strokeSegment(ctx, frame[3].x, frame[3].y, frame[2].x, frame[2].y, rgba(THERMAL.steelHi, 0.55 * rim), 1.4);
   const door = faceQuad(fyA, fyB, bodyH, 0.16, 0.06, 0.46, 0.7);
-  fillPolygon(ctx, door, tone(mixHex(THERMAL.steelDark, THERMAL.ink, 0.22), dim));
+  fillPolygon(ctx, door, tone(mixHex(HW.steelY, HW.steelX, 0.45), dim));
   for (const v of [0.2, 0.34, 0.48]) {
     const a = facePoint(fyA, fyB, bodyH, 0.18, v);
     const b = facePoint(fyA, fyB, bodyH, 0.44, v);
-    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.steelMid, 0.62 * rim), 1.2);
+    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.steelHi, 0.42 * rim), 1.3);
+    strokeSegment(ctx, a.x, a.y + 1, b.x, b.y + 1, rgba(THERMAL.ink, 0.72), 1);
   }
   const wheel = facePoint(fyA, fyB, bodyH, 0.31, 0.38);
   ctx.beginPath();
-  ctx.arc(wheel.x, wheel.y, Math.max(3, tp * 0.055), 0, TAU);
-  ctx.strokeStyle = rgba(THERMAL.steelHi, 0.78 * rim);
-  ctx.lineWidth = 1.5;
+  ctx.arc(wheel.x, wheel.y, Math.max(3.4, tp * 0.062), 0, TAU);
+  ctx.strokeStyle = rgba(THERMAL.ink, 0.85);
+  ctx.lineWidth = 3;
   ctx.stroke();
-  strokeSegment(ctx, wheel.x - tp * 0.038, wheel.y, wheel.x + tp * 0.038, wheel.y, rgba(THERMAL.steelHi, 0.6 * rim), 1.1);
-  strokeSegment(ctx, wheel.x, wheel.y - tp * 0.038, wheel.x, wheel.y + tp * 0.038, rgba(THERMAL.steelHi, 0.6 * rim), 1.1);
+  ctx.strokeStyle = rgba(THERMAL.steelHi, 0.72 * rim);
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  strokeSegment(ctx, wheel.x - tp * 0.04, wheel.y, wheel.x + tp * 0.04, wheel.y, rgba(THERMAL.steelHi, 0.62 * rim), 1.4);
+  strokeSegment(ctx, wheel.x, wheel.y - tp * 0.04, wheel.x, wheel.y + tp * 0.04, rgba(THERMAL.steelHi, 0.62 * rim), 1.4);
+  // Hatch status LED (crimson).
+  const hatchLed = facePoint(fyA, fyB, bodyH, 0.485, 0.71);
+  drawLed(env, hatchLed.x, hatchLed.y, Math.max(1.7, tp * 0.028), 0.48 + 0.38 * ledPulse(time, 1.7, 1.8), 3.2, THERMAL.crimson);
 
   // Vent grille on the -y face (right of the hatch).
-  strokePolygon(ctx, faceQuad(fyA, fyB, bodyH, 0.6, 0.26, 0.9, 0.62), rgba(THERMAL.ink, 0.55), 1.2);
+  strokePolygon(ctx, faceQuad(fyA, fyB, bodyH, 0.6, 0.26, 0.9, 0.62), rgba(THERMAL.ink, 0.82), 1.6);
   for (let i = 0; i < 4; i += 1) {
     const v = 0.32 + i * 0.076;
     const a = facePoint(fyA, fyB, bodyH, 0.62, v);
     const b = facePoint(fyA, fyB, bodyH, 0.88, v);
-    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.82), Math.max(1.4, tp * 0.036));
+    strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.94), Math.max(1.8, tp * 0.042));
+    strokeSegment(ctx, a.x, a.y - 1.2, b.x, b.y - 1.2, rgba(THERMAL.steelHi, 0.45 * rim), 1.1);
   }
+  // Vent status LED.
+  const ventLed = facePoint(fyA, fyB, bodyH, 0.865, 0.605);
+  drawLed(env, ventLed.x, ventLed.y, Math.max(1.5, tp * 0.024), 0.42 + 0.32 * ledPulse(time, 4.2, 1.3), 2.8, THERMAL.crimson);
 
   // Bolted steel blast plates on the +x face.
-  const plateFill = tone(mixHex(THERMAL.steel, THERMAL.steelMid, 0.42), dim);
+  const plateFill = tone(mixHex(HW.steelX, HW.steelTop, 0.48), dim);
   for (const [u0, u1] of [
     [0.07, 0.46],
     [0.54, 0.93],
   ] as const) {
     const q = faceQuad(fxA, fxB, bodyH, u0, 0.12, u1, 0.74);
     fillPolygon(ctx, q, plateFill);
-    strokePolygon(ctx, q, rgba(THERMAL.ink, 0.76), 1.4);
-    strokeSegment(ctx, q[3].x, q[3].y, q[2].x, q[2].y, rgba(THERMAL.steelHi, 0.4 * rim), 1.1);
+    strokePolygon(ctx, q, rgba(THERMAL.ink, 0.94), 1.7);
+    strokeSegment(ctx, q[3].x, q[3].y, q[2].x, q[2].y, rgba(THERMAL.steelHi, 0.55 * rim), 1.4);
+    // Weld seam across the plate.
+    const w0 = facePoint(fxA, fxB, bodyH, u0 + 0.02, 0.26);
+    const w1 = facePoint(fxA, fxB, bodyH, u1 - 0.02, 0.26);
+    strokeSegment(ctx, w0.x, w0.y, w1.x, w1.y, rgba(THERMAL.ink, 0.68), 1.3);
+    strokeSegment(ctx, w0.x, w0.y - 1, w1.x, w1.y - 1, rgba(THERMAL.steelHi, 0.36 * rim), 1);
     for (const [ru, rv] of [
       [u0 + 0.04, 0.18],
       [u1 - 0.04, 0.18],
@@ -3218,15 +3743,15 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
     ] as const) {
       const rp = facePoint(fxA, fxB, bodyH, ru, rv);
       ctx.beginPath();
-      ctx.arc(rp.x, rp.y, Math.max(1, tp * 0.02), 0, TAU);
-      ctx.fillStyle = rgba(THERMAL.steelHi, 0.6 * rim);
+      ctx.arc(rp.x, rp.y, Math.max(1.3, tp * 0.023), 0, TAU);
+      ctx.fillStyle = rgba(THERMAL.steelHi, 0.62 * rim);
       ctx.fill();
     }
   }
 
-  // Roof edge highlight.
-  strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.concreteEdge, 0.85), 1.8);
-  strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.coolWhite, 0.2 * rim), 1);
+  // Roof edge highlight (restrained warm-gray rim with dark underlay, never white).
+  strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.ink, 0.85), 2.6);
+  strokePolyline(ctx, [p.t0, p.t1, p.t2], rgba(THERMAL.steelHi, 0.58 * rim), 1.7);
 
   /* ---- 4. Bunker damage (under roof equipment) ---- */
   drawCracksOnFaces(ctx, p, bodyH, tp, info.dmgStage, info.damage, 977, { hole: info.dmgStage >= 3 });
@@ -3261,11 +3786,25 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
   const parH = tp * 0.1;
   if (info.fortify >= 2) {
     const par1 = prismPoints(proj, x0, y0, x1, y0 + 0.11, parH, bodyH);
-    fillPrism(ctx, par1, tone(THERMAL.steel, dim), tone(THERMAL.steelMid, dim), tone(THERMAL.steelLight, dim));
+    fillPrism(
+      ctx,
+      par1,
+      tone(mixHex(HW.steelY, HW.steelX, 0.35), dim),
+      tone(mixHex(HW.steelX, HW.steelTop, 0.35), dim),
+      tone(mixHex(HW.steelTop, THERMAL.steelLight, 0.25), dim),
+    );
     const par2 = prismPoints(proj, x1 - 0.11, y0 + 0.11, x1, y1, parH, bodyH);
-    fillPrism(ctx, par2, tone(THERMAL.steelDark, dim), tone(THERMAL.steel, dim), tone(THERMAL.steelMid, dim));
-    strokePolyline(ctx, [par1.t0, par1.t1, par1.t2], rgba(THERMAL.steelHi, 0.62 * rim), 1.4);
-    strokePolyline(ctx, [par2.t0, par2.t1, par2.t2], rgba(THERMAL.steelHi, 0.62 * rim), 1.4);
+    fillPrism(
+      ctx,
+      par2,
+      tone(mixHex(HW.steelY, THERMAL.ink, 0.15), dim),
+      tone(HW.steelX, dim),
+      tone(mixHex(HW.steelX, HW.steelTop, 0.55), dim),
+    );
+    strokePolyline(ctx, [par1.t0, par1.t1, par1.t2], rgba(THERMAL.ink, 0.82), 2);
+    strokePolyline(ctx, [par1.t0, par1.t1, par1.t2], rgba(THERMAL.steelHi, 0.62 * rim), 1.5);
+    strokePolyline(ctx, [par2.t0, par2.t1, par2.t2], rgba(THERMAL.ink, 0.82), 2);
+    strokePolyline(ctx, [par2.t0, par2.t1, par2.t2], rgba(THERMAL.steelHi, 0.56 * rim), 1.5);
   }
   if (info.fortify >= 1) {
     // Roof sandbag rows kept strictly inside the footprint (ellipse radii included).
@@ -3278,14 +3817,19 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
     const a0 = proj.project(x1 - 0.1, y0 + 0.36, zBase);
     const a1 = proj.project(x1 - 0.1, y0 + 0.94, zBase);
     const slab = [a0, a1, { x: a1.x + tp * 0.02, y: a1.y - tp * 0.15 }, { x: a0.x + tp * 0.02, y: a0.y - tp * 0.15 }];
-    fillPolygon(ctx, slab, tone(mixHex(THERMAL.steel, THERMAL.steelMid, 0.55), dim));
-    strokePolygon(ctx, slab, rgba(THERMAL.ink, 0.75), 1.3);
-    strokeSegment(ctx, slab[3].x, slab[3].y, slab[2].x, slab[2].y, rgba(THERMAL.steelHi, 0.65 * rim), 1.4);
-    ctx.fillStyle = rgba(THERMAL.steelHi, 0.6 * rim);
+    fillPolygon(ctx, slab, tone(mixHex(HW.steelX, HW.steelTop, 0.55), dim));
+    strokePolygon(ctx, slab, rgba(THERMAL.ink, 0.94), 1.7);
+    strokeSegment(ctx, slab[3].x, slab[3].y, slab[2].x, slab[2].y, rgba(THERMAL.steelHi, 0.62 * rim), 1.6);
+    // Armor slab weld seam + bolts.
+    const sm0 = lerpPoint(slab[0], slab[3], 0.5);
+    const sm1 = lerpPoint(slab[1], slab[2], 0.5);
+    strokeSegment(ctx, sm0.x, sm0.y, sm1.x, sm1.y, rgba(THERMAL.ink, 0.66), 1.2);
+    strokeSegment(ctx, sm0.x, sm0.y - 1, sm1.x, sm1.y - 1, rgba(THERMAL.steelHi, 0.36 * rim), 1);
+    ctx.fillStyle = rgba(THERMAL.steelHi, 0.62 * rim);
     for (const t of [0.2, 0.5, 0.8]) {
       const rp = lerpPoint(lerpPoint(a0, a1, t), { x: lerp(a0.x, a1.x, t) + tp * 0.015, y: lerp(a0.y, a1.y, t) - tp * 0.085 }, 0.5);
       ctx.beginPath();
-      ctx.arc(rp.x, rp.y, Math.max(1, tp * 0.017), 0, TAU);
+      ctx.arc(rp.x, rp.y, Math.max(1.2, tp * 0.02), 0, TAU);
       ctx.fill();
     }
   }
@@ -3295,32 +3839,49 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
     fillPrism(
       ctx,
       bast,
-      tone(mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.35), dim),
-      tone(mixHex(THERMAL.concreteDark, THERMAL.concrete, 0.6), dim),
-      tone(mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.5), dim),
+      tone(mixHex(HW.concY, THERMAL.ink, 0.08), dim),
+      tone(HW.concX, dim),
+      tone(HW.concTop, dim),
     );
-    strokePolyline(ctx, [bast.t0, bast.t1, bast.t2], rgba(THERMAL.steelHi, 0.55 * rim), 1.5);
-    strokePolyline(ctx, [bast.t3, bast.t0], rgba(THERMAL.steelHi, 0.3 * rim), 1.1);
+    strokePolyline(ctx, [bast.b0, bast.b1, bast.b2], rgba(THERMAL.ink, 0.9), 1.8);
+    strokePolyline(ctx, [bast.t0, bast.t1, bast.t2], rgba(THERMAL.steelHi, 0.62 * rim), 1.7);
+    strokePolyline(ctx, [bast.t3, bast.t0], rgba(THERMAL.steelHi, 0.44 * rim), 1.3);
     // Rear merlons along the back roof edge (within the footprint).
     for (const mx of [0.12, 0.42, 0.72, 1.0]) {
       const mer = prismPoints(proj, x0 + mx, y1 - 0.13, Math.min(x1, x0 + mx + 0.2), y1, tp * 0.2, bodyH);
       fillPrism(
         ctx,
         mer,
-        tone(THERMAL.concreteDark, dim),
-        tone(THERMAL.concrete, dim),
-        tone(mixHex(THERMAL.concrete, THERMAL.concreteLight, 0.55), dim),
+        tone(mixHex(HW.concY, THERMAL.ink, 0.12), dim),
+        tone(HW.concX, dim),
+        tone(HW.concTop, dim),
       );
-      strokePolyline(ctx, [mer.t0, mer.t1, mer.t2], rgba(THERMAL.coolWhite, 0.28 * rim), 1.2);
+      strokePolyline(ctx, [mer.t0, mer.t1, mer.t2], rgba(THERMAL.ink, 0.82), 1.8);
+      strokePolyline(ctx, [mer.t0, mer.t1, mer.t2], rgba(THERMAL.steelHi, 0.54 * rim), 1.3);
     }
   }
 
   /* ---- 6. Roof vent stack + smoke ---- */
   const vent = prismPoints(proj, x1 - 0.42, y0 + 0.24, x1 - 0.16, y0 + 0.5, tp * 0.34, bodyH);
-  fillPrism(ctx, vent, tone(THERMAL.steelDark, dim, 0.05), tone(THERMAL.steel, dim), tone(THERMAL.steelMid, dim));
-  strokePolyline(ctx, [vent.t0, vent.t1, vent.t2], rgba(THERMAL.steelHi, 0.5 * rim), 1.2);
+  fillPrism(
+    ctx,
+    vent,
+    tone(mixHex(HW.steelY, THERMAL.ink, 0.08), dim),
+    tone(HW.steelX, dim),
+    tone(mixHex(HW.steelX, HW.steelTop, 0.55), dim),
+  );
+  strokePolyline(ctx, [vent.b0, vent.b1, vent.b2], rgba(THERMAL.ink, 0.88), 1.8);
+  strokePolyline(ctx, [vent.t0, vent.t1, vent.t2], rgba(THERMAL.steelHi, 0.58 * rim), 1.5);
+  strokeSegment(ctx, vent.t0.x, vent.t0.y, vent.b0.x, vent.b0.y, rgba(THERMAL.ink, 0.82), 1.2);
   const cap = prismPoints(proj, x1 - 0.45, y0 + 0.21, x1 - 0.13, y0 + 0.53, tp * 0.06, bodyH + tp * 0.34);
-  fillPrism(ctx, cap, tone(THERMAL.steelDark, dim), tone(THERMAL.steelMid, dim), tone(THERMAL.steelLight, dim));
+  fillPrism(
+    ctx,
+    cap,
+    tone(HW.steelY, dim),
+    tone(HW.steelX, dim),
+    tone(HW.steelTop, dim),
+  );
+  strokePolyline(ctx, [cap.t0, cap.t1, cap.t2], rgba(THERMAL.steelHi, 0.58 * rim), 1.4);
   const capC = lerpPoint(lerpPoint(cap.t0, cap.t1, 0.5), lerpPoint(cap.t3, cap.t2, 0.5), 0.5);
   for (let i = 0; i < 4; i += 1) {
     const prog = (i + 1) / 4;
@@ -3329,38 +3890,36 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
     const r = tp * (0.06 + prog * 0.11);
     ctx.beginPath();
     ctx.ellipse(px, py, r, r * 0.75, 0, 0, TAU);
-    ctx.fillStyle = rgba(THERMAL.coolGray, 0.11 - i * 0.022);
+    ctx.fillStyle = rgba(THERMAL.coolGray, 0.1 - i * 0.02);
     ctx.fill();
   }
 
-  /* ---- 7. Antenna mast + beacon ---- */
+  /* ---- 7. Antenna mast + crimson beacon ---- */
   const ab = proj.project(x0 + 0.26, y1 - 0.26, bodyH);
   const antennaH = tp * (0.82 + 0.08 * info.fortify);
   const top = { x: ab.x, y: ab.y - antennaH };
-  strokeSegment(ctx, ab.x, ab.y, top.x, top.y, rgba(THERMAL.steelDark, 0.96), Math.max(2.2, tp * 0.042));
-  strokeSegment(ctx, ab.x, ab.y, top.x, top.y, rgba(THERMAL.steelMid, 0.95), Math.max(1, tp * 0.018));
+  strokeSegment(ctx, ab.x, ab.y, top.x, top.y, rgba(THERMAL.ink, 0.98), Math.max(2.8, tp * 0.05));
+  strokeSegment(ctx, ab.x, ab.y, top.x, top.y, rgba(THERMAL.steelLight, 0.86), Math.max(1.2, tp * 0.02));
   for (const [t, hw] of [
-    [0.7, 0.09],
-    [0.85, 0.06],
+    [0.7, 0.1],
+    [0.85, 0.065],
   ] as const) {
     const cy = lerp(ab.y, top.y, t);
     const cx = lerp(ab.x, top.x, t);
-    strokeSegment(ctx, cx - tp * hw, cy, cx + tp * hw, cy, rgba(THERMAL.steelMid, 0.85), 1.3);
+    strokeSegment(ctx, cx - tp * hw, cy, cx + tp * hw, cy, rgba(THERMAL.ink, 0.8), 2.4);
+    strokeSegment(ctx, cx - tp * hw, cy, cx + tp * hw, cy, rgba(THERMAL.steelLight, 0.86), 1.2);
   }
   const beatSlow = 0.5 + 0.5 * Math.sin(time * 2.1 + 0.4);
-  const flash = info.flare ? 1 : Math.max(beatSlow * beatSlow, info.overdrive ? 0.5 + 0.5 * Math.sin(time * 10) : 0);
-  ctx.beginPath();
-  ctx.arc(top.x, top.y - tp * 0.02, Math.max(1.9, tp * 0.038), 0, TAU);
-  ctx.fillStyle = rgba(THERMAL.hot, 0.3 + 0.7 * flash);
-  ctx.fill();
-  glowBlob(
-    env,
-    top.x,
-    top.y - tp * 0.02,
-    tp * (0.12 + 0.08 * flash + (info.flare ? 0.16 : 0)),
-    0.14 + 0.22 * flash + (info.flare ? 0.24 : 0),
-    THERMAL.coolWhite,
-  );
+  const odBeat = 0.5 + 0.5 * Math.sin(time * 10);
+  const crisisBeat = 0.5 + 0.5 * Math.sin(time * 5.4);
+  const beaconLit = info.flare
+    ? 1
+    : info.crisis
+      ? 0.45 + 0.55 * crisisBeat * crisisBeat
+      : info.overdrive
+        ? 0.45 + 0.4 * odBeat
+        : 0.3 + 0.32 * beatSlow * beatSlow;
+  drawLed(env, top.x, top.y - tp * 0.02, Math.max(2.2, tp * 0.04), beaconLit, info.flare || info.crisis ? 5.2 : 3.4, THERMAL.crimsonBright);
 
   /* ---- 8. Armory: ammo crates, weapon racks, mortar ---- */
   if (info.armory >= 1) {
@@ -3369,6 +3928,9 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
       const ccx = x0 + 0.54 + i * 0.27;
       const ccy = y1 - 0.46 - (i % 2) * 0.18;
       drawAmmoCrate(ctx, proj, ccx, ccy, 0.1, 0.085, bodyH, crateH, dim);
+      // Crimson inventory LED on each crate lid.
+      const cl = proj.project(ccx + 0.028, ccy - 0.035, bodyH + crateH);
+      drawLed(env, cl.x, cl.y, Math.max(1.2, tp * 0.018), 0.32 + 0.28 * ledPulse(time, i * 1.4 + 0.6, 1.4), 2.0, THERMAL.crimson);
     }
     drawWeaponRack(ctx, proj, x0 + 0.6, y0 + 0.5, bodyH, tp, 2 + (info.armory >= 3 ? 1 : 0), dim);
     if (info.armory >= 2) {
@@ -3377,8 +3939,8 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
       const mb = proj.project(x0 + 0.44, y1 - 0.72, bodyH);
       const mt = { x: mb.x + tp * 0.16, y: mb.y - tp * 0.32 };
       ctx.lineCap = 'round';
-      strokeSegment(ctx, mb.x, mb.y, mt.x, mt.y, THERMAL.steelDark, Math.max(3, tp * 0.06));
-      strokeSegment(ctx, mb.x, mb.y, mt.x, mt.y, THERMAL.steelMid, Math.max(1.6, tp * 0.034));
+      strokeSegment(ctx, mb.x, mb.y, mt.x, mt.y, THERMAL.ink, Math.max(3.4, tp * 0.068));
+      strokeSegment(ctx, mb.x, mb.y, mt.x, mt.y, mixHex(THERMAL.steelDark, THERMAL.steelMid, 0.55), Math.max(1.6, tp * 0.032));
       ctx.lineCap = 'butt';
     }
   }
@@ -3394,12 +3956,12 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
       const r = tp * (0.055 + prog * 0.1);
       ctx.beginPath();
       ctx.ellipse(px, py, r, r * 0.72, 0, 0, TAU);
-      ctx.fillStyle = rgba(THERMAL.midGray, 0.16 - i * 0.035);
+      ctx.fillStyle = rgba(THERMAL.midGray, 0.15 - i * 0.033);
       ctx.fill();
     }
   }
 
-  /* ---- 10. Crisis warning (restrained rust — the only saturation here) ---- */
+  /* ---- 10. Crisis warning (crimson alerts) ---- */
   if (info.crisis) {
     const beat = 0.5 + 0.5 * Math.sin(time * 5.4);
     // Pulsing warning strip along the roof's front edges.
@@ -3409,10 +3971,10 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
     const s2 = { x: p.t2.x, y: p.t2.y - stripY };
     ctx.save();
     try {
-      ctx.setLineDash([Math.max(4, tp * 0.16), Math.max(3, tp * 0.11)]);
+      ctx.setLineDash([Math.max(4.5, tp * 0.17), Math.max(3, tp * 0.11)]);
       ctx.lineCap = 'butt';
-      strokePolyline(ctx, [s0, s1, s2], rgba(THERMAL.warningDark, 0.9), Math.max(3.4, tp * 0.085));
-      strokePolyline(ctx, [s0, s1, s2], rgba(THERMAL.warningBright, 0.5 + 0.45 * beat), Math.max(1.6, tp * 0.038));
+      strokePolyline(ctx, [s0, s1, s2], rgba(THERMAL.crimsonDeep, 0.98), Math.max(4.2, tp * 0.1));
+      strokePolyline(ctx, [s0, s1, s2], rgba(THERMAL.crimsonBright, 0.62 + 0.36 * beat), Math.max(2.2, tp * 0.052));
     } finally {
       ctx.restore();
     }
@@ -3422,10 +3984,11 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
       const u = 0.535 + i * 0.045;
       const a = facePoint(fyA, fyB, bodyH, u, 0.08);
       const b = facePoint(fyA, fyB, bodyH, u + 0.022, 0.22);
-      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.warning, 0.8), Math.max(2, tp * 0.045));
+      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.ink, 0.9), Math.max(3.2, tp * 0.062));
+      strokeSegment(ctx, a.x, a.y, b.x, b.y, rgba(THERMAL.crimsonBright, 0.95), Math.max(1.8, tp * 0.038));
     }
 
-    // Two warning beacons on the roof.
+    // Two warning beacons on the roof (crimson pulses).
     const lampZ = bodyH + (info.fortify >= 2 ? parH : 0);
     const beacons: ReadonlyArray<{ x: number; y: number }> = [
       { x: x0 + 0.18, y: y0 + 0.34 },
@@ -3436,17 +3999,21 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
       const blink = 0.5 + 0.5 * Math.sin(time * 5.4 + i * 1.7);
       const lit = 0.35 + 0.65 * blink * blink;
       ctx.beginPath();
-      ctx.arc(bp.x, bp.y - tp * 0.055, Math.max(3, tp * 0.055), 0, TAU);
-      ctx.fillStyle = THERMAL.steelDark;
+      ctx.arc(bp.x, bp.y - tp * 0.055, Math.max(3.6, tp * 0.062), 0, TAU);
+      ctx.fillStyle = HW.steelY;
       ctx.fill();
-      ctx.strokeStyle = rgba(THERMAL.steelMid, 0.9);
-      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = rgba(THERMAL.steelHi, 0.62);
+      ctx.lineWidth = 1.4;
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(bp.x, bp.y - tp * 0.055, Math.max(2, tp * 0.036), 0, TAU);
-      ctx.fillStyle = rgba(THERMAL.warningBright, 0.45 + 0.55 * lit);
+      ctx.arc(bp.x, bp.y - tp * 0.055, Math.max(2.4, tp * 0.042), 0, TAU);
+      ctx.fillStyle = rgba(THERMAL.crimsonBright, 0.55 + 0.45 * lit);
       ctx.fill();
-      glowBlob(env, bp.x, bp.y - tp * 0.055, tp * 0.2, 0.18 + 0.24 * lit, THERMAL.warning);
+      ctx.beginPath();
+      ctx.arc(bp.x, bp.y - tp * 0.055, Math.max(1.2, tp * 0.02), 0, TAU);
+      ctx.fillStyle = rgba(THERMAL.hotSoft, 0.35 + 0.45 * lit);
+      ctx.fill();
+      glowBlob(env, bp.x, bp.y - tp * 0.055, tp * 0.26, 0.26 + 0.3 * lit, THERMAL.crimson);
     }
   }
 
@@ -3462,9 +4029,11 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
       clamp(x1 + 0.06 + e, slab.x0 + 0.02, slab.x1 - 0.02),
       clamp(y1 + 0.06 + e, slab.y0 + 0.02, slab.y1 - 0.02),
     );
-    strokePolygon(ctx, ring, rgba(THERMAL.hot, 0.72 * info.pulse), 2.4);
-    fillPolygon(ctx, roofQ, rgba(THERMAL.coolWhite, 0.22 * info.pulse));
-    glowBlob(env, p.t1.x, p.t1.y - tp * 0.2, tp * (0.6 + 0.3 * info.pulse), 0.2 * info.pulse, THERMAL.coolWhite);
+    strokePolygon(ctx, ring, rgba(THERMAL.ink, 0.72 * info.pulse), 3.4);
+    strokePolygon(ctx, ring, rgba(THERMAL.coolWhite, 0.8 * info.pulse), 2.2);
+    strokeSegment(ctx, ring[0].x, ring[0].y, ring[1].x, ring[1].y, rgba(THERMAL.crimsonBright, 0.85 * info.pulse), 2.8);
+    fillPolygon(ctx, roofQ, rgba(THERMAL.coolWhite, 0.18 * info.pulse));
+    glowBlob(env, p.t1.x, p.t1.y - tp * 0.2, tp * (0.6 + 0.3 * info.pulse), 0.2 * info.pulse, THERMAL.hotSoft);
   }
   if (info.repair > 0) {
     // Repair scan line swept across the bunker body itself (no spill beyond the footprint).
@@ -3473,18 +4042,18 @@ function paintBase(ctx: CanvasRenderingContext2D, env: StructureEnv, info: BaseP
     const topY = Math.min(p.t0.y, p.t1.y, p.t2.y, p.t3.y);
     const botY = Math.max(p.b0.y, p.b1.y, p.b2.y);
     const yLine = lerp(topY, botY, 1 - info.repair);
-    strokeSegment(ctx, leftX, yLine, rightX, yLine, rgba(THERMAL.coolWhite, 0.08 + 0.1 * info.repair), Math.max(6, tp * 0.16));
-    strokeSegment(ctx, leftX, yLine, rightX, yLine, rgba(THERMAL.hotSoft, 0.7 * info.repair), 2);
+    strokeSegment(ctx, leftX, yLine, rightX, yLine, rgba(THERMAL.hotSoft, 0.07 + 0.08 * info.repair), Math.max(6, tp * 0.16));
+    strokeSegment(ctx, leftX, yLine, rightX, yLine, rgba(THERMAL.hotSoft, 0.56 * info.repair), 1.8);
   }
   if (info.breach > 0) {
-    fillPolygon(ctx, prismSilhouette(p), rgba(THERMAL.hot, 0.24 * info.breach));
+    fillPolygon(ctx, prismSilhouette(p), rgba(THERMAL.crimson, 0.2 * info.breach));
     const doorC = facePoint(fyA, fyB, bodyH, 0.31, 0.42);
     ctx.beginPath();
     ctx.arc(doorC.x, doorC.y, tp * 0.25 * (1.25 - info.breach * 0.45), 0, TAU);
-    ctx.strokeStyle = rgba(THERMAL.hot, 0.55 * info.breach);
+    ctx.strokeStyle = rgba(THERMAL.crimsonBright, 0.62 * info.breach);
     ctx.lineWidth = 2.2;
     ctx.stroke();
-    glowBlob(env, doorC.x, doorC.y, tp * (0.5 + 0.32 * (1 - info.breach)), 0.42 * info.breach, THERMAL.coolWhite);
+    glowBlob(env, doorC.x, doorC.y, tp * (0.5 + 0.32 * (1 - info.breach)), 0.36 * info.breach, THERMAL.crimson);
   }
 }
 
@@ -3672,7 +4241,17 @@ export class StructureRenderer {
       ctx.restore();
     }
 
-    if (opts?.selected) drawSelectionBracket(ctx, env, cell.x, cell.y, tp);
+    const strong = !!opts?.selected;
+    const hovered = !strong && !!opts?.hovered;
+    if (strong || hovered) {
+      drawSelectionBracket(ctx, env, cell.x, cell.y, tp, strong);
+      const fp = barricadeFootprint(tier, cell.x, cell.y);
+      const maxHp = Number.isFinite(b.maxHp) && b.maxHp > 0 ? Math.round(b.maxHp) : 0;
+      const curHp = Number.isFinite(b.hp) ? Math.max(0, Math.round(b.hp)) : 0;
+      const label = maxHp > 0 ? `T${tier} ${Math.min(curHp, maxHp)}/${maxHp}` : `T${tier} ${curHp}`;
+      const topC = proj.project(cell.x + 0.5, cell.y + 0.5, tp * fp.h);
+      drawReadout(env, topC.x, topC.y - tp * 0.12, label);
+    }
   }
 
   drawTower(
@@ -3735,7 +4314,13 @@ export class StructureRenderer {
       ctx.restore();
     }
 
-    if (opts?.selected) drawTowerSelection(ctx, env, cx, cy, spec, tp);
+    const strong = !!opts?.selected;
+    const hovered = !strong && !!opts?.hovered;
+    if (strong || hovered) {
+      drawTowerSelection(ctx, env, cx, cy, spec, tp, strong);
+      const top = proj.project(cx, cy, tp * (0.35 + 0.72 * spec.height));
+      drawReadout(env, top.x, top.y - tp * 0.14, towerReadoutText(type, level));
+    }
   }
 
   drawBase(env: StructureEnv, state: Readonly<GameState>): void {

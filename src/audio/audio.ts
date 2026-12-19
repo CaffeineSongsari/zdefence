@@ -45,6 +45,31 @@ export const THROTTLE_WINDOWS = {
 /** Floating-point slack so advancing by exactly the window passes. */
 const THROTTLE_EPS = 1e-4;
 
+/**
+ * Transient "swarm activity" boosts fed to the ambience bed per dispatched
+ * event (internal; amount accumulates / decays inside AudioCore). Only events
+ * that actually pass their throttle check contribute; unlisted types add 0.
+ */
+const SWARM_BOOSTS = {
+  waveStart: 0.06,
+  waveStartBoss: 0.14,
+  bossPhase: 0.12,
+  scream: 0.08,
+  enemyKilled: 0.05,
+  enemyBreached: 0.08,
+  limbSevered: 0.03,
+  explosion: 0.04,
+  shot: 0.015,
+  defenderShot: 0.01,
+  damage: 0.015,
+  barricadeBroken: 0.04,
+} as const;
+
+/** Optional swarm hooks on AudioCore (feature-detected so dispatch stays safe). */
+type SwarmCapableCore = AudioCore & {
+  boostSwarm?: (amount: number) => void;
+};
+
 /** Throttled high-frequency event types (dispatched in pass 2). */
 const BUSY_EVENT_TYPES: ReadonlySet<string> = new Set<string>([
   'shot',
@@ -283,6 +308,20 @@ export class AudioEngine {
   }
 
   /**
+   * Feed a transient swarm-activity boost to the ambience bed. Never throws
+   * and never breaks sound dispatch (e.g. on a core without the hook).
+   */
+  private boostSwarm(amount: number): void {
+    try {
+      if (!(amount > 0)) return;
+      const core = this.core as SwarmCapableCore;
+      if (typeof core.boostSwarm === 'function') core.boostSwarm(amount);
+    } catch {
+      /* swarm feedback must never break sound dispatch */
+    }
+  }
+
+  /**
    * Returns true when the key may play now (and records the time).
    * A clock that jumps backwards is treated as "allow and resync".
    */
@@ -304,18 +343,22 @@ export class AudioEngine {
         const spatial = spatialFromPosition(ev.fromX, ev.fromY);
         if (tt === 'mg') {
           if (!this.allow('shot:mg', now, THROTTLE_WINDOWS.mgShot)) return;
+          this.boostSwarm(SWARM_BOOSTS.shot);
           this.sfx.mgShot(ev.level, this.nextSeed(ev.towerId, ev.fromX, ev.fromY), spatial);
         } else if (tt === 'grenade') {
           if (!this.allow('shot:grenade', now, THROTTLE_WINDOWS.grenadeShot)) return;
+          this.boostSwarm(SWARM_BOOSTS.shot);
           this.sfx.grenadeShot(ev.level, this.nextSeed(ev.towerId, ev.fromX, ev.fromY), spatial);
         } else if (tt === 'pistol') {
           if (!this.allow('shot:pistol', now, THROTTLE_WINDOWS.pistolShot)) return;
+          this.boostSwarm(SWARM_BOOSTS.shot);
           this.sfx.pistolShot(ev.level, this.nextSeed(ev.towerId, ev.fromX, ev.fromY), spatial);
         }
         return;
       }
       case 'defenderShot':
         if (!this.allow('defenderShot', now, THROTTLE_WINDOWS.defenderShot)) return;
+        this.boostSwarm(SWARM_BOOSTS.defenderShot);
         this.sfx.defenderShot(
           ev.slot,
           this.nextSeed(ev.slot, ev.fromX, ev.fromY),
@@ -331,6 +374,7 @@ export class AudioEngine {
         return;
       case 'explosion':
         if (!this.allow('explosion', now, THROTTLE_WINDOWS.explosion)) return;
+        this.boostSwarm(SWARM_BOOSTS.explosion);
         this.sfx.explosion(
           ev.kind === 'chain' ? 'chain' : 'grenade',
           ev.level,
@@ -340,26 +384,32 @@ export class AudioEngine {
         return;
       case 'damage':
         if (!this.allow('damage', now, THROTTLE_WINDOWS.damage)) return;
+        this.boostSwarm(SWARM_BOOSTS.damage);
         this.sfx.damage(ev.kind, ev.enemyType, ev.damage, fieldSeed(ev.enemyId, ev.x, ev.y));
         return;
       case 'limbSevered':
         if (!this.allow('limbSevered', now, THROTTLE_WINDOWS.limbSevered)) return;
+        this.boostSwarm(SWARM_BOOSTS.limbSevered);
         this.sfx.limbSevered(ev.kind, ev.enemyType, fieldSeed(ev.enemyId, ev.x, ev.y));
         return;
       case 'enemyKilled':
         if (!this.allow('enemyKilled', now, THROTTLE_WINDOWS.enemyKilled)) return;
+        this.boostSwarm(SWARM_BOOSTS.enemyKilled);
         this.sfx.enemyKilled(ev.enemyType, fieldSeed(ev.enemyId, ev.x, ev.y));
         return;
       case 'enemyBreached':
         if (!this.allow('enemyBreached', now, THROTTLE_WINDOWS.enemyBreached)) return;
+        this.boostSwarm(SWARM_BOOSTS.enemyBreached);
         this.sfx.enemyBreached(ev.coreHp, ev.damage, fieldSeed(ev.enemyId, ev.x, ev.y));
         return;
       case 'bossPhase':
         if (!this.allow('bossPhase', now, THROTTLE_WINDOWS.bossPhase)) return;
+        this.boostSwarm(SWARM_BOOSTS.bossPhase);
         this.sfx.bossPhase(ev.phase, fieldSeed(ev.enemyId, ev.x, ev.y));
         return;
       case 'scream':
         if (!this.allow('scream', now, THROTTLE_WINDOWS.scream)) return;
+        this.boostSwarm(SWARM_BOOSTS.scream);
         this.sfx.scream(fieldSeed(ev.enemyId, ev.x, ev.y));
         return;
       case 'barricadeBuilt':
@@ -373,6 +423,7 @@ export class AudioEngine {
         this.sfx.barricadeHit(ev.tier, fieldSeed(ev.id, ev.x, ev.y));
         return;
       case 'barricadeBroken':
+        this.boostSwarm(SWARM_BOOSTS.barricadeBroken);
         this.sfx.barricadeBroken(ev.tier);
         return;
       case 'barricadeSold':
@@ -403,6 +454,7 @@ export class AudioEngine {
         this.sfx.repairAll(ev.repaired);
         return;
       case 'waveStart':
+        this.boostSwarm(ev.isBoss === true ? SWARM_BOOSTS.waveStartBoss : SWARM_BOOSTS.waveStart);
         this.sfx.waveStart(ev.isBoss, ev.wave);
         return;
       case 'waveClear':

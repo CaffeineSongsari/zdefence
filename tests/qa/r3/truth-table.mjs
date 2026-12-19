@@ -52,10 +52,19 @@ async function inPageTruth() {
     }
   }
   ok('wave preview summary == built runtime summary for campaign 1-12 and endless 13-18', waveRows.length === 0, waveRows.slice(0, 3));
-  // Wave 12 known: boss true, colossus count 1, maimed >0
+  // Concept density redesign: explicit wave totals (W1 13 -> W12 64; endless 13 = 60).
+  const expectedCampaignTotals = { 1: 13, 2: 17, 3: 22, 4: 27, 5: 36, 6: 43, 7: 50, 8: 54, 9: 58, 10: 60, 11: 62, 12: 64 };
+  const campaignTotals = {};
+  for (const w of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) campaignTotals[w] = wavesMod.buildWave(w, false).entries.length;
+  ok('campaign wave totals match concept table (W1 13, W4 27, W8 54, W12 64)', JSON.stringify(campaignTotals) === JSON.stringify(expectedCampaignTotals), { actual: campaignTotals, expected: expectedCampaignTotals });
+  const expectedEndlessTotals = { 13: 60, 14: 63, 15: 66, 16: 69, 17: 70, 18: 70 };
+  const endlessTotals = {};
+  for (const w of [13, 14, 15, 16, 17, 18]) endlessTotals[w] = wavesMod.buildWave(w, true).entries.length;
+  ok('endless wave totals match concept table (13=60, 16=69, 18=70)', JSON.stringify(endlessTotals) === JSON.stringify(expectedEndlessTotals), { actual: endlessTotals, expected: expectedEndlessTotals });
+  // Wave 12 known: boss true, colossus count 1, maimed >0, total 64
   const w12 = wavesMod.getWavePreview(12, false);
   const w12s = format.summarizeWavePreview(w12);
-  ok('wave 12 preview has boss flag + colossus chip + maimed count', w12s.isBoss === true && w12s.chips.some((c) => c.type === 'colossus' && c.count >= 1) && w12s.maimed > 0, w12s);
+  ok('wave 12 preview has total 64 + boss flag + colossus chip + maimed 16', w12s.total === 64 && w12s.isBoss === true && w12s.chips.some((c) => c.type === 'colossus' && c.count === 1) && w12s.maimed === 16, w12s);
   for (const w of [4, 8, 12]) {
     ok(`wave ${w} isBoss + colossus entry present`, wavesMod.buildWave(w, false).isBoss === true && wavesMod.buildWave(w, false).entries.some((e) => e.type === 'colossus'));
   }
@@ -108,8 +117,8 @@ async function inPageTruth() {
   eq('prep phase label', txt(q('#hud-phase')), '정비');
   ok('prep wave info visible / combat hidden', !q('#wave-info-prep').hidden && q('#wave-info-combat').hidden);
   eq('prep wave name', txt(q('#next-wave-name')), '첫 접촉');
-  eq('prep wave total', txt(q('#wave-total')), '총 10');
-  eq('prep wave chips', Array.from(q('#wave-chips').children).map(txt), ['10 배회자']);
+  eq('prep wave total', txt(q('#wave-total')), '총 13');
+  eq('prep wave chips', Array.from(q('#wave-chips').children).map(txt), ['13 배회자']);
   ok('prep wave1 no boss/maimed', q('#next-wave-boss').hidden && q('#wave-maimed').hidden);
   eq('prep scrap', txt(q('#hud-scrap')), '220');
   eq('prep core', txt(q('#core-text')), '100 / 100');
@@ -311,9 +320,9 @@ async function inPageTruth() {
   game = freshGame();
   st.scrap = 100; game.startWave(); hud.update(st, ui);
   eq('combat phase/topbar', [txt(q('#hud-phase')), q('#wave-info-prep').hidden, q('#wave-info-combat').hidden, q('#prep-dock').hidden, q('#combat-dock').hidden, txt(q('#speed-label'))], ['전투', true, false, true, false, '1x']);
-  eq('combat initial progress', [txt(q('#combat-progress-text')), q('#combat-progress-bar').getAttribute('aria-valuenow'), Number.parseFloat(q('#combat-progress-fill').style.width), txt(q('#combat-dock-progress')), txt(q('#combat-dock-wave')), txt(q('#combat-breached')), q('#combat-breached').classList.contains('is-alert')], ['처치 0 / 10', '0', 0, '처치 0 / 10', '01', '침입 0', false]);
+  eq('combat initial progress', [txt(q('#combat-progress-text')), q('#combat-progress-bar').getAttribute('aria-valuenow'), Number.parseFloat(q('#combat-progress-fill').style.width), txt(q('#combat-dock-progress')), txt(q('#combat-dock-wave')), txt(q('#combat-breached')), q('#combat-breached').classList.contains('is-alert')], ['처치 0 / 13', '0', 0, '처치 0 / 13', '01', '침입 0', false]);
   st.waveRuntime.killed = 3; st.waveRuntime.breached = 1; render();
-  eq('combat progress 3/10 + breached', [txt(q('#combat-progress-text')), q('#combat-progress-bar').getAttribute('aria-valuenow'), Number.parseFloat(q('#combat-progress-fill').style.width), txt(q('#combat-dock-progress')), txt(q('#combat-breached')), q('#combat-breached').classList.contains('is-alert')], ['처치 3 / 10', '30', 30, '처치 3 / 10', '침입 1', true]);
+  eq('combat progress 3/13 + breached', [txt(q('#combat-progress-text')), q('#combat-progress-bar').getAttribute('aria-valuenow'), Number.parseFloat(q('#combat-progress-fill').style.width), txt(q('#combat-dock-progress')), txt(q('#combat-breached')), q('#combat-breached').classList.contains('is-alert')], ['처치 3 / 13', '23', 23.1, '처치 3 / 13', '침입 1', true]);
   const ability = (id) => host.querySelector(`.ability-card[data-ability="${id}"]`);
   const abilityView = (id) => {
     const b = ability(id); const stEl = b.querySelector('[data-role="status"]'); const tm = b.querySelector('[data-role="timer"]');

@@ -197,6 +197,89 @@ describe('OverlayModel - title / non-interactive', () => {
   });
 });
 
+describe('OverlayModel - attractMode (CONCEPT-REDESIGN title showcase)', () => {
+  it('sets attractMode=true and keeps every gameplay overlay empty (tool/ability/hover/pointer/selection/cells/path)', () => {
+    const { source, getValidCells, getPathPreview } = makeSource(stateWithStructures());
+    const model = new OverlayModel(() => source);
+    const pointer = { x: 4.25, y: 1.75 };
+    const effects: RenderEffects = { grain: true, shake: false, reducedMotion: false };
+    const overlay = model.build(
+      makeInput({
+        interactive: true,
+        attractMode: true,
+        activeTool: 'barricade',
+        activeAbility: 'flare',
+        hoverCell: { x: 4, y: 1 },
+        pointerWorld: pointer,
+        selected: { kind: 'barricade', id: 1 },
+        effects,
+      }),
+    );
+
+    expect(overlay.attractMode).toBe(true);
+    expect(overlay.activeTool).toBeNull();
+    expect(overlay.activeAbility).toBeNull();
+    expect(overlay.hoverCell).toBeNull();
+    expect(overlay.pointerWorld).toBeNull();
+    expect(overlay.selected).toBeNull();
+    expect(overlay.validCells).toEqual([]);
+    expect(overlay.pathPreview).toBeNull();
+    expect(overlay.showPathPreview).toBe(false);
+    expect(overlay.effects).toEqual({ grain: true, shake: false, reducedMotion: false });
+    expect(overlay.effects).not.toBe(effects);
+    expect(getValidCells).not.toHaveBeenCalled();
+    expect(getPathPreview).not.toHaveBeenCalled();
+  });
+
+  it('reports attractMode=false for gameplay builds and switches cleanly back to prep overlays when leaving attract', () => {
+    const { source, getValidCells, getPathPreview } = makeSource(stateWithStructures());
+    const model = new OverlayModel(() => source);
+
+    const title = model.build(makeInput({ interactive: false, attractMode: true }));
+    expect(title.attractMode).toBe(true);
+    expect(title.showPathPreview).toBe(false);
+
+    const prep = model.build(makeInput({ interactive: true, attractMode: false, activeTool: 'barricade' }));
+    expect(prep.attractMode).toBe(false);
+    expect(prep.activeTool).toBe('barricade');
+    expect(prep.showPathPreview).toBe(true);
+    expect(prep.validCells).toEqual(VALID_CELLS);
+    expect(prep.pathPreview).not.toBeNull();
+    expect(getValidCells).toHaveBeenCalledTimes(1);
+    expect(getPathPreview).toHaveBeenCalledTimes(1);
+
+    const combatState = stateWithStructures();
+    combatState.phase = 'combat';
+    const combatSource = makeSource(combatState);
+    const combatModel = new OverlayModel(() => combatSource.source);
+    const combat = combatModel.build(makeInput({ interactive: true, attractMode: false, activeAbility: 'flare' }));
+    expect(combat.attractMode).toBe(false);
+    expect(combat.activeAbility).toBe('flare');
+    expect(combat.showPathPreview).toBe(false);
+    expect(combat.validCells).toEqual([]);
+    expect(combat.pathPreview).toBeNull();
+    expect(combatSource.getPathPreview).not.toHaveBeenCalled();
+  });
+
+  it('works with the real preview Game as source (title attract empty; playing prep exposes path preview)', () => {
+    const game = Game.newGame(123);
+    const model = new OverlayModel(() => game);
+    const title = model.build(makeInput({ interactive: false, attractMode: true, pointerWorld: { x: 2, y: 3 } }));
+    expect(title.attractMode).toBe(true);
+    expect(title.validCells).toEqual([]);
+    expect(title.pathPreview).toBeNull();
+    expect(title.showPathPreview).toBe(false);
+    expect(title.pointerWorld).toBeNull();
+
+    const prep = model.build(makeInput({ interactive: true, attractMode: false, activeTool: 'barricade' }));
+    expect(prep.attractMode).toBe(false);
+    expect(prep.showPathPreview).toBe(true);
+    expect(prep.validCells.length).toBeGreaterThan(0);
+    expect(prep.pathPreview).not.toBeNull();
+    expect(prep.pathPreview?.routes.length).toBeGreaterThan(0);
+  });
+});
+
 describe('OverlayModel - prep', () => {
   it('shows the standard path preview even without a tool and uses a stable empty validCells array', () => {
     const { source, getValidCells, getPathPreview } = makeSource(stateWithStructures());

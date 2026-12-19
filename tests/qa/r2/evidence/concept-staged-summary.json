@@ -1,0 +1,93 @@
+{
+  "shots": [
+    {
+      "name": "p01-staged-prep-1280x720.png",
+      "bytes": 1479934,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "name": "p02-staged-prep-1920x1080.png",
+      "bytes": 3432380,
+      "width": 1920,
+      "height": 1080
+    },
+    {
+      "name": "p03-staged-prep-1024x768.png",
+      "bytes": 1297144,
+      "width": 1024,
+      "height": 768
+    },
+    {
+      "name": "p04-staged-selection-card-1280x720.png",
+      "bytes": 1393428,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "name": "p05-staged-wave12-1280x720.png",
+      "bytes": 1519400,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "name": "p06-staged-wave12-mid-1280x720.png",
+      "bytes": 1533235,
+      "width": 1280,
+      "height": 720
+    },
+    {
+      "name": "p07-staged-wave12-1024x768.png",
+      "bytes": 1345499,
+      "width": 1024,
+      "height": 768
+    },
+    {
+      "name": "p08-staged-wave12-1920x1080.png",
+      "bytes": 3510353,
+      "width": 1920,
+      "height": 1080
+    }
+  ],
+  "checks": [
+    {
+      "name": "tower click selected",
+      "ok": true,
+      "detail": {
+        "kind": "tower",
+        "id": 1
+      }
+    },
+    {
+      "name": "barricade click selected",
+      "ok": true,
+      "detail": {
+        "kind": "barricade",
+        "id": 11
+      }
+    }
+  ],
+  "raf": {
+    "wave12Full": {
+      "frames": 179,
+      "avgMs": 16.67,
+      "p95Ms": 16.8,
+      "maxMs": 17.9,
+      "over25": 0
+    }
+  },
+  "consoleErrors": [],
+  "states": {
+    "st1": {
+      "enemies": 18,
+      "phase": "combat",
+      "baseHp": 42,
+      "total": 64
+    },
+    "st2": {
+      "enemies": 30,
+      "phase": "combat",
+      "baseHp": 42
+    }
+  }
+}

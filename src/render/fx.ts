@@ -5,12 +5,13 @@
  * cores, death heat afterimages, persistent decal layer (blood, scorch,
  * crawling drag marks), residual-heat embers and camera shake.
  *
- * Visual law (SPEC §2):
- *  - Everything is monochrome cold/white thermal feed.
- *  - Blood (sprays, stains, crawler trails) is the ONLY saturation allowed:
- *    low-saturation red-brown from palette.blood* / bloodDark.
- *  - A very restrained rust tone is reused only for base-breach warning rings
- *    and the brief warning ember at the shelter.
+ * Visual law (CONCEPT-REDESIGN §1·§3 — thermal pod feed, replaces old blue-gray law):
+ *  - Neutral warm grayscale (warm whites, dark near-black smoke/ash). No blue/teal/
+ *    green/purple tint; every color comes from palette.ts tokens.
+ *  - Saturation is reserved for the crimson/rose-red family ONLY: vivid blood
+ *    decals/sprays/gib bleeds, crimson sparks/embers/rings, target-lock pulses
+ *    and threat accents. Explosions are a white flash core + dark smoke + crimson
+ *    sparks & debris; tracers/muzzles stay warm-white with crimson fringes.
  *
  * Simulation / event detail
  * --------------------------
@@ -72,6 +73,17 @@ export const FX_CAPS = {
   hotspots: MAX_HOTSPOTS,
 } as const;
 
+/* crimson target-lock pulse (pulseTarget) tuning — shares the pooled ring buffer */
+export const TARGET_PULSE_TIME = 0.3;
+export const TARGET_PULSE_MIN_RADIUS = 0.35;
+export const TARGET_PULSE_MAX_RADIUS = 3.0;
+
+/** Clamp a target-lock pulse radius (tiles); undefined/NaN falls back to 0.95. */
+export function clampTargetPulseRadius(radiusTiles?: number): number {
+  if (radiusTiles === undefined || !Number.isFinite(radiusTiles)) return 0.95;
+  return clamp(radiusTiles, TARGET_PULSE_MIN_RADIUS, TARGET_PULSE_MAX_RADIUS);
+}
+
 /* particle kinds */
 const P_BLOOD = 0;
 const P_SMOKE = 1;
@@ -85,22 +97,52 @@ const DECAL_BLOOD = 0;
 const DECAL_SCORCH = 1;
 const DECAL_SKITTER = 2;
 
-/* precomputed styles (avoid per-draw string allocation) */
-const C_WHITE = '#ffffff';
-const C_HOT = THERMAL.hot;
-const C_SOFT = THERMAL.hotSoft;
-const C_COOL_WHITE = THERMAL.coolWhite;
-const C_COOL = THERMAL.coolGray;
-const C_MID = THERMAL.midGray;
-const C_DIM = THERMAL.dimGray;
+/* precomputed styles — new concept palette (warm neutral grayscale + crimson family).
+ * Every color comes from palette.ts tokens (no hardcoded hex here; enforced by test). */
+const C_PURE = THERMAL.hot; // pure white flash core / bone-core highlight
+const C_WHITE = THERMAL.white; // warm white: hot flesh, tracers, flame core
+const C_HOT = THERMAL.hotSoft; // soft warm white
+const C_SOFT = THERMAL.coolWhite; // light warm gray
+const C_COOL_WHITE = THERMAL.coolWhite; // cooling flesh / soft rings
+const C_COOL = THERMAL.coolGray; // warm mid gray
+const C_MID = THERMAL.midGray; // neutral smoke / ash
+const C_DIM = THERMAL.dimGray; // dark neutral smoke
+const C_FAINT = THERMAL.faintGray; // near-black warm smoke
 const C_STEEL_LIGHT = THERMAL.steelLight;
-const C_RUST = THERMAL.warningBright;
-const C_INK = THERMAL.ink;
-const C_ASH = '#1c252d';
+const C_ASH = THERMAL.steel; // charred lobes (warm dark)
+const C_INK = THERMAL.ink; // dark understroke / scorch core
+
+/* crimson / rose-red family — the ONLY saturation allowed (concept signature accent) */
+const C_CRIMSON = THERMAL.crimson;
+const C_CRIMSON_BRIGHT = THERMAL.crimsonBright;
+const C_CRIMSON_DIM = THERMAL.crimsonDim;
+const C_CRIMSON_DEEP = THERMAL.crimsonDeep;
+const C_BLOOD_INK = THERMAL.bloodInk;
 
 const BLOOD_COLORS = [THERMAL.blood, THERMAL.bloodLight, THERMAL.bloodMid, THERMAL.bloodDark] as const;
-const SMOKE_COLORS = [THERMAL.midGray, THERMAL.coolGray, THERMAL.dimGray, THERMAL.steelLight] as const;
-const DEBRIS_COLORS = [THERMAL.coolGray, THERMAL.steelLight, THERMAL.midGray, THERMAL.coolWhite] as const;
+/* smoke/dust: neutral warm dark grays (0 mid gray, 1 dim, 2 near-black faint, 3 steel) */
+const SMOKE_COLORS = [THERMAL.midGray, THERMAL.dimGray, THERMAL.faintGray, THERMAL.steelLight] as const;
+/* debris: neutral grays (tone >= 4 = crimson-hot fragment in explosions) */
+const DEBRIS_COLORS = [THERMAL.coolGray, THERMAL.steelLight, THERMAL.midGray, THERMAL.dimGray] as const;
+
+/* tone → color mappings (particles / rings) */
+function sparkColor(tone: number): string {
+  return tone === 3 ? C_CRIMSON_BRIGHT : tone === 2 ? C_CRIMSON : tone === 1 ? C_HOT : C_WHITE;
+}
+function emberColor(tone: number): string {
+  return tone === 2 ? C_CRIMSON_BRIGHT : tone === 1 ? C_CRIMSON : C_WHITE;
+}
+function ringColor(tone: number): string {
+  // 0 warm white, 1 warm soft gray, 2 crimson, 3 bright crimson (target lock)
+  return tone === 3 ? C_CRIMSON_BRIGHT : tone === 2 ? C_CRIMSON : tone === 1 ? C_SOFT : C_WHITE;
+}
+function debrisColor(tone: number): string {
+  return tone >= 4 ? C_CRIMSON : DEBRIS_COLORS[tone & 3];
+}
+function glowParticleColor(tone: number, ember: boolean): string {
+  const crimson = ember ? tone >= 1 : tone >= 2;
+  return crimson ? C_CRIMSON : C_HOT;
+}
 
 /* ------------------------------------------------------------------ */
 /* Pure helpers (exported for tests)                                   */
@@ -653,7 +695,7 @@ interface RingFx {
   delay: number;
   width: number;
   alpha: number;
-  /** 0 white, 1 cool white, 2 restrained rust warning */
+  /** 0 warm white, 1 warm soft gray, 2 crimson, 3 bright crimson (target lock) */
   tone: number;
   /** Draw in the ground pass (under structures) instead of the air pass. */
   ground: boolean;
@@ -1145,6 +1187,49 @@ export class FxSystem {
     return this.decalCtx !== null;
   }
 
+  /**
+   * Crimson target-lock pulse (concept reticle acquisition/switch feedback):
+   * short expanding double ring drawn on the ground. Uses the bounded rings
+   * pool (2 rings per call, oldest-slot recycling — never grows) and is safe
+   * to call headlessly or before resize.
+   */
+  pulseTarget(x: number, y: number, radiusTiles?: number): void {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    const r = clampTargetPulseRadius(radiusTiles);
+    // outer expanding lock ring (bright crimson)
+    this.spawnRing({
+      x,
+      y,
+      r0: r * 0.42,
+      r1: r,
+      life: TARGET_PULSE_TIME,
+      width: 0.052,
+      alpha: 0.92,
+      tone: 3,
+      ground: true,
+      projected: true,
+      softFill: true,
+      ease: 1,
+      glow: 0,
+    });
+    // delayed inner crimson tick ring → slight double-ring lock feel
+    this.spawnRing({
+      x,
+      y,
+      r0: r * 0.2,
+      r1: r * 0.62,
+      life: TARGET_PULSE_TIME * 0.72,
+      delay: 0.055,
+      width: 0.032,
+      alpha: 0.82,
+      tone: 2,
+      ground: true,
+      projected: true,
+      ease: 1,
+      glow: 0,
+    });
+  }
+
   /* ---------------------------------------------------------------- */
   /* Event intake                                                      */
   /* ---------------------------------------------------------------- */
@@ -1173,7 +1258,7 @@ export class FxSystem {
             const mx = fx + ax * off;
             const my = fy + ay * off;
             const z0 = 0.84 + 0.05 * level;
-            this.spawnTracer(mx, my, z0, ev.toX, ev.toY, 0.28, 0.13 + 0.012 * level, 0.04 + 0.008 * level, 1, 0, 0.14, 1);
+            this.spawnTracer(mx, my, z0, ev.toX, ev.toY, 0.28, 0.155 + 0.014 * level, 0.046 + 0.009 * level, 1, 0, 0.16, 1);
             this.spawnMuzzle(mx, my, z0, angle, 0.24 + 0.03 * level, 0.07 + 0.009 * level, 1, 0.06 + 0.004 * level, 0.075 + 0.01 * level);
             const sparks = this.reducedMotion ? 0 : level >= 3 ? 3 : 2;
             for (let k = 0; k < sparks; k += 1) {
@@ -1192,7 +1277,7 @@ export class FxSystem {
               p.size = p.size2 = 0.016 + this.rng() * 0.012;
               p.grav = 8;
               p.drag = 1.4;
-              p.tone = 0;
+              p.tone = this.rng() < 0.35 ? 2 : 0; // warm spark with occasional crimson ember
               p.alpha = 0.95;
               p.seed = this.rng() * 1000;
             }
@@ -1203,7 +1288,7 @@ export class FxSystem {
             const mx = fx + ax * off;
             const my = fy + ay * off;
             const z0 = 0.36 + 0.045 * level;
-            this.spawnTracer(mx, my, z0, ev.toX, ev.toY, 0.28, 0.055, 0.018, 0.8, 1, 0.045, 0.3);
+            this.spawnTracer(mx, my, z0, ev.toX, ev.toY, 0.28, 0.055, 0.018, 0.85, 1, 0.045, 0.3);
             this.spawnMuzzle(mx, my, z0, angle, 0.125 + 0.012 * level, 0.038 + 0.004 * level, 0.9, 0.032, 0.032);
           } else {
             // grenade launcher: launch puff, flash + smoke (grenade itself lives in state.projectiles)
@@ -1244,7 +1329,7 @@ export class FxSystem {
                 p.size = p.size2 = 0.016 + this.rng() * 0.012;
                 p.grav = 8;
                 p.drag = 1.2;
-                p.tone = 0;
+                p.tone = k === 0 ? 2 : 0; // crimson launch spark + warm spark
                 p.alpha = 0.9;
                 p.seed = this.rng() * 1000;
               }
@@ -1312,7 +1397,7 @@ export class FxSystem {
             p.size = p.size2 = 0.018;
             p.grav = 8;
             p.drag = 1.2;
-            p.tone = 0;
+            p.tone = 2; // crimson launch ember
             p.alpha = 0.9;
             p.seed = this.rng() * 1000;
           }
@@ -1362,12 +1447,12 @@ export class FxSystem {
             r1: radius * (chain ? 0.74 : 0.84),
             life: 0.3,
             delay: 0.055,
-            width: 0.042,
-            alpha: 0.65,
-            tone: 1,
+            width: 0.048,
+            alpha: 0.72,
+            tone: 2,
             projected: true,
             ease: 1,
-            glow: 0.3,
+            glow: 0.35,
           });
           if (!chain && level >= 3) {
             // lingering residual-heat ripple (Lv3/Lv4 leave heat zones)
@@ -1378,17 +1463,17 @@ export class FxSystem {
               r1: radius * 1.02,
               life: 0.85,
               delay: 0.12,
-              width: 0.03,
-              alpha: 0.35,
-              tone: 1,
+              width: 0.032,
+              alpha: 0.42,
+              tone: 2,
               projected: true,
               ease: 2,
             });
           }
 
-          // sparks / debris / smoke / dust / embers (monochrome only)
-          this.spawnSparkBurst(x, y, 0.18 + radius * 0.16, chain ? 10 : 12 + level * 2, 1.8, 4.8 + radius * 1.2, 0.9, 4.2 + power * 1.4, 0.018, 0.04, 0.2, 0.5);
-          this.spawnDebrisBurst(x, y, 0.12, this.scaledCount(chain ? 6 : 10 + level, 2), 1.4, 4.2, 1.8, 5.2 + power, 0.032, 0.068, 0.55, 1.0);
+          // white flash + dark smoke + crimson sparks/embers + mixed debris (no blood tokens here)
+          this.spawnSparkBurst(x, y, 0.18 + radius * 0.16, chain ? 10 : 12 + level * 2, 1.8, 4.8 + radius * 1.2, 0.9, 4.2 + power * 1.4, 0.018, 0.04, 0.2, 0.5, 0.62);
+          this.spawnDebrisBurst(x, y, 0.12, this.scaledCount(chain ? 6 : 10 + level, 2), 1.4, 4.2, 1.8, 5.2 + power, 0.032, 0.068, 0.55, 1.0, 0.48);
 
           const smokeN = this.scaledCount(chain ? 3 : 6 + Math.min(4, level), 1);
           for (let k = 0; k < smokeN; k += 1) {
@@ -1405,7 +1490,8 @@ export class FxSystem {
               0.13 + radius * 0.06 + this.rng() * 0.06,
               0.32 + radius * 0.14 + this.rng() * 0.08,
               0.8 + this.rng() * 0.7,
-              0.28 + this.rng() * 0.12,
+              0.34 + this.rng() * 0.14,
+              k % 3 === 0 ? 0 : k % 2 === 0 ? 2 : 1,
             );
           }
           const dustN = this.scaledCount(chain ? 2 : 4, 1);
@@ -1421,9 +1507,10 @@ export class FxSystem {
               0.34 + radius * 0.1,
               0.45 + this.rng() * 0.3,
               0.25,
+              k % 2 === 0 ? 1 : 0,
             );
           }
-          const emberN = this.scaledCount(chain ? 2 : 3 + (level >= 3 ? 3 : 0), 1);
+          const emberN = this.scaledCount(chain ? 3 : 4 + (level >= 3 ? 3 : 0), 1);
           for (let k = 0; k < emberN; k += 1) {
             const a = this.rng() * TAU;
             const d = radius * this.rng() * 0.7;
@@ -1436,7 +1523,7 @@ export class FxSystem {
               (this.rng() - 0.5) * 0.5,
               (this.rng() - 0.5) * 0.5,
               0.25 + this.rng() * 0.4,
-              0,
+              k % 2 === 0 ? 1 : 0,
             );
           }
 
@@ -1459,7 +1546,7 @@ export class FxSystem {
           const kind = ev.kind;
           if (kind === 'grenade' || kind === 'chain') {
             const n = this.reducedMotion ? 1 : 3;
-            this.spawnSparkBurst(ev.x, ev.y, 0.3, n, 0.8, 2.6, 0.3, 1.8, 0.014, 0.028, 0.12, 0.24);
+            this.spawnSparkBurst(ev.x, ev.y, 0.3, n, 0.8, 2.6, 0.3, 1.8, 0.014, 0.028, 0.12, 0.24, 0.5);
             break;
           }
           // non-grenade hits are subtle; skip entirely under reduced motion
@@ -1479,7 +1566,7 @@ export class FxSystem {
               p.size = p.size2 = 0.014 + this.rng() * 0.01;
               p.grav = 2.5;
               p.drag = 1.2;
-              p.tone = 1;
+              p.tone = this.rng() < 0.5 ? 2 : 0; // residual ember tick: crimson or warm
               p.alpha = 0.85;
               p.seed = this.rng() * 1000;
             }
@@ -1500,7 +1587,7 @@ export class FxSystem {
             p.size = p.size2 = 0.012 + this.rng() * 0.01;
             p.grav = 8;
             p.drag = 1.2;
-            p.tone = kind === 'flare' ? 1 : 0;
+            p.tone = kind === 'flare' ? (this.rng() < 0.5 ? 3 : 1) : 0;
             p.alpha = 0.8;
             p.seed = this.rng() * 1000;
           }
@@ -1524,7 +1611,7 @@ export class FxSystem {
             0.6,
             this.rng() * TAU,
           );
-          this.spawnSparkBurst(ev.x, ev.y, 0.34, this.reducedMotion ? 1 : 2, 0.8, 2.2, 0.4, 1.6, 0.012, 0.022, 0.12, 0.24);
+          this.spawnSparkBurst(ev.x, ev.y, 0.34, this.reducedMotion ? 1 : 2, 0.8, 2.2, 0.4, 1.6, 0.012, 0.022, 0.12, 0.24, 0.35);
           this.addShake(1.1);
           break;
         }
@@ -1563,7 +1650,7 @@ export class FxSystem {
               (this.rng() - 0.5) * 0.5,
               (this.rng() - 0.5) * 0.5,
               0.25 + this.rng() * 0.45,
-              0,
+              k % 2 === 0 ? 1 : 0,
             );
           }
           this.addShake(boss ? 7.0 : 0.9);
@@ -1575,8 +1662,8 @@ export class FxSystem {
           // white flash core + impact ring at the breach point
           this.spawnRing({ x: ev.x, y: ev.y, z: 0.34, r0: 0.14, r1: 0.72, life: 0.2, fillRing: true, alpha: 0.85, ease: 2, glow: 0.8 });
           this.spawnRing({ x: ev.x, y: ev.y, r0: 0.18, r1: 0.95, life: 0.38, width: 0.07, alpha: 0.9, tone: 0, projected: true, ease: 1, glow: 0.45 });
-          this.spawnSparkBurst(ev.x, ev.y, 0.34, this.scaledCount(6, 2), 1.2, 3.6, 0.6, 2.8, 0.016, 0.03, 0.18, 0.4);
-          // restrained rust warning pulse + brief warning embers at the shelter
+          this.spawnSparkBurst(ev.x, ev.y, 0.34, this.scaledCount(6, 2), 1.2, 3.6, 0.6, 2.8, 0.016, 0.03, 0.18, 0.4, 0.5);
+          // crimson threat pulse + brief crimson embers at the shelter
           const dmg = Number.isFinite(ev.damage) ? ev.damage : 5;
           this.spawnRing({
             x: BASE_CENTER.x,
@@ -1615,12 +1702,13 @@ export class FxSystem {
         case 'bossPhase': {
           if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) break;
           const phase3 = ev.phase >= 3;
+          // warm-white flash core, warm-white outer shockwave, crimson threat ring, soft inner ring
           this.spawnRing({ x: ev.x, y: ev.y, z: 0.55, r0: 0.45, r1: phase3 ? 2.9 : 2.2, life: 0.34, fillRing: true, alpha: 0.95, ease: 2, glow: 1 });
           this.spawnRing({ x: ev.x, y: ev.y, r0: 0.3, r1: phase3 ? 3.7 : 3.0, life: 0.72, width: 0.13, alpha: 0.95, tone: 0, projected: true, ease: 1, glow: 0.7 });
-          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.2, r1: phase3 ? 2.7 : 2.1, life: 0.55, delay: 0.1, width: 0.08, alpha: 0.8, tone: 0, projected: true, ease: 1, glow: 0.45 });
-          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.1, r1: phase3 ? 1.8 : 1.4, life: 0.42, delay: 0.2, width: 0.045, alpha: 0.6, tone: 1, projected: true, ease: 1, glow: 0.3 });
-          // radial heat wave
-          this.spawnSparkBurst(ev.x, ev.y, 0.45, phase3 ? 34 : 26, 2.2, 6.2, 0.3, 2.6, 0.02, 0.042, 0.35, 0.75);
+          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.2, r1: phase3 ? 2.9 : 2.3, life: 0.56, delay: 0.1, width: 0.085, alpha: 0.9, tone: 2, projected: true, ease: 1, glow: 0.45 });
+          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.1, r1: phase3 ? 1.8 : 1.4, life: 0.42, delay: 0.2, width: 0.045, alpha: 0.55, tone: 1, projected: true, ease: 1, glow: 0.3 });
+          // radial heat wave: crimson + warm sparks/embers and dark smoke
+          this.spawnSparkBurst(ev.x, ev.y, 0.45, phase3 ? 34 : 26, 2.2, 6.2, 0.3, 2.6, 0.02, 0.042, 0.35, 0.75, 0.58);
           const smokeN = this.scaledCount(phase3 ? 12 : 9, 2);
           for (let k = 0; k < smokeN; k += 1) {
             const a = (k / smokeN) * TAU + this.rng() * 0.5;
@@ -1635,7 +1723,8 @@ export class FxSystem {
               0.2,
               0.55 + this.rng() * 0.2,
               0.8 + this.rng() * 0.6,
-              0.26 + this.rng() * 0.12,
+              0.3 + this.rng() * 0.12,
+              k % 3 === 0 ? 0 : k % 2 === 0 ? 2 : 1,
             );
           }
           const emberN = this.scaledCount(phase3 ? 14 : 10, 2);
@@ -1651,7 +1740,7 @@ export class FxSystem {
               (this.rng() - 0.5) * 0.6,
               (this.rng() - 0.5) * 0.6,
               0.3 + this.rng() * 0.5,
-              0,
+              k % 2 === 0 ? 1 : 0,
             );
           }
           this.addShake(phase3 ? 16 : 12.5);
@@ -1661,8 +1750,9 @@ export class FxSystem {
         case 'scream': {
           if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) break;
           const radius = clamp(Number.isFinite(ev.radius) ? ev.radius : 2.6, 0.6, 5);
-          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.28, r1: radius * 1.02, life: 0.55, width: 0.085, alpha: 0.82, tone: 1, projected: true, softFill: true, ease: 2, glow: 0.5 });
-          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.18, r1: radius * 0.84, life: 0.44, delay: 0.09, width: 0.045, alpha: 0.55, tone: 0, projected: true, ease: 2, glow: 0.3 });
+          // subtle warm-gray thermal pulse + thin crimson inner ring
+          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.28, r1: radius * 1.02, life: 0.55, width: 0.085, alpha: 0.7, tone: 1, projected: true, softFill: true, ease: 2, glow: 0.45 });
+          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.18, r1: radius * 0.84, life: 0.44, delay: 0.09, width: 0.042, alpha: 0.55, tone: 2, projected: true, ease: 2, glow: 0.3 });
           const n = this.scaledCount(5, 1);
           for (let k = 0; k < n; k += 1) {
             const a = (k / n) * TAU + this.rng() * 0.8;
@@ -1678,7 +1768,7 @@ export class FxSystem {
             p.size = p.size2 = 0.016 + this.rng() * 0.012;
             p.grav = 1.5;
             p.drag = 1.6;
-            p.tone = 1;
+            p.tone = k % 2 === 0 ? 2 : 1; // crimson / warm faint streaks
             p.alpha = 0.55;
             p.seed = this.rng() * 1000;
           }
@@ -1739,7 +1829,9 @@ export class FxSystem {
         case 'towerBuilt': {
           if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) break;
           const tier = ev.type === 'barricadeBuilt' ? ev.tier : ev.level;
+          // warm-white construction pulse + subtle crimson acquisition tick
           this.spawnRing({ x: ev.x, y: ev.y, r0: 0.14, r1: 0.74 + 0.05 * tier, life: 0.42, width: 0.055, alpha: 0.8, tone: 0, ground: true, projected: true, ease: 1 });
+          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.08, r1: 0.46, life: 0.3, delay: 0.05, width: 0.03, alpha: 0.58, tone: 2, ground: true, projected: true, ease: 1 });
           this.spawnRing({ x: ev.x, y: ev.y, z: 0.28, r0: 0.1, r1: 0.42, life: 0.18, fillRing: true, alpha: 0.55, ease: 2, glow: 0.4 });
           const n = this.scaledCount(7, 2);
           for (let k = 0; k < n; k += 1) {
@@ -1755,7 +1847,7 @@ export class FxSystem {
           if (!Number.isFinite(ev.x) || !Number.isFinite(ev.y)) break;
           const tier = ev.type === 'barricadeUpgraded' ? ev.tier : ev.level;
           this.spawnRing({ x: ev.x, y: ev.y, r0: 0.2, r1: 1.0 + 0.06 * tier, life: 0.5, width: 0.068, alpha: 0.9, tone: 0, ground: true, projected: true, ease: 1 });
-          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.12, r1: 0.72 + 0.04 * tier, life: 0.4, delay: 0.08, width: 0.04, alpha: 0.55, tone: 1, ground: true, projected: true, ease: 1 });
+          this.spawnRing({ x: ev.x, y: ev.y, r0: 0.12, r1: 0.72 + 0.04 * tier, life: 0.4, delay: 0.08, width: 0.042, alpha: 0.62, tone: 2, ground: true, projected: true, ease: 1 });
           this.spawnRing({ x: ev.x, y: ev.y, z: 0.3, r0: 0.15, r1: 0.62, life: 0.22, fillRing: true, alpha: 0.72, ease: 2, glow: 0.55 });
           const n = this.scaledCount(10 + tier, 3);
           for (let k = 0; k < n; k += 1) {
@@ -1800,7 +1892,7 @@ export class FxSystem {
           const cx = BASE_CENTER.x;
           const cy = BASE_CENTER.y;
           this.spawnRing({ x: cx, y: cy, r0: 0.5, r1: 2.5, life: 0.8, width: 0.085, alpha: 0.85, tone: 0, ground: true, projected: true, ease: 1 });
-          this.spawnRing({ x: cx, y: cy, r0: 0.3, r1: 1.65, life: 0.6, delay: 0.12, width: 0.045, alpha: 0.5, tone: 1, ground: true, projected: true, ease: 1 });
+          this.spawnRing({ x: cx, y: cy, r0: 0.3, r1: 1.65, life: 0.6, delay: 0.12, width: 0.045, alpha: 0.6, tone: 2, ground: true, projected: true, ease: 1 });
           this.spawnRing({ x: cx, y: cy, z: 0.42, r0: 0.45, r1: 1.25, life: 0.3, fillRing: true, alpha: 0.62, ease: 2, glow: 0.6 });
           const n = this.scaledCount(12, 3);
           for (let k = 0; k < n; k += 1) {
@@ -1813,7 +1905,7 @@ export class FxSystem {
         }
 
         case 'waveStart': {
-          // subtle base scan pulse
+          // subtle base scan pulse (crimson tint on boss waves)
           this.spawnRing({
             x: BASE_CENTER.x,
             y: BASE_CENTER.y,
@@ -1821,8 +1913,8 @@ export class FxSystem {
             r1: 5.2,
             life: 1.1,
             width: 0.035,
-            alpha: ev.isBoss ? 0.32 : 0.2,
-            tone: 1,
+            alpha: ev.isBoss ? 0.36 : 0.2,
+            tone: ev.isBoss ? 2 : 1,
             ground: true,
             projected: true,
             ease: 2,
@@ -1835,11 +1927,11 @@ export class FxSystem {
           const R = clamp(Number.isFinite(ev.radius) && ev.radius > 0 ? ev.radius : 2.3, 0.8, 4.5);
           // flare ground ring (drawn under structures in the ground pass)
           this.spawnRing({ x: ev.x, y: ev.y, r0: R * 0.2, r1: R, life: 0.65, width: 0.075, alpha: 0.72, tone: 0, ground: true, projected: true, ease: 1 });
-          // decisive white flash + air shock rings
+          // decisive warm-white flash + shock rings, inner crimson ring
           this.spawnRing({ x: ev.x, y: ev.y, z: 0.36, r0: R * 0.25, r1: R * 0.92, life: 0.32, fillRing: true, alpha: 1, ease: 2, glow: 1 });
           this.spawnRing({ x: ev.x, y: ev.y, r0: R * 0.15, r1: R * 1.06, life: 0.52, width: 0.11, alpha: 0.95, tone: 0, projected: true, ease: 1, glow: 0.6 });
-          this.spawnRing({ x: ev.x, y: ev.y, r0: R * 0.1, r1: R * 0.78, life: 0.42, delay: 0.08, width: 0.055, alpha: 0.7, tone: 1, projected: true, ease: 1, glow: 0.35 });
-          this.spawnSparkBurst(ev.x, ev.y, 0.3, 24, 1.6, 6.0, 0.3, 2.6, 0.018, 0.036, 0.3, 0.6);
+          this.spawnRing({ x: ev.x, y: ev.y, r0: R * 0.1, r1: R * 0.78, life: 0.42, delay: 0.08, width: 0.055, alpha: 0.74, tone: 2, projected: true, ease: 1, glow: 0.35 });
+          this.spawnSparkBurst(ev.x, ev.y, 0.3, 24, 1.6, 6.0, 0.3, 2.6, 0.018, 0.036, 0.3, 0.6, 0.5);
           const emberN = this.scaledCount(8, 2);
           for (let k = 0; k < emberN; k += 1) {
             const a = this.rng() * TAU;
@@ -1853,7 +1945,7 @@ export class FxSystem {
               (this.rng() - 0.5) * 0.4,
               (this.rng() - 0.5) * 0.4,
               0.25 + this.rng() * 0.4,
-              0,
+              k % 2 === 0 ? 1 : 0,
             );
           }
           const smokeN = this.scaledCount(4, 1);
@@ -1870,7 +1962,8 @@ export class FxSystem {
               0.14,
               0.4 + this.rng() * 0.14,
               0.7 + this.rng() * 0.5,
-              0.22 + this.rng() * 0.1,
+              0.26 + this.rng() * 0.12,
+              k % 2 === 0 ? 1 : 2,
             );
           }
           this.addShake(5.5);
@@ -1878,11 +1971,11 @@ export class FxSystem {
         }
 
         case 'abilityOverdrive': {
-          // subtle monochrome sweep from the shelter; tower pulses are spawned in update()
+          // warm-white sweep from the shelter + subtle crimson ring; tower pulses are spawned in update()
           const cx = BASE_CENTER.x;
           const cy = BASE_CENTER.y;
-          this.spawnRing({ x: cx, y: cy, r0: 0.4, r1: 5.2, life: 0.75, width: 0.07, alpha: 0.6, tone: 0, ground: true, projected: true, ease: 1 });
-          this.spawnRing({ x: cx, y: cy, r0: 0.2, r1: 3.2, life: 0.6, delay: 0.12, width: 0.04, alpha: 0.42, tone: 1, ground: true, projected: true, ease: 1 });
+          this.spawnRing({ x: cx, y: cy, r0: 0.4, r1: 5.2, life: 0.75, width: 0.07, alpha: 0.62, tone: 0, ground: true, projected: true, ease: 1 });
+          this.spawnRing({ x: cx, y: cy, r0: 0.2, r1: 3.2, life: 0.6, delay: 0.12, width: 0.04, alpha: 0.45, tone: 2, ground: true, projected: true, ease: 1 });
           this.pendingOverdrive = true;
           break;
         }
@@ -2344,10 +2437,10 @@ export class FxSystem {
           const d = s.radius * (0.45 + lcgNext() * 0.35);
           this.fillGroundBlob(ctx, proj, s.x + Math.cos(a) * d, s.y + Math.sin(a) * d, s.radius * (0.16 + lcgNext() * 0.14), s.alpha * 0.36);
         }
-        // faint gray ember ring
-        ctx.globalAlpha = clamp01(s.alpha * 0.2);
-        ctx.strokeStyle = C_COOL;
-        ctx.lineWidth = Math.max(1, px * 0.028);
+        // faint crimson ember ring (residual heat in the burn)
+        ctx.globalAlpha = clamp01(s.alpha * 0.3);
+        ctx.strokeStyle = C_CRIMSON_DIM;
+        ctx.lineWidth = Math.max(1, px * 0.03);
         ctx.beginPath();
         traceGroundCircle(ctx, proj, s.x, s.y, s.radius * 0.9, 26);
         ctx.stroke();
@@ -2362,7 +2455,7 @@ export class FxSystem {
           ctx.fill();
         }
       } else if (s.kind === DECAL_SKITTER) {
-        // crawling drag smear: low-saturation dark red-brown streaks behind the body
+        // crawling drag smear: dark crimson streaks behind the body (concept: infra-red blood trail)
         const dirX = Math.cos(s.rot);
         const dirY = Math.sin(s.rot);
         const half = s.radius * 1.2;
@@ -2375,7 +2468,7 @@ export class FxSystem {
           const cy = s.y + dirY * off + dirX * perp;
           const r = s.radius * (0.42 + lcgNext() * 0.28) * (1 - 0.22 * Math.abs(k));
           ctx.fillStyle = BLOOD_COLORS[i % 2 === 0 ? 3 : 2]; // bloodDark / bloodMid
-          ctx.globalAlpha = clamp01(s.alpha * (0.62 + lcgNext() * 0.32));
+          ctx.globalAlpha = clamp01(s.alpha * (0.7 + lcgNext() * 0.3));
           ctx.beginPath();
           traceGroundCircle(ctx, proj, cx, cy, r, 12);
           ctx.fill();
@@ -2387,39 +2480,52 @@ export class FxSystem {
           const perp = side * s.radius * (0.48 + lcgNext() * 0.38);
           const cx = s.x - dirY * perp + dirX * (lcgNext() - 0.5) * half;
           const cy = s.y + dirX * perp + dirY * (lcgNext() - 0.5) * half;
-          ctx.globalAlpha = clamp01(s.alpha * 0.5);
+          ctx.globalAlpha = clamp01(s.alpha * 0.55);
           ctx.beginPath();
           traceGroundCircle(ctx, proj, cx, cy, s.radius * (0.16 + lcgNext() * 0.1), 9);
           ctx.fill();
         }
       } else {
-        // blood splatter: main pool + layered blobs + satellites + droplets
+        // vivid crimson blood splatter: pooled core + layered wet blobs + satellites + droplets
         const mainR = s.radius * (0.42 + lcgNext() * 0.12);
         ctx.fillStyle = BLOOD_COLORS[2]; // bloodMid
         ctx.globalAlpha = clamp01(s.alpha * 0.76);
         this.fillBlobShape(ctx, proj, s.x, s.y, mainR, s.rot, 9);
         ctx.fillStyle = BLOOD_COLORS[0]; // blood
-        ctx.globalAlpha = clamp01(s.alpha * 0.6);
+        ctx.globalAlpha = clamp01(s.alpha * 0.66);
         this.fillBlobShape(
           ctx,
           proj,
           s.x + (lcgNext() - 0.5) * mainR * 0.35,
           s.y + (lcgNext() - 0.5) * mainR * 0.35,
-          mainR * 0.72,
+          mainR * 0.74,
           s.rot + 0.7,
           8,
         );
-        ctx.fillStyle = BLOOD_COLORS[3]; // dark pooled core
+        // wet crimson highlight catching the feed light
+        ctx.fillStyle = BLOOD_COLORS[1]; // bloodLight
         ctx.globalAlpha = clamp01(s.alpha * 0.52);
-        this.fillGroundBlob(ctx, proj, s.x, s.y, mainR * 0.5, clamp01(s.alpha * 0.52));
+        this.fillBlobShape(
+          ctx,
+          proj,
+          s.x + mainR * 0.2 * Math.cos(s.rot + 0.4),
+          s.y + mainR * 0.2 * Math.sin(s.rot + 0.4),
+          mainR * 0.38,
+          s.rot + 0.2,
+          6,
+        );
+        // dark pooled clot core
+        ctx.fillStyle = C_BLOOD_INK;
+        ctx.globalAlpha = clamp01(s.alpha * 0.56);
+        this.fillGroundBlob(ctx, proj, s.x, s.y, mainR * 0.46, clamp01(s.alpha * 0.56));
         const sats = 5 + Math.floor(lcgNext() * 3);
         for (let i = 0; i < sats; i += 1) {
           const a = (i / sats) * TAU + lcgNext() * 0.9;
           const d = s.radius * (0.45 + lcgNext() * 0.42);
           const r = s.radius * (0.14 + lcgNext() * 0.2);
           const pick = lcgNext();
-          ctx.fillStyle = BLOOD_COLORS[pick < 0.42 ? 2 : pick < 0.74 ? 0 : 3];
-          ctx.globalAlpha = clamp01(s.alpha * (0.45 + lcgNext() * 0.28));
+          ctx.fillStyle = BLOOD_COLORS[pick < 0.4 ? 2 : pick < 0.68 ? 0 : pick < 0.86 ? 1 : 3];
+          ctx.globalAlpha = clamp01(s.alpha * (0.48 + lcgNext() * 0.28));
           this.fillBlobShape(ctx, proj, s.x + Math.cos(a) * d, s.y + Math.sin(a) * d, r, lcgNext() * TAU, 6);
         }
         const drops = 6 + Math.floor(lcgNext() * 4);
@@ -2427,8 +2533,9 @@ export class FxSystem {
           const a = lcgNext() * TAU;
           const d = s.radius * (0.8 + lcgNext() * 0.75);
           const r = s.radius * (0.035 + lcgNext() * 0.055);
-          ctx.fillStyle = BLOOD_COLORS[lcgNext() < 0.5 ? 0 : 2];
-          ctx.globalAlpha = clamp01(s.alpha * (0.38 + lcgNext() * 0.3));
+          const pick = lcgNext();
+          ctx.fillStyle = pick < 0.45 ? BLOOD_COLORS[0] : pick < 0.75 ? BLOOD_COLORS[2] : BLOOD_COLORS[1];
+          ctx.globalAlpha = clamp01(s.alpha * (0.42 + lcgNext() * 0.3));
           ctx.beginPath();
           traceGroundCircle(ctx, proj, s.x + Math.cos(a) * d, s.y + Math.sin(a) * d, r, 7);
           ctx.fill();
@@ -2492,7 +2599,7 @@ export class FxSystem {
           if (z) this.drawHeatZone(ctx, proj, z, t);
         }
       }
-      // ground-layer rings (construction pulses, base pulses, flare ground ring, rust warning)
+      // ground-layer rings (construction pulses, base pulses, flare ground ring, crimson lock/threat pulses)
       if (this.rCount > 0) {
         for (let i = 0; i < this.rCount; i += 1) {
           const r = this.rings[i];
@@ -2521,37 +2628,37 @@ export class FxSystem {
     ctx.save();
     try {
       ctx.globalCompositeOperation = 'lighter';
-      // stacked projected discs = soft residual-heat glow
+      // stacked projected discs = warm residual-heat haze with a crimson ember core
       ctx.fillStyle = C_COOL;
-      ctx.globalAlpha = 0.085 * fade;
+      ctx.globalAlpha = 0.08 * fade;
       ctx.beginPath();
       traceGroundCircle(ctx, proj, x, y, radius * (1 + 0.035 * pulse), 30);
       ctx.fill();
-      ctx.fillStyle = C_COOL_WHITE;
-      ctx.globalAlpha = 0.085 * fade;
+      ctx.fillStyle = C_HOT;
+      ctx.globalAlpha = 0.08 * fade;
       ctx.beginPath();
       traceGroundCircle(ctx, proj, x, y, radius * 0.72 * (1 + 0.045 * pulse), 26);
       ctx.fill();
-      ctx.fillStyle = C_HOT;
-      ctx.globalAlpha = 0.11 * fade;
+      ctx.fillStyle = C_CRIMSON;
+      ctx.globalAlpha = 0.09 * fade;
       ctx.beginPath();
       traceGroundCircle(ctx, proj, x, y, radius * 0.4 * (1 + 0.07 * pulse), 22);
       ctx.fill();
-      // pulsing edge rings
+      // pulsing edge rings: crimson ember ring + warm-white inner ring
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = C_COOL_WHITE;
-      ctx.lineWidth = Math.max(1, px * 0.034);
-      ctx.globalAlpha = (0.18 + 0.2 * pulse) * fade;
+      ctx.strokeStyle = C_CRIMSON;
+      ctx.lineWidth = Math.max(1, px * 0.04);
+      ctx.globalAlpha = (0.24 + 0.26 * pulse) * fade;
       ctx.beginPath();
       traceGroundCircle(ctx, proj, x, y, radius * (0.92 + 0.06 * pulse), 30);
       ctx.stroke();
       ctx.strokeStyle = C_WHITE;
-      ctx.lineWidth = Math.max(0.8, px * 0.022);
-      ctx.globalAlpha = (0.12 + 0.2 * pulse) * fade;
+      ctx.lineWidth = Math.max(0.8, px * 0.024);
+      ctx.globalAlpha = (0.16 + 0.2 * pulse) * fade;
       ctx.beginPath();
-      traceGroundCircle(ctx, proj, x, y, radius * 0.56 * (1 + 0.08 * pulse), 24);
+      traceGroundCircle(ctx, proj, x, y, radius * 0.58 * (1 + 0.08 * pulse), 24);
       ctx.stroke();
-      // rising embers (deterministic, no pooled state)
+      // rising embers (deterministic, no pooled state): crimson + warm white
       const embers = lvl >= 4 ? 7 : 5;
       for (let k = 0; k < embers; k += 1) {
         const h1 = hash01(seedBase, k, 11);
@@ -2562,8 +2669,8 @@ export class FxSystem {
         const rad = radius * (0.15 + 0.62 * h1);
         const pt = proj.projectInto(this.s0, x + Math.cos(ang) * rad, y + Math.sin(ang) * rad, ph * 0.62 * px);
         const flick = 0.7 + 0.3 * Math.sin(time * 12 + k * 2.1);
-        ctx.fillStyle = k % 3 === 0 ? C_HOT : C_WHITE;
-        ctx.globalAlpha = clamp01((1 - ph) * fade * (0.4 + 0.55 * h3) * flick);
+        ctx.fillStyle = k % 2 === 0 ? C_CRIMSON : C_WHITE;
+        ctx.globalAlpha = clamp01((1 - ph) * fade * (0.45 + 0.55 * h3) * flick);
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, Math.max(0.8, (0.012 + 0.02 * h2) * px), 0, TAU);
         ctx.fill();
@@ -2591,7 +2698,7 @@ export class FxSystem {
           const rad = h.radius * (0.15 + 0.72 * h1);
           const pt = proj.projectInto(this.s0, h.x + Math.cos(ang) * rad, h.y + Math.sin(ang) * rad, ph * 0.42 * px);
           const flick = this.reducedMotion ? 0.8 : 0.55 + 0.45 * Math.sin(time * 17 + k * 2.7 + h.seed);
-          ctx.fillStyle = k % 3 === 0 ? C_HOT : C_WHITE;
+          ctx.fillStyle = k % 2 === 0 ? C_CRIMSON : C_WHITE;
           ctx.globalAlpha = clamp01(ratio * (1 - ph) * flick * 0.85);
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, Math.max(0.7, (0.012 + 0.014 * h2) * px), 0, TAU);
@@ -2685,7 +2792,7 @@ export class FxSystem {
       const tDir = Math.atan2(uy, ux);
 
       const hotCol = pose.heat > 0.42 ? C_WHITE : C_COOL_WHITE;
-      const coreCol = pose.heat > 0.32 ? C_WHITE : null;
+      const coreCol = pose.heat > 0.32 ? C_PURE : null;
       const bodyH = a.radius * 2.2 + 0.2;
       const thick =
         Math.max(2, bodyH * sc * 0.082) *
@@ -2751,11 +2858,32 @@ export class FxSystem {
         ctx.beginPath();
         ctx.ellipse(midX, midY, lt * 0.28, halfW * 0.44, tDir, 0, TAU);
         ctx.fill();
+
+        // crimson blood-matted wound across the collapsed torso (source-over crimson)
+        const woundX = midX - dnX * halfW * 0.2;
+        const woundY = midY - dnY * halfW * 0.2;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = C_CRIMSON_DIM;
+        ctx.globalAlpha = clamp01(alpha * 0.72);
+        ctx.beginPath();
+        ctx.ellipse(woundX, woundY, lt * 0.24, halfW * 0.34, tDir + 0.18, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = C_CRIMSON;
+        ctx.globalAlpha = clamp01(alpha * (0.5 + 0.22 * pose.heat));
+        ctx.beginPath();
+        ctx.ellipse(woundX + ux * lt * 0.03, woundY + uy * lt * 0.03, lt * 0.15, halfW * 0.2, tDir + 0.32, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = C_BLOOD_INK;
+        ctx.globalAlpha = clamp01(alpha * 0.55);
+        ctx.beginPath();
+        ctx.ellipse(woundX - ux * lt * 0.06, woundY - uy * lt * 0.06, lt * 0.07, halfW * 0.1, tDir + 0.4, 0, TAU);
+        ctx.fill();
+
         if (pose.torn) {
-          // torn chest fissure: bright slash across the collapsed mass
-          ctx.strokeStyle = C_WHITE;
-          ctx.globalAlpha = clamp01(alpha * 0.55);
-          ctx.lineWidth = Math.max(1, thick * 0.35);
+          // torn chest gash: bright crimson slash across the collapsed mass
+          ctx.strokeStyle = C_CRIMSON_BRIGHT;
+          ctx.globalAlpha = clamp01(alpha * 0.85);
+          ctx.lineWidth = Math.max(1.2, thick * 0.4);
           ctx.beginPath();
           ctx.moveTo(shX + ux * lt * 0.12 - dnX * halfW * 0.55, shY + uy * lt * 0.12 - dnY * halfW * 0.55);
           ctx.lineTo(shX + ux * lt * 0.2 + dnX * halfW * 0.15, shY + uy * lt * 0.2 + dnY * halfW * 0.15);
@@ -2764,8 +2892,9 @@ export class FxSystem {
         }
         if (a.boss > 0) {
           // colossus: exposed white-hot core cluster inside the heap
-          ctx.fillStyle = C_WHITE;
-          ctx.globalAlpha = clamp01(alpha * 0.4);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.fillStyle = C_PURE;
+          ctx.globalAlpha = clamp01(alpha * 0.42);
           ctx.beginPath();
           ctx.ellipse(hipX + ux * lt * 0.34, hipY + uy * lt * 0.34, lt * 0.14, halfW * 0.3, tDir, 0, TAU);
           ctx.fill();
@@ -2836,7 +2965,7 @@ export class FxSystem {
         ctx.beginPath();
         ctx.ellipse(hx, hy, rH * 1.06, rH * 0.82, hAng, 0, TAU);
         ctx.fill();
-        ctx.fillStyle = C_WHITE;
+        ctx.fillStyle = C_PURE;
         ctx.globalAlpha = clamp01(alpha * (0.25 + 0.3 * pose.heat));
         ctx.beginPath();
         ctx.arc(hx, hy, rH * 0.44, 0, TAU);
@@ -2992,7 +3121,7 @@ export class FxSystem {
           const ty = lerp(p.fromY, p.toY, tk);
           const tz = arc * grenadeArcHeight(tk);
           const pt = proj.projectInto(this.s0, tx, ty, tz * px);
-          ctx.fillStyle = k === 1 ? C_WHITE : C_HOT;
+          ctx.fillStyle = k === 1 ? C_PURE : k === 2 ? C_CRIMSON_BRIGHT : C_HOT; // warm fuse with crimson flecks
           ctx.globalAlpha = (1 - k / 4) * 0.7;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, Math.max(1, (0.04 - k * 0.008) * px), 0, TAU);
@@ -3017,14 +3146,15 @@ export class FxSystem {
         ctx.beginPath();
         ctx.arc(bx, by, baseR * 0.62, 0, TAU);
         ctx.fill();
-        ctx.fillStyle = C_WHITE;
+        ctx.fillStyle = C_PURE;
         ctx.globalAlpha = clamp01(0.68 + 0.32 * pulse);
         ctx.beginPath();
         ctx.arc(bx, by, baseR * (0.32 + 0.1 * pulse), 0, TAU);
         ctx.fill();
-        // orbiting fuse spark
+        // orbiting crimson fuse spark
         const oa = time * 18 + p.id;
-        ctx.globalAlpha = 0.75 * pulse;
+        ctx.fillStyle = C_CRIMSON_BRIGHT;
+        ctx.globalAlpha = 0.85 * pulse;
         ctx.beginPath();
         ctx.arc(bx + Math.cos(oa) * baseR * 1.15, by + Math.sin(oa) * baseR * 0.62, Math.max(0.8, baseR * 0.16), 0, TAU);
         ctx.fill();
@@ -3133,23 +3263,25 @@ export class FxSystem {
         const W = Math.max(1.2, m.width * px);
         ctx.strokeStyle = C_WHITE;
         ctx.fillStyle = C_WHITE;
-        // primary flare tongue
+        // primary warm-white flame tongue
         ctx.globalAlpha = alpha;
         ctx.lineWidth = W;
         ctx.beginPath();
         ctx.moveTo(ox - dx * L * 0.08, oy - dy * L * 0.08);
         ctx.lineTo(ox + dx * L, oy + dy * L);
         ctx.stroke();
-        // side flares
-        ctx.globalAlpha = alpha * 0.8;
+        // crimson side flares framing the warm-white core (no yellow/orange)
+        ctx.strokeStyle = C_CRIMSON;
+        ctx.globalAlpha = alpha * 0.66;
         ctx.lineWidth = W * 0.55;
         ctx.beginPath();
         ctx.moveTo(ox, oy);
-        ctx.lineTo(ox + dx * L * 0.45 + nx * W * 1.35, oy + dy * L * 0.45 + ny * W * 1.35);
+        ctx.lineTo(ox + dx * L * 0.45 + nx * W * 1.45, oy + dy * L * 0.45 + ny * W * 1.45);
         ctx.moveTo(ox, oy);
-        ctx.lineTo(ox + dx * L * 0.45 - nx * W * 1.35, oy + dy * L * 0.45 - ny * W * 1.35);
+        ctx.lineTo(ox + dx * L * 0.45 - nx * W * 1.45, oy + dy * L * 0.45 - ny * W * 1.45);
         ctx.stroke();
-        // white core dot
+        // pure-white flame core dot
+        ctx.fillStyle = C_PURE;
         ctx.globalAlpha = alpha;
         ctx.beginPath();
         ctx.arc(ox, oy, Math.max(1, W * 0.85), 0, TAU);
@@ -3210,7 +3342,7 @@ export class FxSystem {
     const t = clamp01(1 - r.life / r.maxLife);
     const ratio = clamp01(r.life / r.maxLife);
     const rad = Math.max(0.001, lerp(r.r0, r.r1, applyEase(r.ease, t)));
-    const color = r.tone === 2 ? C_RUST : r.tone === 1 ? C_COOL_WHITE : C_WHITE;
+    const color = ringColor(r.tone);
 
     if (r.fillRing) {
       const pt = proj.projectInto(this.s0, r.x, r.y, r.z * px);
@@ -3236,7 +3368,7 @@ export class FxSystem {
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, R * 0.62, 0, TAU);
           ctx.fill();
-          ctx.fillStyle = C_WHITE;
+          ctx.fillStyle = C_PURE;
           ctx.globalAlpha = a * 0.95;
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, R * 0.34, 0, TAU);
@@ -3266,7 +3398,7 @@ export class FxSystem {
           ctx.stroke();
         } else {
           if (r.softFill) {
-            ctx.fillStyle = r.tone === 1 ? C_COOL_WHITE : C_WHITE;
+            ctx.fillStyle = color;
             ctx.globalAlpha = alpha * 0.06;
             ctx.beginPath();
             traceGroundCircle(ctx, proj, r.x, r.y, rad, 32);
@@ -3280,9 +3412,9 @@ export class FxSystem {
           traceGroundCircle(ctx, proj, r.x, r.y, rad, 32);
           ctx.stroke();
           if (r.tone === 0 && r.width >= 0.065) {
-            // hot inner edge for thick shockwaves
+            // hot inner edge for thick warm-white shockwaves
             ctx.globalAlpha = alpha * 0.5;
-            ctx.strokeStyle = C_WHITE;
+            ctx.strokeStyle = C_PURE;
             ctx.lineWidth = Math.max(0.6, widthPx * 0.38);
             ctx.beginPath();
             traceGroundCircle(ctx, proj, r.x, r.y, rad, 32);
@@ -3354,7 +3486,7 @@ export class FxSystem {
           case P_DUST: {
             const pt = proj.projectInto(this.s0, p.x, p.y, 0);
             const env = t < 0.2 ? t / 0.2 : (1 - t) / 0.8;
-            ctx.fillStyle = SMOKE_COLORS[((p.tone & 3) + 2) & 3];
+            ctx.fillStyle = SMOKE_COLORS[p.tone & 3];
             ctx.globalAlpha = clamp01(p.alpha * env);
             const rr = Math.max(0.5, lerp(p.size, p.size2, t) * px);
             ctx.beginPath();
@@ -3367,7 +3499,7 @@ export class FxSystem {
             const size = Math.max(0.8, p.size * px);
             const cs = Math.cos(p.rot);
             const sn = Math.sin(p.rot);
-            ctx.fillStyle = DEBRIS_COLORS[p.tone & 3];
+            ctx.fillStyle = debrisColor(p.tone);
             ctx.globalAlpha = clamp01(p.alpha * Math.min(1, ratio * 3));
             ctx.beginPath();
             ctx.moveTo(pt.x + cs * size * 1.4, pt.y + sn * size * 1.4);
@@ -3403,7 +3535,7 @@ export class FxSystem {
             p.y - p.vy * 0.028,
             Math.max(0, p.z - p.vz * 0.028) * px,
           );
-          ctx.strokeStyle = p.tone === 1 ? C_SOFT : C_WHITE;
+          ctx.strokeStyle = sparkColor(p.tone);
           ctx.globalAlpha = clamp01(p.alpha * Math.pow(ratio, 0.75));
           ctx.lineWidth = Math.max(0.8, p.size * px);
           ctx.beginPath();
@@ -3412,7 +3544,7 @@ export class FxSystem {
           ctx.stroke();
         } else {
           const flick = this.reducedMotion ? 0.85 : 0.62 + 0.38 * Math.sin(time * 21 + p.seed * 31);
-          ctx.fillStyle = p.tone === 1 ? C_RUST : C_WHITE;
+          ctx.fillStyle = emberColor(p.tone);
           ctx.globalAlpha = clamp01(p.alpha * Math.pow(ratio, 0.9) * flick);
           ctx.beginPath();
           ctx.arc(pt.x, pt.y, Math.max(0.8, p.size * px), 0, TAU);
@@ -3433,7 +3565,7 @@ export class FxSystem {
           if (p.kind !== P_SPARK && p.kind !== P_EMBER) continue;
           const ratio = clamp01(p.life / p.maxLife);
           const pt = proj.projectInto(this.s0, p.x, p.y, (p.z > 0 ? p.z : 0) * px);
-          glowCtx.fillStyle = p.tone === 1 ? C_RUST : C_HOT;
+          glowCtx.fillStyle = glowParticleColor(p.tone, p.kind === P_EMBER);
           glowCtx.globalAlpha = clamp01(p.alpha * ratio * (p.kind === P_SPARK ? 0.55 : 0.5));
           glowCtx.beginPath();
           glowCtx.arc(pt.x, pt.y, Math.max(1.6, p.size * px * 2.6), 0, TAU);
@@ -3464,17 +3596,32 @@ export class FxSystem {
         const x = pt.x;
         const y = pt.y;
         const s = Math.max(3, g.size * px);
-        const colOuter = heat > 0.55 ? C_HOT : C_COOL_WHITE;
-        // cooling outer flesh
+        const colOuter = heat > 0.55 ? C_WHITE : C_COOL_WHITE;
+        // vivid crimson bleed at the severed stump (crimson rim + dark clot core)
+        const rootX = x - Math.cos(g.rot) * s * 0.42;
+        const rootY = y - Math.sin(g.rot) * s * 0.42;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = BLOOD_COLORS[1]; // bloodLight crimson
+        ctx.globalAlpha = clamp01(alpha * 0.85);
+        ctx.beginPath();
+        ctx.arc(rootX, rootY, Math.max(1.4, s * 0.26), 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = C_BLOOD_INK;
+        ctx.globalAlpha = clamp01(alpha * 0.72);
+        ctx.beginPath();
+        ctx.arc(rootX, rootY, Math.max(0.7, s * 0.13), 0, TAU);
+        ctx.fill();
+        // hot white flesh layers (additive)
+        ctx.globalCompositeOperation = 'lighter';
         ctx.strokeStyle = colOuter;
         ctx.globalAlpha = alpha * 0.42;
         this.strokeGibShape(ctx, x, y, s, g.rot, g.shape, s * 0.36);
         // hot mid layer
-        ctx.strokeStyle = C_SOFT;
+        ctx.strokeStyle = C_HOT;
         ctx.globalAlpha = alpha * 0.7;
         this.strokeGibShape(ctx, x, y, s, g.rot, g.shape, s * 0.2);
         // white-hot bone core
-        ctx.strokeStyle = C_WHITE;
+        ctx.strokeStyle = C_PURE;
         ctx.globalAlpha = alpha * 0.95;
         this.strokeGibShape(ctx, x, y, s, g.rot, g.shape, Math.max(0.9, s * 0.085));
         if (glowCtx) {
@@ -3548,7 +3695,10 @@ export class FxSystem {
   }
 
   private addShake(amount: number): void {
-    if (!this.allowShake || this.reducedMotion || !Number.isFinite(amount) || amount <= 0) return;
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    // Accumulate even if shake was disabled on the previous frame: update() zeroes it
+    // whenever effects.shake / reducedMotion disallow it (and shakeIntensity/getShakeOffset
+    // stay gated), so events drained on the first frame after re-enabling shake are kept.
     this.shake = Math.min(MAX_SHAKE_PX * 1.25, this.shake + amount);
   }
 
@@ -3652,6 +3802,7 @@ export class FxSystem {
     sizeMax: number,
     lifeMin: number,
     lifeMax: number,
+    crimsonShare: number = 0,
   ): void {
     for (let i = 0; i < count; i += 1) {
       const a = this.rng() * TAU;
@@ -3667,7 +3818,8 @@ export class FxSystem {
       p.size = p.size2 = lerp(sizeMin, sizeMax, this.rng());
       p.grav = 9.5;
       p.drag = 0.9;
-      p.tone = 0;
+      // tone 0 warm white, 2 crimson, 3 bright crimson (concept: crimson sparks/embers)
+      p.tone = crimsonShare > 0 && this.rng() < crimsonShare ? (this.rng() < 0.6 ? 2 : 3) : 0;
       p.alpha = 0.95;
       p.seed = this.rng() * 1000;
     }
@@ -3686,6 +3838,7 @@ export class FxSystem {
     sizeMax: number,
     lifeMin: number,
     lifeMax: number,
+    crimsonShare: number = 0,
   ): void {
     for (let i = 0; i < count; i += 1) {
       const a = this.rng() * TAU;
@@ -3703,7 +3856,8 @@ export class FxSystem {
       p.drag = 0.2;
       p.rot = this.rng() * TAU;
       p.vrot = (this.rng() - 0.5) * 20;
-      p.tone = Math.floor(this.rng() * 4);
+      // tone 0..3 neutral gray fragments, 4 = crimson-hot fragment (explosions)
+      p.tone = crimsonShare > 0 && this.rng() < crimsonShare ? 4 : Math.floor(this.rng() * 4);
       p.alpha = 0.95;
       p.seed = this.rng() * 1000;
       p.rest = 0;
@@ -3721,6 +3875,7 @@ export class FxSystem {
     size2: number,
     life: number,
     alpha: number,
+    tone: number = -1,
   ): void {
     const p = this.spawnParticle(P_SMOKE);
     p.x = x;
@@ -3733,12 +3888,22 @@ export class FxSystem {
     p.size = size;
     p.size2 = size2;
     p.drag = 1.1;
-    p.tone = Math.floor(this.rng() * 4);
+    p.tone = tone >= 0 ? tone & 3 : Math.floor(this.rng() * 4);
     p.alpha = alpha;
     p.seed = this.rng() * 1000;
   }
 
-  private spawnDust(x: number, y: number, vx: number, vy: number, size: number, size2: number, life: number, alpha: number): void {
+  private spawnDust(
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+    size: number,
+    size2: number,
+    life: number,
+    alpha: number,
+    tone: number = -1,
+  ): void {
     const p = this.spawnParticle(P_DUST);
     p.x = x;
     p.y = y;
@@ -3750,7 +3915,7 @@ export class FxSystem {
     p.size = size;
     p.size2 = size2;
     p.drag = 2.0;
-    p.tone = Math.floor(this.rng() * 4);
+    p.tone = tone >= 0 ? tone & 3 : Math.floor(this.rng() * 4);
     p.alpha = alpha;
     p.seed = this.rng() * 1000;
   }
